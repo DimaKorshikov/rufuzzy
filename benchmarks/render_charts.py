@@ -1,0 +1,354 @@
+"""Generate Light and Dark SVG charts for rufuzzy README.md from benchmarks/results.json.
+
+Zero external dependencies (Python stdlib only). Uses the calm editorial palette
+shared across the rulemma ecosystem (`kicksharings`). Writes:
+  - assets/benchmark-light.svg
+  - assets/benchmark-dark.svg
+  - assets/pipeline-light.svg
+  - assets/pipeline-dark.svg
+"""
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "assets"
+RESULTS_PATH = ROOT / "benchmarks" / "results.json"
+
+THEMES = {
+    "light": {
+        "bg": "#FAF7F0",
+        "card": "#FFFDF9",
+        "border": "#E5DEC9",
+        "grid": "#EFEADD",
+        "ink": "#2E3538",
+        "muted": "#6E7470",
+        "accent": "#C46542",
+        "accent_soft": "#F6E8E0",
+        "blue": "#4E7B99",
+        "blue_soft": "#E9F0F5",
+        "green": "#4F7D63",
+        "green_soft": "#E7F0EA",
+        "bar_other": "#DDD6C7",
+        "bar_other_hi": "#B8B09E",
+        "pill_bg": "#F2EDE1",
+        "ref_line": "#8A8F8B",
+        "warn": "#B84A39",
+        "warn_soft": "#F9E6E3",
+    },
+    "dark": {
+        "bg": "#14171A",
+        "card": "#1B1F23",
+        "border": "#2F353B",
+        "grid": "#24292E",
+        "ink": "#E7E3DA",
+        "muted": "#969B97",
+        "accent": "#DF7E58",
+        "accent_soft": "#332119",
+        "blue": "#74A3C2",
+        "blue_soft": "#1B2A35",
+        "green": "#77B390",
+        "green_soft": "#192B22",
+        "bar_other": "#30363C",
+        "bar_other_hi": "#485058",
+        "pill_bg": "#24292E",
+        "ref_line": "#8E9490",
+        "warn": "#E07A68",
+        "warn_soft": "#381E1B",
+    },
+}
+
+FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+MONO = "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace"
+
+
+def esc(s: str) -> str:
+    return html.escape(s, quote=True)
+
+
+def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
+    q_by_key = {m["key"]: m for m in results["quality"]}
+    s200_by_key = {r["key"]: r for r in results.get("scaling", {}).get("200000", [])}
+
+    has_rufuzzy = "rufuzzy_v01" in q_by_key
+    rows_spec: list[tuple[str, str, bool]] = []
+    if has_rufuzzy:
+        ru_model = str(q_by_key["rufuzzy_v01"].get("model", "rufuzzy v0.1.0 (Go)"))
+        ru_short = " ".join(ru_model.split()[:2]) + " (Go)" if ru_model.startswith("rufuzzy ") else "rufuzzy (Go)"
+        rows_spec.append(("rufuzzy_v01", ru_short, True))
+    rows_spec.extend(
+        [
+            ("rapidfuzz_anyascii_ratio", "AnyAscii + RapidFuzz ratio", False),
+            ("rapidfuzz_wratio", "RapidFuzz WRatio", False),
+            ("rapidfuzz_ratio", "RapidFuzz ratio", False),
+            ("rapidfuzz_damerau", "RapidFuzz Damerau-Lev", False),
+            ("rapidfuzz_jw", "RapidFuzz Jaro-Winkler", False),
+            ("jellyfish_jw", "jellyfish Jaro-Winkler", False),
+            ("thefuzz_wratio", "thefuzz WRatio (v0.22)", False),
+            ("difflib_seq", "difflib (pure Python)", False),
+            ("ru_metaphone_2002", "RuMetaphone (2002)", False),
+            ("pg_trgm_py", "3-граммы (Python)", False),
+            ("sklearn_tfidf_3gram", "sklearn TF-IDF 3-gram", False),
+        ]
+    )
+
+    pw = results["quality"][0]["golden_pairwise"]
+    golden_n = pw["pos_n"] + pw["neg_n"]
+    row_h = 33
+    W = 960
+    H = 114 + len(rows_spec) * row_h + 56
+    wd_n = results.get("datasets", {}).get("wikidata", {}).get("test_cross_en_ru", 0)
+
+    if has_rufuzzy:
+        ru_wd = float((q_by_key["rufuzzy_v01"].get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        title_txt = "Качество поиска по названиям и задержка на 200 тыс. строк"
+        pill_txt = f"rufuzzy · Wikidata RU→EN {ru_wd:.1f}%"
+        pill_bg, pill_fg = t["green_soft"], t["green"]
+    else:
+        max_wd = max(
+            float((q_by_key[k].get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
+            for k, _, _ in rows_spec
+            if k in q_by_key
+        )
+        title_txt = "Gate 0 Baseline: 10 конкурентов на RU/EN сущностях и 200k каталоге"
+        pill_txt = f"EN↔RU у всех: 0.0–{max_wd:.1f}%"
+        pill_bg, pill_fg = t["accent_soft"], t["accent"]
+
+    out: list[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{esc(title_txt)}">',
+        f"<title>{esc(title_txt)}</title>",
+        f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="16.8" font-weight="700" fill="{t["ink"]}">{esc(title_txt)}</text>',
+        f'<text x="28" y="57" font-family="{FONT}" font-size="11.1" fill="{t["muted"]}">Изолированные процессы · Golden ({golden_n} пар) + Wikidata CC0 ({wd_n} test EN↔RU, 0 утечек Q-ID) + Yandex Geo Reviews MIT (200k)</text>',
+        f'<rect x="688" y="15" width="248" height="26" rx="13" fill="{pill_bg}" stroke="{pill_fg}" stroke-opacity="0.35"/>',
+        f'<text x="812" y="32" text-anchor="middle" font-family="{FONT}" font-size="11" font-weight="700" fill="{pill_fg}">{esc(pill_txt)}</text>',
+    ]
+
+    x_name = 28
+    x_bar = 222
+    bar_w = 172
+    col_cross = 468
+    col_wd = 556
+    col_fpr = 650
+    col_lat = 768
+    col_rss = 884
+    hy = 86
+
+    headers = [
+        (x_name, "start", "ИНСТРУМЕНТ"),
+        (x_bar, "start", "GOLDEN R@5 (4 среза)"),
+        (col_cross, "middle", "EN↔RU"),
+        (col_wd, "middle", "WIKIDATA"),
+        (col_fpr, "middle", "FPR@0.80"),
+        (col_lat, "middle", "200k p50"),
+        (col_rss, "middle", "200k RSS"),
+    ]
+    for hx, anchor, title in headers:
+        out.append(
+            f'<text x="{hx}" y="{hy}" text-anchor="{anchor}" font-family="{FONT}" font-size="10.1" font-weight="700" fill="{t["muted"]}">{esc(title)}</text>'
+        )
+    out.append(f'<line x1="24" y1="{hy+10}" x2="{W-24}" y2="{hy+10}" stroke="{t["border"]}" stroke-width="1"/>')
+
+    start_y = hy + 18
+
+    for idx, (key, label, is_main) in enumerate(rows_spec):
+        m = q_by_key.get(key)
+        if not m:
+            continue
+        ov_r5 = float(m["golden_retrieval"]["overall"]["recall_at_5"])
+        cr_r5 = float(m["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"])
+        wd_r5 = float((m.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        fpr = float(m["golden_pairwise"]["fpr_at_080"])
+        s200 = s200_by_key.get(key)
+
+        y = start_y + idx * row_h
+        if is_main:
+            out.append(f'<rect x="20" y="{y-4}" width="{W-40}" height="{row_h-2}" rx="8" fill="{t["accent_soft"]}"/>')
+        elif idx % 2 == 1:
+            out.append(f'<rect x="20" y="{y-4}" width="{W-40}" height="{row_h-2}" rx="6" fill="{t["card"]}" fill-opacity="0.6"/>')
+
+        name_col = t["accent"] if is_main else t["ink"]
+        fw = "700" if is_main else "500"
+        out.append(f'<text x="{x_name}" y="{y+16}" font-family="{FONT}" font-size="11.5" font-weight="{fw}" fill="{name_col}">{esc(label)}</text>')
+
+        # Golden overall R@5 bar (0..100%)
+        out.append(f'<rect x="{x_bar}" y="{y+4}" width="{bar_w}" height="17" rx="4" fill="{t["grid"]}"/>')
+        bw = max(4.0, (ov_r5 / 100.0) * bar_w)
+        bcol = t["accent"] if is_main else (t["blue"] if m.get("indexed") else t["bar_other_hi"])
+        out.append(f'<rect x="{x_bar}" y="{y+4}" width="{bw:.1f}" height="17" rx="4" fill="{bcol}"/>')
+        if is_main and bw > 56:
+            out.append(
+                f'<text x="{x_bar + bw - 7:.1f}" y="{y+16}" text-anchor="end" font-family="{MONO}" font-size="10.2" font-weight="700" fill="#FFFFFF">{ov_r5:.1f}%</text>'
+            )
+        else:
+            out.append(
+                f'<text x="{x_bar + bw + 6:.1f}" y="{y+16}" font-family="{MONO}" font-size="10.2" font-weight="600" fill="{t["ink"]}">{ov_r5:.1f}%</text>'
+            )
+
+        # Cross-script EN<->RU golden pill
+        cr_bg = t["green_soft"] if cr_r5 >= 75.0 else t["warn_soft"]
+        cr_fg = t["green"] if cr_r5 >= 75.0 else t["warn"]
+        out.append(f'<rect x="{col_cross-31}" y="{y+2}" width="62" height="21" rx="10.5" fill="{cr_bg}"/>')
+        out.append(f'<text x="{col_cross}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" font-weight="700" fill="{cr_fg}">{cr_r5:.1f}%</text>')
+
+        # Wikidata CC0 cross-script R@5
+        wd_bg = t["green_soft"] if wd_r5 >= 70.0 else t["warn_soft"]
+        wd_fg = t["green"] if wd_r5 >= 70.0 else t["warn"]
+        out.append(f'<rect x="{col_wd-31}" y="{y+2}" width="62" height="21" rx="10.5" fill="{wd_bg}"/>')
+        out.append(f'<text x="{col_wd}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" font-weight="700" fill="{wd_fg}">{wd_r5:.1f}%</text>')
+
+        # Hard-negative FPR@0.80
+        fpr_bg = t["warn_soft"] if fpr >= 25.0 else (t["pill_bg"] if fpr >= 10.0 else t["green_soft"])
+        fpr_fg = t["warn"] if fpr >= 25.0 else (t["ink"] if fpr >= 10.0 else t["green"])
+        out.append(f'<rect x="{col_fpr-30}" y="{y+2}" width="60" height="21" rx="10.5" fill="{fpr_bg}"/>')
+        out.append(f'<text x="{col_fpr}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" font-weight="700" fill="{fpr_fg}">{fpr:.1f}%</text>')
+
+        # 200k p50 latency & RSS
+        if s200:
+            p50 = float(s200["p50_ms"])
+            lat_txt = f"{p50:.0f} мс" if p50 >= 100 else f"{p50:.1f} мс"
+            lat_col = t["green"] if p50 < 15.0 else (t["warn"] if p50 > 80.0 else t["ink"])
+            rss_txt = f"{float(s200['peak_rss_mb']):.0f} МБ"
+            rss_col = t["warn"] if float(s200["peak_rss_mb"]) > 200 else t["ink"]
+        else:
+            lat_txt, lat_col = "—", t["muted"]
+            rss_txt, rss_col = "—", t["muted"]
+        out.append(f'<text x="{col_lat}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.3" font-weight="700" fill="{lat_col}">{lat_txt}</text>')
+        out.append(f'<text x="{col_rss}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" fill="{rss_col}">{rss_txt}</text>')
+
+    by = start_y + len(rows_spec) * row_h + 5
+    out.append(f'<rect x="20" y="{by}" width="{W-40}" height="40" rx="10" fill="{t["green_soft"]}" stroke="{t["green"]}" stroke-opacity="0.35"/>')
+    if has_rufuzzy:
+        ru = q_by_key["rufuzzy_v01"]
+        ru_auc = float(ru["golden_pairwise"]["roc_auc"])
+        ru_wd = float((ru.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        out.append(
+            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["green"]}">'
+            f'Go-ядро · Golden R@5 = {ru["golden_retrieval"]["overall"]["recall_at_5"]:.1f}%, FPR@0.80 = {ru["golden_pairwise"]["fpr_at_080"]:.1f}%, ROC-AUC = {ru_auc:.4f}, Wikidata EN↔RU = {ru_wd:.1f}%</text>'
+        )
+        out.append(
+            f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.3" fill="{t["ink"]}">'
+            f'*Этап v0.2.0 добавит инвертированный индекс на байтовых аренах (цель Top-5 на 200k: &lt; 1.5 мс, &lt; 80 МБ RAM) + потоковый CLI.</text>'
+        )
+    else:
+        out.append(
+            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["green"]}">'
+            f'Целевые критерии Gate 1 для rufuzzy v0.1–v0.2 (Go stdlib + байтовые арены):</text>'
+        )
+        out.append(
+            f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.4" fill="{t["ink"]}">'
+            f'EN↔RU Recall@5: &gt; 75–85% · FPR@0.80: &lt; 10% (защита моделей и коротких пар) · Top-5 на 200k: &lt; 1.5 мс и &lt; 80 МБ RAM</text>'
+        )
+
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
+    W, H = 960, 316
+    out: list[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Архитектура конвейера rufuzzy">',
+        "<title>Двухступенчатая архитектура rufuzzy: нормализация, Blocking (триграммы + фонетика EN↔RU) и Exact Reranking</title>",
+        f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">План индексного поиска в v0.2.0</text>',
+        f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Сейчас Go-ядро сравнивает запрос со всеми названиями. Индекс добавит предварительный отбор.</text>',
+        f'<rect x="720" y="15" width="216" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
+        f'<text x="828" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["blue"]}">Go · этапы v0.1–v0.3</text>',
+    ]
+
+    boxes = [
+        (
+            24,
+            80,
+            204,
+            154,
+            t["card"],
+            t["border"],
+            t["muted"],
+            "0. НОРМАЛИЗАЦИЯ",
+            "Очистка сущности",
+            ["• Регистр, ё→е, омоглифы", "• Кавычки и пунктуация", "• Юрсуффиксы: ООО, АО,", "  ПАО, ИП, Ltd, GmbH", "• Выделение чисел/моделей"],
+        ),
+        (
+            254,
+            80,
+            224,
+            154,
+            t["blue_soft"],
+            t["blue"],
+            t["blue"],
+            "1. ОТБОР · ПЛАН v0.2",
+            "Отбор 30–200 кандидатов",
+            ["• 3-грамм индекс на арене", "  (uint32 постинги, 0 GC)", "• RuMetaphone (оглушение,", "  редукция, аффрикаты)", "• CrossScriptKeys (до 12 ключей", "  EN↔RU для брендов)"],
+        ),
+        (
+            504,
+            80,
+            224,
+            154,
+            t["accent_soft"],
+            t["accent"],
+            t["accent"],
+            "2. РАНЖИРОВАНИЕ",
+            "Точный скоринг Top-K",
+            ["• Взвешенное расстояние OSA", "• Фонетика + веса ЙЦУКЕН", "• Jaro-Winkler &amp; Token-Set", "• Гейт защиты чисел/моделей", "  (iPhone 14 ≠ 15, RTX 4060)", "• Объяснимый Breakdown"],
+        ),
+        (
+            754,
+            80,
+            182,
+            154,
+            t["green_soft"],
+            t["green"],
+            t["green"],
+            "3. ЭТАПЫ ДОСТАВКИ",
+            "Go и будущие пакеты",
+            ["• Go-пакет (import)", "• Потоковый CLI (TSV)", "• Python ctypes wheels", "  (py3-none-*, без GIL)", "• Браузер + Node WASM", "  (npm / PHP / .NET / JVM)"],
+        ),
+    ]
+
+    for x, y, w, h, fill, stroke, kcol, kicker, title, bullets in boxes:
+        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{stroke}" stroke-opacity="0.45"/>')
+        out.append(f'<text x="{x+14}" y="{y+22}" font-family="{MONO}" font-size="9.6" font-weight="700" fill="{kcol}">{esc(kicker)}</text>')
+        out.append(f'<text x="{x+14}" y="{y+41}" font-family="{FONT}" font-size="13" font-weight="700" fill="{t["ink"]}">{esc(title)}</text>')
+        for bi, b in enumerate(bullets):
+            out.append(f'<text x="{x+14}" y="{y+64 + bi*15}" font-family="{FONT}" font-size="10.4" fill="{t["ink"]}">{b}</text>')
+
+    for ax in (232, 482, 732):
+        ay = 157
+        out.append(f'<line x1="{ax}" y1="{ay}" x2="{ax+16}" y2="{ay}" stroke="{t["muted"]}" stroke-width="2"/>')
+        out.append(f'<polygon points="{ax+18},{ay} {ax+11},{ay-4.5} {ax+11},{ay+4.5}" fill="{t["muted"]}"/>')
+
+    out.append(f'<rect x="24" y="250" width="912" height="46" rx="10" fill="{t["card"]}" stroke="{t["border"]}"/>')
+    out.append(
+        f'<text x="38" y="269" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["ink"]}">'
+        f'Пример:  «ксяоми» / «сяоми» → фонетические варианты → кандидат «Xiaomi» → Top-1</text>'
+    )
+    out.append(
+        f'<text x="38" y="286" font-family="{FONT}" font-size="10.6" fill="{t["muted"]}">'
+        f'Контрпример:  «iPhone 14» vs «iPhone 15» или «Омск» vs «Томск» → штраф за конфликт числа/короткого корня → отсечено</text>'
+    )
+
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    results = json.loads(RESULTS_PATH.read_text(encoding="utf-8"))
+
+    for theme_name, palette in THEMES.items():
+        (ASSETS / f"benchmark-{theme_name}.svg").write_text(
+            render_benchmark(theme_name, palette, results), encoding="utf-8"
+        )
+        (ASSETS / f"pipeline-{theme_name}.svg").write_text(
+            render_pipeline(theme_name, palette), encoding="utf-8"
+        )
+    print(f"[charts] generated Light/Dark SVG assets in {ASSETS}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

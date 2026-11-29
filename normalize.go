@@ -1,0 +1,391 @@
+package rufuzzy
+
+import (
+	"strings"
+	"unicode"
+)
+
+// NormalizeOptions configures entity normalization prior to phonetic encoding or scoring.
+type NormalizeOptions struct {
+	// KeepYo preserves Cyrillic 'ё' instead of folding it to 'е'.
+	KeepYo bool
+	// FixHomoglyphs repairs mixed Latin/Cyrillic homoglyphs inside a single token
+	// while protecting standard Roman+Cyrillic sub-indices (e.g. "Iа", "IIб").
+	FixHomoglyphs bool
+	// FoldDiacritics folds Latin diacritics and umlauts (ä->a, ö->o, ü->u, é->e, ß->ss, etc.).
+	FoldDiacritics bool
+	// StripLegalSuffixes removes common RU/EN/DE/FR organizational legal forms
+	// (ООО, АО, ПАО, ИП, ГК, ТД, Ltd, LLC, Inc, GmbH, AG, Co, etc.).
+	StripLegalSuffixes bool
+	// StripDomainSuffixes removes trailing web domain suffixes (.ru, .ру, .com, .рф).
+	StripDomainSuffixes bool
+}
+
+// DefaultNormalizeOptions returns conservative normalization without stripping legal suffixes.
+func DefaultNormalizeOptions() NormalizeOptions {
+	return NormalizeOptions{
+		FixHomoglyphs:  true,
+		FoldDiacritics: true,
+	}
+}
+
+// EntityNormalizeOptions returns normalization tuned for brands, organizations, and catalog entities.
+func EntityNormalizeOptions() NormalizeOptions {
+	return NormalizeOptions{
+		FixHomoglyphs:       true,
+		FoldDiacritics:      true,
+		StripLegalSuffixes:  true,
+		StripDomainSuffixes: true,
+	}
+}
+
+var legalSuffixes = map[string]struct{}{
+	// Russian organizational & corporate forms
+	"ооо": {}, "оао": {}, "зао": {}, "пао": {}, "ао": {}, "ип": {},
+	"гк": {}, "тд": {}, "нк": {}, "гмк": {}, "стд": {}, "нпо": {},
+	"нии": {}, "фгуп": {}, "муп": {}, "ано": {}, "чп": {}, "тоо": {},
+	"кфх": {}, "снт": {}, "тсж": {}, "жск": {}, "пк": {}, "од": {},
+	// International corporate legal forms
+	"ltd": {}, "limited": {}, "llc": {}, "inc": {}, "incorporated": {},
+	"corp": {}, "corporation": {}, "gmbh": {}, "ag": {}, "co": {},
+	"company": {}, "kg": {}, "bv": {}, "nv": {}, "sa": {},
+	"sas": {}, "sarl": {}, "spa": {}, "srl": {}, "oy": {}, "oyj": {},
+	"ab": {}, "as": {}, "asa": {}, "plc": {}, "lp": {}, "llp": {},
+	"kgaa": {}, "ohg": {}, "ug": {}, "pte": {},
+}
+
+var domainSuffixes = []string{".ру", ".ru", ".рф", ".com", ".net", ".org"}
+
+var latToCyrHomoglyph = map[rune]rune{
+	'a': 'а', 'c': 'с', 'e': 'е', 'h': 'н', 'k': 'к',
+	'm': 'м', 'o': 'о', 'p': 'р', 't': 'т', 'x': 'х', 'y': 'у',
+}
+
+var cyrToLatHomoglyph = map[rune]rune{
+	'а': 'a', 'с': 'c', 'е': 'e', 'н': 'h', 'к': 'k',
+	'м': 'm', 'о': 'o', 'р': 'p', 'т': 't', 'х': 'x', 'у': 'y',
+}
+
+func isCyrillicRune(r rune) bool {
+	return (r >= 'а' && r <= 'я') || r == 'ё' || (r >= 'А' && r <= 'Я') || r == 'Ё'
+}
+
+func isLatinRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+		(r >= 0x00C0 && r <= 0x024F && r != 0x00D7 && r != 0x00F7)
+}
+
+// HasCyrillic reports whether s contains at least one Cyrillic letter.
+func HasCyrillic(s string) bool {
+	for _, r := range s {
+		if isCyrillicRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasLatin reports whether s contains at least one Latin letter (including Latin diacritics).
+func HasLatin(s string) bool {
+	for _, r := range s {
+		if isLatinRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCrossScriptPair reports whether one string is predominantly Cyrillic and the other is Latin.
+func IsCrossScriptPair(a, b string) bool {
+	aCyr, aLat := HasCyrillic(a), HasLatin(a)
+	bCyr, bLat := HasCyrillic(b), HasLatin(b)
+	return (aCyr && !aLat && bLat && !bCyr) || (bCyr && !bLat && aLat && !aCyr) ||
+		(aCyr && bLat && (!aLat || !bCyr)) || (bCyr && aLat && (!bLat || !aCyr))
+}
+
+func isRomanCyrSubindex(token string) bool {
+	rs := []rune(token)
+	if len(rs) < 2 || len(rs) > 5 {
+		return false
+	}
+	last := rs[len(rs)-1]
+	if last < 'а' || last > 'я' {
+		return false
+	}
+	for _, r := range rs[:len(rs)-1] {
+		switch r {
+		case 'I', 'V', 'X':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func fixTokenHomoglyphs(orig string) string {
+	if isRomanCyrSubindex(orig) {
+		return orig
+	}
+	lower := strings.ToLower(orig)
+	rs := []rune(lower)
+	var cyrCount, latCount int
+	for _, r := range rs {
+		if isCyrillicRune(r) {
+			cyrCount++
+		} else if isLatinRune(r) {
+			latCount++
+		}
+	}
+	if cyrCount == 0 || latCount == 0 {
+		return lower
+	}
+	allLatHomoglyph := true
+	allCyrHomoglyph := true
+	for _, r := range rs {
+		if isLatinRune(r) {
+			if _, ok := latToCyrHomoglyph[r]; !ok {
+				allLatHomoglyph = false
+			}
+		} else if isCyrillicRune(r) {
+			if _, ok := cyrToLatHomoglyph[r]; !ok {
+				allCyrHomoglyph = false
+			}
+		}
+	}
+	// If only one side consists purely of homoglyphs, the other side has unique script letters
+	// (e.g. "рrо" has unique Latin 'r' -> repair to Latin "pro"; "5cм" has unique Cyrillic 'м' -> "5см").
+	toCyr := false
+	if allLatHomoglyph && !allCyrHomoglyph {
+		toCyr = true
+	} else if allCyrHomoglyph && !allLatHomoglyph {
+		toCyr = false
+	} else if allLatHomoglyph && allCyrHomoglyph {
+		toCyr = cyrCount >= latCount
+	} else {
+		return lower
+	}
+	if toCyr {
+		for i, r := range rs {
+			if rep, ok := latToCyrHomoglyph[r]; ok {
+				rs[i] = rep
+			}
+		}
+		return string(rs)
+	}
+	for i, r := range rs {
+		if rep, ok := cyrToLatHomoglyph[r]; ok {
+			rs[i] = rep
+		}
+	}
+	return string(rs)
+}
+
+func foldLatinDiacritic(r rune) string {
+	switch r {
+	case 'á', 'à', 'â', 'ã', 'å', 'ā', 'ă', 'ą', 'ä':
+		return "a"
+	case 'é', 'è', 'ê', 'ë', 'ē', 'ĕ', 'ė', 'ę', 'ě':
+		return "e"
+	case 'í', 'ì', 'î', 'ï', 'ĩ', 'ī', 'ĭ', 'į', 'ı':
+		return "i"
+	case 'ó', 'ò', 'ô', 'õ', 'ø', 'ō', 'ŏ', 'ő', 'ö':
+		return "o"
+	case 'ú', 'ù', 'û', 'ü', 'ũ', 'ū', 'ŭ', 'ů', 'ű', 'ų':
+		return "u"
+	case 'ý', 'ÿ':
+		return "y"
+	case 'ç', 'ć', 'ĉ', 'ċ', 'č':
+		return "c"
+	case 'ñ', 'ń', 'ņ', 'ň':
+		return "n"
+	case 'ł', 'ĺ', 'ļ', 'ľ':
+		return "l"
+	case 'ß':
+		return "ss"
+	case 'ś', 'ŝ', 'ş', 'š', 'ș':
+		return "s"
+	case 'ź', 'ż', 'ž':
+		return "z"
+	case 'ğ', 'ĝ', 'ġ', 'ģ':
+		return "g"
+	case 'đ', 'ð', 'ď':
+		return "d"
+	case 'ř', 'ŕ', 'ŗ':
+		return "r"
+	case 'ť', 'ţ', 'ț':
+		return "t"
+	case 'æ':
+		return "ae"
+	case 'œ':
+		return "oe"
+	default:
+		return string(r)
+	}
+}
+
+func foldStringDiacritics(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < 128 || isCyrillicRune(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteString(foldLatinDiacritic(r))
+		}
+	}
+	return b.String()
+}
+
+// splitRawTokens splits s into alphanumeric tokens while preserving inner slashes/dots
+// in numeric dimensions/specs (e.g., "205/55", "2.0") and brand abbreviations ("м.видео").
+func splitRawTokens(s string, stripDomains bool) []string {
+	var tokens []string
+	var cur []rune
+	rs := []rune(s)
+	n := len(rs)
+
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		tok := string(cur)
+		cur = cur[:0]
+		if stripDomains {
+			low := strings.ToLower(tok)
+			for _, dom := range domainSuffixes {
+				if strings.HasSuffix(low, dom) && len(low) > len(dom)+2 {
+					tok = tok[:len(tok)-len(dom)]
+					break
+				}
+			}
+		}
+		// Keep dotted numeric specs like "2.0" and slash dimensions like "205/55";
+		// fold brand apostrophes and single-letter dot prefixes ("м.видео" -> "мвидео", "l'oreal" -> "loreal").
+		tok = strings.Trim(tok, ".-/'’`")
+		if tok != "" {
+			tokens = append(tokens, tok)
+		}
+	}
+
+	for i := 0; i < n; i++ {
+		r := rs[i]
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur = append(cur, r)
+			continue
+		}
+		// Preserve apostrophe inside brand names ("L'Oréal", "De'Longhi") by eliding it
+		if (r == '\'' || r == '’' || r == '`') && len(cur) > 0 && i+1 < n && unicode.IsLetter(rs[i+1]) {
+			continue
+		}
+		// Preserve decimal/version dot between digits ("2.0", "3.0") or domain suffix (".ru")
+		if r == '.' && len(cur) > 0 && i+1 < n {
+			prev := cur[len(cur)-1]
+			next := rs[i+1]
+			if unicode.IsDigit(prev) && unicode.IsDigit(next) {
+				cur = append(cur, r)
+				continue
+			}
+			// Preserve ".ru" / ".ру" / ".com" so stripDomains can strip it cleanly
+			if stripDomains && unicode.IsLetter(prev) && unicode.IsLetter(next) {
+				rest := strings.ToLower(string(rs[i:]))
+				isDom := false
+				for _, dom := range domainSuffixes {
+					if rest == dom || strings.HasPrefix(rest, dom+" ") || strings.HasPrefix(rest, dom+"»") || strings.HasPrefix(rest, dom+"\"") {
+						isDom = true
+						break
+					}
+				}
+				if isDom {
+					cur = append(cur, r)
+					continue
+				}
+			}
+			// Brand prefix like "М.Видео" -> join single Cyrillic/Latin letter + dot + word
+			if len(cur) == 1 && unicode.IsLetter(prev) && unicode.IsLetter(next) {
+				continue
+			}
+		}
+		// Preserve slash between digits ("205/55", "8/256")
+		if r == '/' && len(cur) > 0 && i+1 < n && unicode.IsDigit(cur[len(cur)-1]) && unicode.IsDigit(rs[i+1]) {
+			cur = append(cur, r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return tokens
+}
+
+// Tokenize normalizes s and returns its canonical tokens.
+func Tokenize(s string, opts NormalizeOptions) []string {
+	raw := splitRawTokens(s, opts.StripDomainSuffixes)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, tok := range raw {
+		if opts.FixHomoglyphs {
+			tok = fixTokenHomoglyphs(tok)
+		} else {
+			tok = strings.ToLower(tok)
+		}
+		if !opts.KeepYo {
+			tok = strings.ReplaceAll(tok, "ё", "е")
+		}
+		if opts.FoldDiacritics {
+			tok = foldStringDiacritics(tok)
+		}
+		if tok != "" {
+			out = append(out, tok)
+		}
+	}
+	if opts.StripLegalSuffixes && len(out) > 1 {
+		filtered := make([]string, 0, len(out))
+		for _, tok := range out {
+			if _, isLegal := legalSuffixes[tok]; !isLegal {
+				filtered = append(filtered, tok)
+			}
+		}
+		if len(filtered) > 0 {
+			out = filtered
+		}
+	}
+	return out
+}
+
+// Normalize applies DefaultNormalizeOptions and returns space-joined tokens.
+func Normalize(s string) string {
+	return NormalizeEntity(s, DefaultNormalizeOptions())
+}
+
+// NormalizeEntity normalizes s according to opts and returns space-joined tokens.
+func NormalizeEntity(s string, opts NormalizeOptions) string {
+	return strings.Join(Tokenize(s, opts), " ")
+}
+
+// ExtractNumericTokens returns normalized tokens containing digits (models, generations, specs)
+// such as "14", "4060", "205/55", "2.0", "s23", "k5", "12v", "ddr4", "m3".
+func ExtractNumericTokens(s string) []string {
+	toks := Tokenize(s, DefaultNormalizeOptions())
+	var nums []string
+	for _, tok := range toks {
+		hasDigit := false
+		for _, r := range tok {
+			if unicode.IsDigit(r) {
+				hasDigit = true
+				break
+			}
+		}
+		if hasDigit {
+			// Normalize Cyrillic model prefix + digits (e.g. "к5" -> "k5", "м3" -> "m3")
+			rs := []rune(tok)
+			for i, r := range rs {
+				if rep, ok := cyrToLatHomoglyph[r]; ok {
+					rs[i] = rep
+				}
+			}
+			nums = append(nums, string(rs))
+		}
+	}
+	return nums
+}

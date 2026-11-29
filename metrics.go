@@ -1,0 +1,540 @@
+package rufuzzy
+
+import (
+	"math"
+	"sort"
+	"strings"
+)
+
+// WeightOptions configures edit costs for WeightedDamerau.
+type WeightOptions struct {
+	TranspositionCost float64 // adjacent swap cost (default 0.55)
+	PhoneticSubCost   float64 // acoustically similar pair substitution cost (default 0.35)
+	KeyboardSubCost   float64 // adjacent ЙЦУКЕН / QWERTY key substitution cost (default 0.60)
+	DoubleCharCost    float64 // inserting/deleting a repeated adjacent letter (default 0.40)
+}
+
+// DefaultWeightOptions returns balanced Russian/EN edit weights.
+func DefaultWeightOptions() WeightOptions {
+	return WeightOptions{
+		TranspositionCost: 0.55,
+		PhoneticSubCost:   0.35,
+		KeyboardSubCost:   0.60,
+		DoubleCharCost:    0.40,
+	}
+}
+
+// Levenshtein returns the exact Levenshtein edit distance in runes.
+// Uses Myers' 64-bit bit-parallel algorithm when len(a) <= 64 runes.
+func Levenshtein(a, b string) int {
+	if a == b {
+		return 0
+	}
+	ra := []rune(a)
+	rb := []rune(b)
+	if len(ra) == 0 {
+		return len(rb)
+	}
+	if len(rb) == 0 {
+		return len(ra)
+	}
+	if len(ra) > len(rb) {
+		ra, rb = rb, ra
+	}
+	if len(ra) <= 64 {
+		return myersLevenshtein64(ra, rb)
+	}
+	return dpLevenshtein(ra, rb)
+}
+
+// myersLevenshtein64 computes exact Levenshtein distance in O(len(b)) bit operations for len(a) <= 64.
+func myersLevenshtein64(a, b []rune) int {
+	m := len(a)
+	var peq [256]uint64
+	var extraPeq map[rune]uint64
+	for i, r := range a {
+		bit := uint64(1) << uint(i)
+		if r < 256 {
+			peq[r] |= bit
+		} else {
+			if extraPeq == nil {
+				extraPeq = make(map[rune]uint64, m)
+			}
+			extraPeq[r] |= bit
+		}
+	}
+
+	pv := ^uint64(0)
+	var mv uint64
+	score := m
+	highBit := uint64(1) << uint(m-1)
+
+	for _, r := range b {
+		var eq uint64
+		if r < 256 {
+			eq = peq[r]
+		} else if extraPeq != nil {
+			eq = extraPeq[r]
+		}
+		xv := eq | mv
+		xh := (((eq & pv) + pv) ^ pv) | eq
+		ph := mv | ^(xh | pv)
+		mh := pv & xh
+
+		if ph&highBit != 0 {
+			score++
+		} else if mh&highBit != 0 {
+			score--
+		}
+
+		ph = (ph << 1) | 1
+		mh <<= 1
+		pv = mh | ^(xv | ph)
+		mv = ph & xv
+	}
+	return score
+}
+
+func dpLevenshtein(a, b []rune) int {
+	na, nb := len(a), len(b)
+	prev := make([]int, nb+1)
+	curr := make([]int, nb+1)
+	for j := 0; j <= nb; j++ {
+		prev[j] = j
+	}
+	for i := 1; i <= na; i++ {
+		curr[0] = i
+		ai := a[i-1]
+		for j := 1; j <= nb; j++ {
+			cost := 1
+			if ai == b[j-1] {
+				cost = 0
+			}
+			v := prev[j] + 1
+			if curr[j-1]+1 < v {
+				v = curr[j-1] + 1
+			}
+			if prev[j-1]+cost < v {
+				v = prev[j-1] + cost
+			}
+			curr[j] = v
+		}
+		prev, curr = curr, prev
+	}
+	return prev[nb]
+}
+
+// LevenshteinSimilarity returns normalized Levenshtein similarity in [0, 1].
+func LevenshteinSimilarity(a, b string) float64 {
+	if a == b {
+		return 1.0
+	}
+	maxLen := max(len([]rune(a)), len([]rune(b)))
+	if maxLen == 0 {
+		return 1.0
+	}
+	return 1.0 - float64(Levenshtein(a, b))/float64(maxLen)
+}
+
+// OSADistance returns Optimal String Alignment distance (restricted Damerau-Levenshtein).
+func OSADistance(a, b string) int {
+	if a == b {
+		return 0
+	}
+	ra, rb := []rune(a), []rune(b)
+	na, nb := len(ra), len(rb)
+	if na == 0 {
+		return nb
+	}
+	if nb == 0 {
+		return na
+	}
+	prev2 := make([]int, nb+1)
+	prev1 := make([]int, nb+1)
+	curr := make([]int, nb+1)
+	for j := 0; j <= nb; j++ {
+		prev1[j] = j
+	}
+	for i := 1; i <= na; i++ {
+		curr[0] = i
+		for j := 1; j <= nb; j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			v := min(prev1[j]+1, min(curr[j-1]+1, prev1[j-1]+cost))
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				if prev2[j-2]+1 < v {
+					v = prev2[j-2] + 1
+				}
+			}
+			curr[j] = v
+		}
+		prev2, prev1, curr = prev1, curr, prev2
+	}
+	return prev1[nb]
+}
+
+// DamerauLevenshtein returns the true (unrestricted) Damerau-Levenshtein distance in runes.
+func DamerauLevenshtein(a, b string) int {
+	if a == b {
+		return 0
+	}
+	ra, rb := []rune(a), []rune(b)
+	na, nb := len(ra), len(rb)
+	if na == 0 {
+		return nb
+	}
+	if nb == 0 {
+		return na
+	}
+	maxDist := na + nb
+	cols := nb + 2
+	d := make([]int, (na+2)*cols)
+	d[0] = maxDist
+	for i := 0; i <= na; i++ {
+		d[(i+1)*cols+0] = maxDist
+		d[(i+1)*cols+1] = i
+	}
+	for j := 0; j <= nb; j++ {
+		d[0*cols+(j+1)] = maxDist
+		d[1*cols+(j+1)] = j
+	}
+	da := make(map[rune]int, na+nb)
+	for i := 1; i <= na; i++ {
+		db := 0
+		for j := 1; j <= nb; j++ {
+			i1 := da[rb[j-1]]
+			j1 := db
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+				db = j
+			}
+			v := d[i*cols+j] + cost
+			if ins := d[(i+1)*cols+j] + 1; ins < v {
+				v = ins
+			}
+			if del := d[i*cols+(j+1)] + 1; del < v {
+				v = del
+			}
+			if tr := d[i1*cols+j1] + (i - i1 - 1) + 1 + (j - j1 - 1); tr < v {
+				v = tr
+			}
+			d[(i+1)*cols+(j+1)] = v
+		}
+		da[ra[i-1]] = i
+	}
+	return d[(na+1)*cols+(nb+1)]
+}
+
+// DamerauSimilarity returns normalized true Damerau-Levenshtein similarity in [0, 1].
+func DamerauSimilarity(a, b string) float64 {
+	if a == b {
+		return 1.0
+	}
+	maxLen := max(len([]rune(a)), len([]rune(b)))
+	if maxLen == 0 {
+		return 1.0
+	}
+	return 1.0 - float64(DamerauLevenshtein(a, b))/float64(maxLen)
+}
+
+var phoneticClosePairs = map[[2]rune]bool{
+	{'а', 'о'}: true, {'е', 'и'}: true, {'е', 'э'}: true, {'и', 'ы'}: true,
+	{'и', 'я'}: true, {'а', 'я'}: true, {'у', 'ю'}: true, {'и', 'й'}: true,
+	{'б', 'п'}: true, {'в', 'ф'}: true, {'г', 'к'}: true, {'д', 'т'}: true,
+	{'ж', 'ш'}: true, {'з', 'с'}: true, {'ш', 'щ'}: true, {'с', 'ц'}: true,
+	{'ч', 'щ'}: true, {'к', 'х'}: true, {'г', 'х'}: true,
+	{'a', 'o'}: true, {'e', 'i'}: true, {'o', 'u'}: true, {'i', 'y'}: true,
+	{'b', 'p'}: true, {'f', 'v'}: true, {'v', 'w'}: true, {'g', 'k'}: true,
+	{'c', 'k'}: true, {'c', 's'}: true, {'d', 't'}: true, {'s', 'z'}: true,
+}
+
+var keyboardNeighbors map[[2]rune]bool
+
+func init() {
+	keyboardNeighbors = make(map[[2]rune]bool, 256)
+	layouts := [][]string{
+		{"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"},
+		{"qwertyuiop", "asdfghjkl", "zxcvbnm"},
+	}
+	addPair := func(a, b rune) {
+		if a > b {
+			a, b = b, a
+		}
+		keyboardNeighbors[[2]rune{a, b}] = true
+	}
+	for _, rows := range layouts {
+		runeRows := make([][]rune, len(rows))
+		for r, row := range rows {
+			runeRows[r] = []rune(row)
+		}
+		for r := range runeRows {
+			for c := range runeRows[r] {
+				ch := runeRows[r][c]
+				if c+1 < len(runeRows[r]) {
+					addPair(ch, runeRows[r][c+1])
+				}
+				if r+1 < len(runeRows) {
+					if c < len(runeRows[r+1]) {
+						addPair(ch, runeRows[r+1][c])
+					}
+					if c > 0 && c-1 < len(runeRows[r+1]) {
+						addPair(ch, runeRows[r+1][c-1])
+					}
+				}
+			}
+		}
+	}
+}
+
+func isPhoneticPair(a, b rune) bool {
+	if a > b {
+		a, b = b, a
+	}
+	return phoneticClosePairs[[2]rune{a, b}]
+}
+
+func isKeyboardNeighbor(a, b rune) bool {
+	if a > b {
+		a, b = b, a
+	}
+	return keyboardNeighbors[[2]rune{a, b}]
+}
+
+// WeightedDamerau returns normalized weighted OSA similarity in [0, 1] using
+// Russian/EN phonetic, double-letter, transposition, and ЙЦУКЕН/QWERTY keyboard costs.
+func WeightedDamerau(a, b string, opts WeightOptions) float64 {
+	if a == b {
+		return 1.0
+	}
+	ra, rb := []rune(a), []rune(b)
+	na, nb := len(ra), len(rb)
+	if na == 0 || nb == 0 {
+		return 0.0
+	}
+	if opts.TranspositionCost <= 0 {
+		opts = DefaultWeightOptions()
+	}
+
+	prev2 := make([]float64, nb+1)
+	prev1 := make([]float64, nb+1)
+	curr := make([]float64, nb+1)
+	for j := 1; j <= nb; j++ {
+		cost := 1.0
+		if j > 1 && rb[j-1] == rb[j-2] {
+			cost = opts.DoubleCharCost
+		}
+		prev1[j] = prev1[j-1] + cost
+	}
+
+	for i := 1; i <= na; i++ {
+		delCost0 := 1.0
+		if i > 1 && ra[i-1] == ra[i-2] {
+			delCost0 = opts.DoubleCharCost
+		}
+		curr[0] = prev1[0] + delCost0
+		ai := ra[i-1]
+
+		for j := 1; j <= nb; j++ {
+			bj := rb[j-1]
+			subCost := 1.0
+			if ai == bj {
+				subCost = 0.0
+			} else if isPhoneticPair(ai, bj) {
+				subCost = opts.PhoneticSubCost
+			} else if isKeyboardNeighbor(ai, bj) {
+				subCost = opts.KeyboardSubCost
+			}
+
+			delCost := 1.0
+			if i > 1 && ra[i-1] == ra[i-2] {
+				delCost = opts.DoubleCharCost
+			}
+			insCost := 1.0
+			if j > 1 && rb[j-1] == rb[j-2] {
+				insCost = opts.DoubleCharCost
+			}
+
+			v := prev1[j] + delCost
+			if ins := curr[j-1] + insCost; ins < v {
+				v = ins
+			}
+			if sub := prev1[j-1] + subCost; sub < v {
+				v = sub
+			}
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				if tr := prev2[j-2] + opts.TranspositionCost; tr < v {
+					v = tr
+				}
+			}
+			curr[j] = v
+		}
+		prev2, prev1, curr = prev1, curr, prev2
+	}
+
+	maxLen := float64(max(na, nb))
+	sim := 1.0 - prev1[nb]/maxLen
+	if sim < 0 {
+		return 0.0
+	}
+	return sim
+}
+
+// JaroWinkler returns the Jaro-Winkler similarity in [0, 1].
+func JaroWinkler(a, b string) float64 {
+	if a == b {
+		return 1.0
+	}
+	ra, rb := []rune(a), []rune(b)
+	na, nb := len(ra), len(rb)
+	if na == 0 || nb == 0 {
+		return 0.0
+	}
+	matchDist := max(na, nb)/2 - 1
+	if matchDist < 0 {
+		matchDist = 0
+	}
+	aMatched := make([]bool, na)
+	bMatched := make([]bool, nb)
+	matches := 0
+	for i := 0; i < na; i++ {
+		lo := max(0, i-matchDist)
+		hi := min(nb-1, i+matchDist)
+		for j := lo; j <= hi; j++ {
+			if !bMatched[j] && ra[i] == rb[j] {
+				aMatched[i] = true
+				bMatched[j] = true
+				matches++
+				break
+			}
+		}
+	}
+	if matches == 0 {
+		return 0.0
+	}
+	t := 0
+	k := 0
+	for i := 0; i < na; i++ {
+		if !aMatched[i] {
+			continue
+		}
+		for !bMatched[k] {
+			k++
+		}
+		if ra[i] != rb[k] {
+			t++
+		}
+		k++
+	}
+	mf := float64(matches)
+	jaro := (mf/float64(na) + mf/float64(nb) + (mf-float64(t)/2.0)/mf) / 3.0
+	if jaro < 0.7 {
+		return jaro
+	}
+	prefix := 0
+	maxP := min(4, min(na, nb))
+	for prefix < maxP && ra[prefix] == rb[prefix] {
+		prefix++
+	}
+	return math.Min(1.0, jaro+float64(prefix)*0.1*(1.0-jaro))
+}
+
+func extractPaddedTrigrams(s string) map[string]struct{} {
+	toks := Tokenize(s, DefaultNormalizeOptions())
+	if len(toks) == 0 {
+		return nil
+	}
+	grams := make(map[string]struct{}, len(s))
+	for _, tok := range toks {
+		rs := []rune("  " + tok + " ")
+		for i := 0; i+3 <= len(rs); i++ {
+			grams[string(rs[i:i+3])] = struct{}{}
+		}
+	}
+	return grams
+}
+
+// TrigramJaccard returns PostgreSQL pg_trgm-compatible padded 3-gram Jaccard similarity in [0, 1].
+func TrigramJaccard(a, b string) float64 {
+	ga := extractPaddedTrigrams(a)
+	gb := extractPaddedTrigrams(b)
+	if len(ga) == 0 || len(gb) == 0 {
+		return 0.0
+	}
+	if len(ga) > len(gb) {
+		ga, gb = gb, ga
+	}
+	inter := 0
+	for g := range ga {
+		if _, ok := gb[g]; ok {
+			inter++
+		}
+	}
+	if inter == 0 {
+		return 0.0
+	}
+	return float64(inter) / float64(len(ga)+len(gb)-inter)
+}
+
+// TokenSortRatio sorts normalized tokens alphabetically and computes WeightedDamerau similarity.
+func TokenSortRatio(a, b string) float64 {
+	ta := Tokenize(a, DefaultNormalizeOptions())
+	tb := Tokenize(b, DefaultNormalizeOptions())
+	if len(ta) == 0 || len(tb) == 0 {
+		return 0.0
+	}
+	sort.Strings(ta)
+	sort.Strings(tb)
+	return WeightedDamerau(strings.Join(ta, " "), strings.Join(tb, " "), DefaultWeightOptions())
+}
+
+// TokenSetRatio computes token-set similarity (intersection + remainders), useful for reordered multi-word names.
+func TokenSetRatio(a, b string) float64 {
+	ta := Tokenize(a, DefaultNormalizeOptions())
+	tb := Tokenize(b, DefaultNormalizeOptions())
+	if len(ta) == 0 || len(tb) == 0 {
+		return 0.0
+	}
+	setA := make(map[string]struct{}, len(ta))
+	for _, t := range ta {
+		setA[t] = struct{}{}
+	}
+	setB := make(map[string]struct{}, len(tb))
+	for _, t := range tb {
+		setB[t] = struct{}{}
+	}
+	var inter, diffA, diffB []string
+	for t := range setA {
+		if _, ok := setB[t]; ok {
+			inter = append(inter, t)
+		} else {
+			diffA = append(diffA, t)
+		}
+	}
+	for t := range setB {
+		if _, ok := setA[t]; !ok {
+			diffB = append(diffB, t)
+		}
+	}
+	sort.Strings(inter)
+	sort.Strings(diffA)
+	sort.Strings(diffB)
+
+	sInter := strings.Join(inter, " ")
+	sCombA := strings.TrimSpace(sInter + " " + strings.Join(diffA, " "))
+	sCombB := strings.TrimSpace(sInter + " " + strings.Join(diffB, " "))
+
+	w := DefaultWeightOptions()
+	best := WeightedDamerau(sCombA, sCombB, w)
+	if sInter != "" {
+		if s := WeightedDamerau(sInter, sCombA, w); s > best {
+			best = s
+		}
+		if s := WeightedDamerau(sInter, sCombB, w); s > best {
+			best = s
+		}
+	}
+	return best
+}

@@ -1,0 +1,158 @@
+"""Pre-release consistency & open-source hygiene check for rufuzzy.
+
+Zero external dependencies (Python stdlib only). Checks:
+1. Single-source version/ABI/index-schema/phonetic-rules consistency across Go,
+   optional Python metadata (v0.3.0+), README.md, and CHANGELOG.md.
+2. Synchronization of benchmark numbers between benchmarks/results.json,
+   benchmarks/RESULTS.md, and README.md.
+3. Keep a Changelog structure (valid headings; dated release header & link for non-dev releases).
+4. Repository hygiene (no tracked binaries, build artifacts, secrets, or local absolute paths).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fmt_int(n: int) -> str:
+    return f"{n:,}".replace(",", " ")
+
+
+def check_versions(errors: list[str]) -> tuple[str, int, int, int]:
+    version_go = (ROOT / "version.go").read_text(encoding="utf-8")
+    m_ver = re.search(r'Version\s*=\s*"([^"]+)"', version_go)
+    m_abi = re.search(r"ABIVersion\s*=\s*(\d+)", version_go)
+    m_idx = re.search(r"IndexSchemaVersion\s*=\s*(\d+)", version_go)
+    m_pho = re.search(r"PhoneticRulesVersion\s*=\s*(\d+)", version_go)
+    if not (m_ver and m_abi and m_idx and m_pho):
+        errors.append("version.go: missing Version / ABIVersion / IndexSchemaVersion / PhoneticRulesVersion")
+        return "", 0, 0, 0
+
+    go_ver = m_ver.group(1)
+    go_abi = int(m_abi.group(1))
+    go_idx = int(m_idx.group(1))
+    go_pho = int(m_pho.group(1))
+
+    # Optional Python metadata checks (active once v0.3.0 Python bindings exist)
+    pyp_path = ROOT / "pyproject.toml"
+    if pyp_path.exists():
+        m_pyp = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyp_path.read_text(encoding="utf-8"))
+        pyp_ver = m_pyp.group(1) if m_pyp else ""
+        if pyp_ver != go_ver:
+            errors.append(f"Version mismatch: version.go={go_ver!r} != pyproject.toml={pyp_ver!r}")
+
+    py_init_path = ROOT / "python" / "rufuzzy" / "__init__.py"
+    if py_init_path.exists():
+        m_init = re.search(r'(?m)^__version__\s*=\s*"([^"]+)"', py_init_path.read_text(encoding="utf-8"))
+        init_ver = m_init.group(1) if m_init else ""
+        if init_ver != go_ver:
+            errors.append(f"Version mismatch: version.go={go_ver!r} != python/rufuzzy/__init__.py={init_ver!r}")
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if go_ver not in readme:
+        errors.append(f"README.md does not mention current version {go_ver!r}")
+
+    return go_ver, go_abi, go_idx, go_pho
+
+
+def check_benchmarks_sync(errors: list[str]) -> None:
+    # The renderers import no optional benchmark libraries until a worker is run.
+    sys.path.insert(0, str(ROOT / "benchmarks"))
+    from compare_models import render_results_md
+    from render_charts import THEMES, render_benchmark, render_pipeline
+
+    data = json.loads((ROOT / "benchmarks/results.json").read_text(encoding="utf-8"))
+    golden = ROOT / "tests/golden/golden_pairs.tsv"
+    if data["input_sha256"][golden.name] != hashlib.sha256(golden.read_bytes()).hexdigest():
+        errors.append("Golden pairs changed since the published quality benchmark")
+    expected = {"benchmarks/RESULTS.md": render_results_md(data)}
+    for theme, palette in THEMES.items():
+        expected[f"assets/benchmark-{theme}.svg"] = render_benchmark(theme, palette, data)
+        expected[f"assets/pipeline-{theme}.svg"] = render_pipeline(theme, palette)
+    for rel, rendered in expected.items():
+        if (ROOT / rel).read_text(encoding="utf-8") != rendered:
+            errors.append(f"{rel} differs from its renderer")
+
+    models = {m["key"]: m for m in data["quality"]}
+    readme = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+    for key in ("rufuzzy_v01", "rapidfuzz_anyascii_ratio", "rapidfuzz_ratio", "rapidfuzz_wratio"):
+        model = models[key]
+        label = model["model"].removesuffix(" (Go stdlib)")
+        wd = model["wikidata_test"]
+        values = [wd["cross_en_ru"]["recall_at_5"], model["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"],
+                  wd["pairwise"]["fpr_at_080"]]
+        row = "| " + label + " | " + " | ".join(f"{v:.1f}%" for v in values) + " |"
+        if row not in readme:
+            errors.append(f"README.md: missing benchmark row {row}")
+
+
+def check_changelog(version: str, errors: list[str]) -> None:
+    cl = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    if version.endswith("-dev"):
+        if "## [Unreleased]" not in cl:
+            errors.append("CHANGELOG.md missing '## [Unreleased]' section for dev version")
+        return
+    if not re.search(rf"(?m)^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\s*$", cl):
+        errors.append(f"CHANGELOG.md missing dated heading '## [{version}] - YYYY-MM-DD'")
+    if not re.search(rf"(?m)^\[{re.escape(version)}\]:\s+https://", cl):
+        errors.append(f"CHANGELOG.md missing Keep a Changelog reference link '[{version}]: https://...'")
+
+
+def check_repo_hygiene(errors: list[str]) -> None:
+    try:
+        out = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True)
+        files = [line.strip() for line in out.splitlines() if line.strip()]
+    except Exception:
+        return
+
+    forbidden_prefixes = ("private/", "benchmarks/data/", "benchmarks/cache/", "bin/", "build/", "dist/")
+    forbidden_names = {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
+    forbidden_suffixes = (".so", ".dylib", ".dll", ".pyc", ".egg-info")
+    path_leak_re = re.compile(r"(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\Users\\)")
+
+    for rel in files:
+        p = ROOT / rel
+        if rel.startswith(forbidden_prefixes) or p.name in forbidden_names or rel.endswith(forbidden_suffixes):
+            errors.append(f"Forbidden file tracked in git: {rel}")
+            continue
+        if rel == "tools/release_check.py" or rel.endswith((".gz", ".png", ".jpg", ".wasm")):
+            continue
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        m = path_leak_re.search(text)
+        if m:
+            errors.append(f"Local absolute path leak in {rel}: {m.group(0)!r}")
+
+
+def main() -> int:
+    errors: list[str] = []
+    version, abi, idx_schema, phonetic_ver = check_versions(errors)
+    check_benchmarks_sync(errors)
+    check_changelog(version, errors)
+    check_repo_hygiene(errors)
+
+    if errors:
+        print(f"[release-check] FAILED ({len(errors)} issue(s)):", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    print(
+        f"[release-check] OK: version={version}, abi={abi}, index_schema={idx_schema}, "
+        f"phonetic_rules={phonetic_ver} (README/CHANGELOG/benchmarks/hygiene verified)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

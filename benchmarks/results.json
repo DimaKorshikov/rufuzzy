@@ -1,0 +1,2368 @@
+{
+  "stage": "Gate 1, качество Go-ядра 0.1.0. Масштабирование индекса запланировано в v0.2.0",
+  "input_sha256": {
+    "golden_pairs.tsv": "ea445e39d951a2d63c8f48317a8722293d6d0d6d5858bbdd0daaf4a26fab11d3",
+    "wikidata_test_pairs.tsv": "63aedf4e39459a571a9f5c88acebaf0c7d814b5ec706af9a5f4b8098a7be9969",
+    "wikidata_test_hard_negatives.tsv": "b8dfc20d9997eceb70601e318bf48a0602ecf2c0b2a87e510c2b25416d1a4c97",
+    "yandex_geo_orgs_200k.txt": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1"
+  },
+  "date": "2026-11-29",
+  "env": {
+    "platform": "Linux x86_64",
+    "cpu_count": 32,
+    "versions": {
+      "python": "3.12.3",
+      "rapidfuzz": "3.14.6",
+      "thefuzz": "0.22.1",
+      "jellyfish": "1.3.0",
+      "scikit-learn": "1.9.1",
+      "anyascii": "0.3.3",
+      "pyarrow": "26.0.1"
+    }
+  },
+  "datasets": {
+    "updated": "2026-11-29",
+    "wikidata": {
+      "source": "Wikidata SPARQL + API",
+      "license": "CC0-1.0",
+      "entities_total": 3591,
+      "dev_qids": 1843,
+      "test_qids": 1748,
+      "dev_pairs": 2531,
+      "test_pairs": 2429,
+      "test_cross_en_ru": 1748,
+      "test_ru_alias": 681,
+      "ru_aliases_fetched": 1873,
+      "test_hard_negatives": 400
+    },
+    "yandex_geo_reviews": {
+      "source": "Yandex Geo Reviews Dataset 2023 (d0rj/geo-reviews-dataset-2023)",
+      "license": "MIT",
+      "rows_total": 500000,
+      "unique_name_ru": 143417,
+      "catalog_size": 200000,
+      "branch_disambiguated_added": 56583
+    }
+  },
+  "quality": [
+    {
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.9993,
+        "fpr_at_080": 0,
+        "fpr_at_070": 4.6,
+        "best": {
+          "f1": 99.2,
+          "threshold": 0.67,
+          "precision": 98.9,
+          "recall": 99.6,
+          "fpr": 4.6
+        }
+      },
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 3.433,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 96.7,
+            "recall_at_5": 100,
+            "recall_at_10": 100,
+            "mrr": 0.982
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98,
+            "recall_at_5": 100,
+            "recall_at_10": 100,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 92.5,
+            "recall_at_5": 100,
+            "recall_at_10": 100,
+            "mrr": 0.963
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 96,
+            "recall_at_5": 100,
+            "recall_at_10": 100,
+            "mrr": 0.98
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 96.2,
+          "recall_at_5": 100,
+          "recall_at_10": 100,
+          "mrr": 0.98
+        }
+      },
+      "indexed": false,
+      "key": "rufuzzy_v01",
+      "license": "MIT",
+      "model": "rufuzzy 0.1.0 (Go stdlib)",
+      "type": "Фонетика EN↔RU + взвешенный Damerau + защита моделей (Go, MIT)",
+      "wikidata_test": {
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 51.9,
+            "recall_at_5": 66.7,
+            "recall_at_10": 70.4,
+            "mrr": 0.599
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 88.9,
+            "recall_at_5": 96.5,
+            "recall_at_10": 98,
+            "mrr": 0.923
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 85.9,
+            "recall_at_5": 92.9,
+            "recall_at_10": 94.1,
+            "mrr": 0.887
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 64.1,
+            "recall_at_5": 76.7,
+            "recall_at_10": 79.6,
+            "mrr": 0.699
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 67.5,
+            "recall_at_5": 78.2,
+            "recall_at_10": 81.1,
+            "mrr": 0.717
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 84.8,
+            "recall_at_5": 89.4,
+            "recall_at_10": 90.1,
+            "mrr": 0.863
+          }
+        },
+        "cross_en_ru": {
+          "corpus_size": 1735,
+          "mrr": 0.874,
+          "n": 1748,
+          "recall_at_1": 83.9,
+          "recall_at_10": 93.6,
+          "recall_at_5": 91.9
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.9174,
+          "fpr_at_080": 4,
+          "fpr_at_070": 27.3,
+          "best": {
+            "f1": 89.4,
+            "threshold": 0.79,
+            "precision": 93.7,
+            "recall": 85.5,
+            "fpr": 5.8
+          }
+        },
+        "ru_alias": {
+          "corpus_size": 1734,
+          "mrr": 0.61,
+          "n": 681,
+          "recall_at_1": 58.9,
+          "recall_at_10": 65.6,
+          "recall_at_5": 64.3
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_anyascii_ratio",
+      "model": "AnyAscii + RapidFuzz ratio",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT + ISC",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 2.48,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 83.3,
+            "recall_at_5": 99.2,
+            "recall_at_10": 99.2,
+            "mrr": 0.898
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 87.5,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.938
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 89.6,
+          "recall_at_5": 99.6,
+          "recall_at_10": 99.6,
+          "mrr": 0.939
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.7044,
+        "fpr_at_080": 35.4,
+        "fpr_at_070": 52.3,
+        "best": {
+          "f1": 89.2,
+          "threshold": 0.41,
+          "precision": 80.7,
+          "recall": 99.6,
+          "fpr": 95.4
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 55.6
+      },
+      "peak_rss_mb": 29.8,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 79.2,
+          "recall_at_5": 87.6,
+          "recall_at_10": 89.8,
+          "mrr": 0.826,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 48.9,
+          "recall_at_5": 58.6,
+          "recall_at_10": 62.0,
+          "mrr": 0.53,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.5954,
+          "fpr_at_080": 27.8,
+          "fpr_at_070": 97.5,
+          "best": {
+            "f1": 66.7,
+            "threshold": 0.05,
+            "precision": 50.0,
+            "recall": 100.0,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 55.6,
+            "recall_at_5": 59.3,
+            "recall_at_10": 59.3,
+            "mrr": 0.568
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 84.7,
+            "recall_at_5": 92.9,
+            "recall_at_10": 95.0,
+            "mrr": 0.881
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 78.8,
+            "recall_at_5": 85.9,
+            "recall_at_10": 87.1,
+            "mrr": 0.812
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 57.3,
+            "recall_at_5": 63.1,
+            "recall_at_10": 66.0,
+            "mrr": 0.598
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 62.6,
+            "recall_at_5": 75.2,
+            "recall_at_10": 78.6,
+            "mrr": 0.68
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 78.1,
+            "recall_at_5": 85.4,
+            "recall_at_10": 87.4,
+            "mrr": 0.811
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_wratio",
+      "model": "RapidFuzz WRatio",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.04,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 77.5,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.859
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 92.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.953
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 48.5,
+          "recall_at_5": 53.8,
+          "recall_at_10": 53.8,
+          "mrr": 0.506
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.4408,
+        "fpr_at_080": 40.0,
+        "fpr_at_070": 56.9,
+        "best": {
+          "f1": 62.3,
+          "threshold": 0.05,
+          "precision": 69.3,
+          "recall": 56.5,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 66.7
+      },
+      "peak_rss_mb": 29.2,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.5,
+          "recall_at_5": 0.7,
+          "recall_at_10": 1.1,
+          "mrr": 0.006,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 51.7,
+          "recall_at_5": 61.8,
+          "recall_at_10": 64.6,
+          "mrr": 0.562,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0017,
+          "fpr_at_080": 28.0,
+          "fpr_at_070": 100.0,
+          "best": {
+            "f1": 17.4,
+            "threshold": 0.05,
+            "precision": 16.0,
+            "recall": 19.0,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.1,
+            "recall_at_10": 0.3,
+            "mrr": 0.0
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 1.2,
+            "mrr": 0.012
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 1.9,
+            "recall_at_5": 1.9,
+            "recall_at_10": 1.9,
+            "mrr": 0.019
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 1.0,
+            "recall_at_5": 2.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.018
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 2.0,
+            "recall_at_5": 2.6,
+            "recall_at_10": 4.0,
+            "mrr": 0.025
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_ratio",
+      "model": "RapidFuzz ratio",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.03,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 90.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.95
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 100.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 1.0
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 51.9,
+          "recall_at_5": 53.8,
+          "recall_at_10": 53.8,
+          "mrr": 0.529
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.3966,
+        "fpr_at_080": 35.4,
+        "fpr_at_070": 52.3,
+        "best": {
+          "f1": 62.3,
+          "threshold": 0.05,
+          "precision": 69.3,
+          "recall": 56.5,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 55.6
+      },
+      "peak_rss_mb": 28.2,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.9,
+          "recall_at_5": 1.5,
+          "recall_at_10": 1.8,
+          "mrr": 0.011,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 49.3,
+          "recall_at_5": 57.7,
+          "recall_at_10": 60.9,
+          "mrr": 0.531,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0,
+          "fpr_at_080": 24.5,
+          "fpr_at_070": 100.0,
+          "best": {
+            "f1": 17.1,
+            "threshold": 0.05,
+            "precision": 15.8,
+            "recall": 18.8,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.1,
+            "recall_at_5": 0.3,
+            "recall_at_10": 0.5,
+            "mrr": 0.002
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 2.4,
+            "mrr": 0.013
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 2.9,
+            "recall_at_5": 4.9,
+            "recall_at_10": 4.9,
+            "mrr": 0.033
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 2.4,
+            "recall_at_5": 4.4,
+            "recall_at_10": 4.9,
+            "mrr": 0.032
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 3.3,
+            "recall_at_5": 5.3,
+            "recall_at_10": 6.0,
+            "mrr": 0.043
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_damerau",
+      "model": "RapidFuzz DamerauLevenshtein",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.03,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 82.5,
+            "recall_at_5": 97.5,
+            "recall_at_10": 97.5,
+            "mrr": 0.896
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 100.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 1.0
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 50.8,
+          "recall_at_5": 53.5,
+          "recall_at_10": 53.5,
+          "mrr": 0.521
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.3841,
+        "fpr_at_080": 29.2,
+        "fpr_at_070": 46.2,
+        "best": {
+          "f1": 62.3,
+          "threshold": 0.05,
+          "precision": 69.3,
+          "recall": 56.5,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 44.4
+      },
+      "peak_rss_mb": 28.0,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 1.2,
+          "recall_at_5": 2.2,
+          "recall_at_10": 2.9,
+          "mrr": 0.016,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 47.6,
+          "recall_at_5": 55.1,
+          "recall_at_10": 58.1,
+          "mrr": 0.509,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0001,
+          "fpr_at_080": 8.2,
+          "fpr_at_070": 39.5,
+          "best": {
+            "f1": 13.7,
+            "threshold": 0.05,
+            "precision": 12.9,
+            "recall": 14.8,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 3.7,
+            "recall_at_10": 7.4,
+            "mrr": 0.011
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.2,
+            "recall_at_5": 0.5,
+            "recall_at_10": 0.8,
+            "mrr": 0.003
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 2.4,
+            "recall_at_10": 4.7,
+            "mrr": 0.019
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 3.9,
+            "recall_at_5": 5.8,
+            "recall_at_10": 7.8,
+            "mrr": 0.052
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 3.9,
+            "recall_at_5": 7.3,
+            "recall_at_10": 9.2,
+            "mrr": 0.051
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 4.0,
+            "recall_at_5": 5.3,
+            "recall_at_10": 6.0,
+            "mrr": 0.045
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_jw",
+      "model": "RapidFuzz JaroWinkler",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.03,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 70.0,
+            "recall_at_5": 85.0,
+            "recall_at_10": 85.0,
+            "mrr": 0.767
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 94.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.96
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 47.7,
+          "recall_at_5": 51.5,
+          "recall_at_10": 51.5,
+          "mrr": 0.493
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.3549,
+        "fpr_at_080": 63.1,
+        "fpr_at_070": 81.5,
+        "best": {
+          "f1": 61.7,
+          "threshold": 0.05,
+          "precision": 69.0,
+          "recall": 55.8,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 52.6,
+        "fpr_080_numeric_and_role": 77.8
+      },
+      "peak_rss_mb": 28.5,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.6,
+          "recall_at_5": 1.2,
+          "recall_at_10": 1.6,
+          "mrr": 0.009,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 51.0,
+          "recall_at_5": 55.8,
+          "recall_at_10": 57.6,
+          "mrr": 0.531,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0,
+          "fpr_at_080": 93.5,
+          "fpr_at_070": 99.0,
+          "best": {
+            "f1": 18.0,
+            "threshold": 0.05,
+            "precision": 16.5,
+            "recall": 19.8,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.1,
+            "recall_at_5": 0.3,
+            "recall_at_10": 0.5,
+            "mrr": 0.002
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 1.2,
+            "mrr": 0.012
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 1.0,
+            "recall_at_5": 1.9,
+            "recall_at_10": 3.9,
+            "mrr": 0.015
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 1.9,
+            "recall_at_5": 3.4,
+            "recall_at_10": 4.4,
+            "mrr": 0.026
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 2.6,
+            "recall_at_5": 4.6,
+            "recall_at_10": 5.3,
+            "mrr": 0.035
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "rapidfuzz_token_set",
+      "model": "RapidFuzz token_set_ratio",
+      "type": "C++ / Python linear O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.03,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.987
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 82.5,
+            "recall_at_5": 97.5,
+            "recall_at_10": 100.0,
+            "mrr": 0.895
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 100.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 1.0
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 50.8,
+          "recall_at_5": 53.5,
+          "recall_at_10": 53.8,
+          "mrr": 0.52
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.4025,
+        "fpr_at_080": 35.4,
+        "fpr_at_070": 53.8,
+        "best": {
+          "f1": 62.3,
+          "threshold": 0.05,
+          "precision": 69.3,
+          "recall": 56.5,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 55.6
+      },
+      "peak_rss_mb": 28.2,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 1.0,
+          "recall_at_5": 1.7,
+          "recall_at_10": 1.9,
+          "mrr": 0.013,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 52.7,
+          "recall_at_5": 58.9,
+          "recall_at_10": 62.3,
+          "mrr": 0.557,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0024,
+          "fpr_at_080": 24.8,
+          "fpr_at_070": 99.2,
+          "best": {
+            "f1": 17.1,
+            "threshold": 0.05,
+            "precision": 15.8,
+            "recall": 18.8,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.2,
+            "recall_at_5": 0.4,
+            "recall_at_10": 0.5,
+            "mrr": 0.003
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 2.4,
+            "mrr": 0.013
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 2.9,
+            "recall_at_5": 4.9,
+            "recall_at_10": 4.9,
+            "mrr": 0.036
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 2.9,
+            "recall_at_5": 5.3,
+            "recall_at_10": 5.8,
+            "mrr": 0.038
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 4.0,
+            "recall_at_5": 5.3,
+            "recall_at_10": 6.0,
+            "mrr": 0.046
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "thefuzz_wratio",
+      "model": "thefuzz WRatio (v0.22)",
+      "type": "Python wrapper (thefuzz.process) O(N)",
+      "license": "MIT",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.04,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 87.5,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.933
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 92.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.953
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 50.0,
+          "recall_at_5": 53.8,
+          "recall_at_10": 53.8,
+          "mrr": 0.517
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.4564,
+        "fpr_at_080": 40.0,
+        "fpr_at_070": 56.9,
+        "best": {
+          "f1": 62.9,
+          "threshold": 0.05,
+          "precision": 69.6,
+          "recall": 57.3,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 66.7
+      },
+      "peak_rss_mb": 30.2,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 250,
+          "recall_at_1": 0.4,
+          "recall_at_5": 0.8,
+          "recall_at_10": 1.2,
+          "mrr": 0.006,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 250,
+          "recall_at_1": 54.8,
+          "recall_at_5": 66.0,
+          "recall_at_10": 68.4,
+          "mrr": 0.597,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 250,
+          "neg_n": 400,
+          "roc_auc": 0.0024,
+          "fpr_at_080": 29.0,
+          "fpr_at_070": 100.0,
+          "best": {
+            "f1": 19.2,
+            "threshold": 0.05,
+            "precision": 14.7,
+            "recall": 27.6,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 2,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 141,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "brand": {
+            "n": 34,
+            "recall_at_1": 2.9,
+            "recall_at_5": 2.9,
+            "recall_at_10": 2.9,
+            "mrr": 0.029
+          },
+          "business": {
+            "n": 3,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "enterprise": {
+            "n": 22,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "trademark": {
+            "n": 48,
+            "recall_at_1": 0.0,
+            "recall_at_5": 2.1,
+            "recall_at_10": 4.2,
+            "mrr": 0.012
+          }
+        },
+        "sampled_subset": true
+      }
+    },
+    {
+      "key": "difflib_seq",
+      "model": "difflib SequenceMatcher (stdlib)",
+      "type": "Чистый Python linear O(N)",
+      "license": "PSF (stdlib)",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.03,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 85.0,
+            "recall_at_5": 97.5,
+            "recall_at_10": 97.5,
+            "mrr": 0.908
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 98.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.983
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 50.8,
+          "recall_at_5": 53.1,
+          "recall_at_10": 53.5,
+          "mrr": 0.519
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.3965,
+        "fpr_at_080": 35.4,
+        "fpr_at_070": 52.3,
+        "best": {
+          "f1": 62.3,
+          "threshold": 0.05,
+          "precision": 69.3,
+          "recall": 56.5,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 21.1,
+        "fpr_080_numeric_and_role": 55.6
+      },
+      "peak_rss_mb": 27.8,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 250,
+          "recall_at_1": 1.2,
+          "recall_at_5": 2.8,
+          "recall_at_10": 3.2,
+          "mrr": 0.02,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 250,
+          "recall_at_1": 52.8,
+          "recall_at_5": 61.2,
+          "recall_at_10": 65.6,
+          "mrr": 0.566,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 250,
+          "neg_n": 400,
+          "roc_auc": 0.0001,
+          "fpr_at_080": 24.5,
+          "fpr_at_070": 96.2,
+          "best": {
+            "f1": 13.8,
+            "threshold": 0.05,
+            "precision": 10.7,
+            "recall": 19.2,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 2,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 141,
+            "recall_at_1": 0.7,
+            "recall_at_5": 1.4,
+            "recall_at_10": 1.4,
+            "mrr": 0.011
+          },
+          "brand": {
+            "n": 34,
+            "recall_at_1": 2.9,
+            "recall_at_5": 2.9,
+            "recall_at_10": 5.9,
+            "mrr": 0.032
+          },
+          "business": {
+            "n": 3,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "enterprise": {
+            "n": 22,
+            "recall_at_1": 0.0,
+            "recall_at_5": 4.5,
+            "recall_at_10": 4.5,
+            "mrr": 0.015
+          },
+          "trademark": {
+            "n": 48,
+            "recall_at_1": 2.1,
+            "recall_at_5": 6.2,
+            "recall_at_10": 6.2,
+            "mrr": 0.042
+          }
+        },
+        "sampled_subset": true
+      }
+    },
+    {
+      "key": "jellyfish_jw",
+      "model": "jellyfish JaroWinkler",
+      "type": "Rust / Python linear O(N)",
+      "license": "BSD-2",
+      "indexed": false,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 0.05,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 70.0,
+            "recall_at_5": 85.0,
+            "recall_at_10": 85.0,
+            "mrr": 0.767
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 94.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.959
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 47.7,
+          "recall_at_5": 51.5,
+          "recall_at_10": 51.5,
+          "mrr": 0.493
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.3549,
+        "fpr_at_080": 63.1,
+        "fpr_at_070": 81.5,
+        "best": {
+          "f1": 61.7,
+          "threshold": 0.05,
+          "precision": 69.0,
+          "recall": 55.8,
+          "fpr": 100.0
+        },
+        "fpr_080_short_confusable": 52.6,
+        "fpr_080_numeric_and_role": 77.8
+      },
+      "peak_rss_mb": 27.8,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.6,
+          "recall_at_5": 1.1,
+          "recall_at_10": 1.6,
+          "mrr": 0.009,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 50.4,
+          "recall_at_5": 55.8,
+          "recall_at_10": 57.1,
+          "mrr": 0.527,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0,
+          "fpr_at_080": 93.5,
+          "fpr_at_070": 99.0,
+          "best": {
+            "f1": 18.0,
+            "threshold": 0.05,
+            "precision": 16.5,
+            "recall": 19.8,
+            "fpr": 100.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.1,
+            "recall_at_5": 0.3,
+            "recall_at_10": 0.5,
+            "mrr": 0.002
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 1.2,
+            "mrr": 0.012
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 1.0,
+            "recall_at_5": 1.9,
+            "recall_at_10": 3.9,
+            "mrr": 0.015
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 1.9,
+            "recall_at_5": 3.9,
+            "recall_at_10": 4.9,
+            "mrr": 0.027
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 2.6,
+            "recall_at_5": 4.0,
+            "recall_at_10": 4.6,
+            "mrr": 0.033
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "ru_metaphone_2002",
+      "model": "RuMetaphone (Каньковский 2002)",
+      "type": "Фонетический ключ (только кириллица)",
+      "license": "Public algorithm",
+      "indexed": true,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 1.11,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 70.0,
+            "recall_at_5": 80.0,
+            "recall_at_10": 80.0,
+            "mrr": 0.75
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.99
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 48.5,
+          "recall_at_5": 50.8,
+          "recall_at_10": 50.8,
+          "mrr": 0.496
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.602,
+        "fpr_at_080": 12.3,
+        "fpr_at_070": 16.9,
+        "best": {
+          "f1": 64.2,
+          "threshold": 0.61,
+          "precision": 90.8,
+          "recall": 49.6,
+          "fpr": 20.0
+        },
+        "fpr_080_short_confusable": 10.5,
+        "fpr_080_numeric_and_role": 14.8
+      },
+      "peak_rss_mb": 28.0,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.0,
+          "recall_at_5": 0.0,
+          "recall_at_10": 0.0,
+          "mrr": 0.0,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 46.1,
+          "recall_at_5": 55.7,
+          "recall_at_10": 58.0,
+          "mrr": 0.5,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.2412,
+          "fpr_at_080": 9.0,
+          "fpr_at_070": 22.5,
+          "best": {
+            "f1": 0.0,
+            "threshold": 0.05,
+            "precision": 0.0,
+            "recall": 0.0,
+            "fpr": 51.8
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "pg_trgm_py",
+      "model": "3-граммы (pg_trgm-style)",
+      "type": "Инвертированный 3-грамм индекс (Python)",
+      "license": "Algorithm baseline",
+      "indexed": true,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 2.05,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.987
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 95.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.975
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 94.0,
+            "recall_at_5": 96.0,
+            "recall_at_10": 98.0,
+            "mrr": 0.953
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 51.5,
+          "recall_at_5": 53.1,
+          "recall_at_10": 53.5,
+          "mrr": 0.523
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.4474,
+        "fpr_at_080": 0.0,
+        "fpr_at_070": 4.6,
+        "best": {
+          "f1": 61.6,
+          "threshold": 0.27,
+          "precision": 79.4,
+          "recall": 50.4,
+          "fpr": 52.3
+        },
+        "fpr_080_short_confusable": 0.0,
+        "fpr_080_numeric_and_role": 0.0
+      },
+      "peak_rss_mb": 27.8,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.9,
+          "recall_at_5": 1.1,
+          "recall_at_10": 1.1,
+          "mrr": 0.009,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 58.6,
+          "recall_at_5": 65.8,
+          "recall_at_10": 67.3,
+          "mrr": 0.612,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0065,
+          "fpr_at_080": 0.0,
+          "fpr_at_070": 0.0,
+          "best": {
+            "f1": 1.8,
+            "threshold": 0.09,
+            "precision": 1.8,
+            "recall": 1.8,
+            "fpr": 97.0
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.1,
+            "recall_at_10": 0.1,
+            "mrr": 0.0
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 1.2,
+            "mrr": 0.012
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 2.9,
+            "recall_at_5": 2.9,
+            "recall_at_10": 2.9,
+            "mrr": 0.029
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 1.9,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.025
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 4.6,
+            "recall_at_5": 4.6,
+            "recall_at_10": 4.6,
+            "mrr": 0.046
+          }
+        },
+        "sampled_subset": false
+      }
+    },
+    {
+      "key": "sklearn_tfidf_3gram",
+      "model": "scikit-learn TF-IDF (char 3-gram)",
+      "type": "Разреженный TF-IDF индекс (C/SciPy)",
+      "license": "BSD-3",
+      "indexed": true,
+      "golden_retrieval": {
+        "corpus_size": 319,
+        "build_ms": 5.16,
+        "slices": {
+          "cross_script": {
+            "n": 120,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "exact_typo_ru": {
+            "n": 50,
+            "recall_at_1": 98.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.987
+          },
+          "multi_word_orgs": {
+            "n": 40,
+            "recall_at_1": 90.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.946
+          },
+          "phonetic_ru": {
+            "n": 50,
+            "recall_at_1": 88.0,
+            "recall_at_5": 94.0,
+            "recall_at_10": 94.0,
+            "mrr": 0.91
+          }
+        },
+        "overall": {
+          "n": 260,
+          "recall_at_1": 49.6,
+          "recall_at_5": 52.7,
+          "recall_at_10": 52.7,
+          "mrr": 0.51
+        }
+      },
+      "golden_pairwise": {
+        "pos_n": 260,
+        "neg_n": 65,
+        "roc_auc": 0.474,
+        "fpr_at_080": 6.2,
+        "fpr_at_070": 13.8,
+        "best": {
+          "f1": 62.4,
+          "threshold": 0.27,
+          "precision": 77.3,
+          "recall": 52.3,
+          "fpr": 61.5
+        },
+        "fpr_080_short_confusable": 0.0,
+        "fpr_080_numeric_and_role": 14.8
+      },
+      "peak_rss_mb": 112.3,
+      "wikidata_test": {
+        "cross_en_ru": {
+          "n": 1748,
+          "recall_at_1": 0.9,
+          "recall_at_5": 1.0,
+          "recall_at_10": 1.0,
+          "mrr": 0.009,
+          "corpus_size": 1735
+        },
+        "ru_alias": {
+          "n": 681,
+          "recall_at_1": 57.6,
+          "recall_at_5": 65.1,
+          "recall_at_10": 67.5,
+          "mrr": 0.607,
+          "corpus_size": 1734
+        },
+        "pairwise": {
+          "pos_n": 400,
+          "neg_n": 400,
+          "roc_auc": 0.0115,
+          "fpr_at_080": 9.5,
+          "fpr_at_070": 12.8,
+          "best": {
+            "f1": 1.8,
+            "threshold": 0.15,
+            "precision": 1.9,
+            "recall": 1.8,
+            "fpr": 91.8
+          }
+        },
+        "cross_by_kind": {
+          "automaker": {
+            "n": 27,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "big_city": {
+            "n": 1176,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "recall_at_10": 0.0,
+            "mrr": 0.0
+          },
+          "brand": {
+            "n": 85,
+            "recall_at_1": 1.2,
+            "recall_at_5": 1.2,
+            "recall_at_10": 1.2,
+            "mrr": 0.012
+          },
+          "business": {
+            "n": 103,
+            "recall_at_1": 2.9,
+            "recall_at_5": 2.9,
+            "recall_at_10": 2.9,
+            "mrr": 0.029
+          },
+          "enterprise": {
+            "n": 206,
+            "recall_at_1": 1.9,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.025
+          },
+          "trademark": {
+            "n": 151,
+            "recall_at_1": 4.6,
+            "recall_at_5": 4.6,
+            "recall_at_10": 4.6,
+            "mrr": 0.046
+          }
+        },
+        "sampled_subset": false
+      }
+    }
+  ],
+  "scaling": {
+    "10000": [
+      {
+        "key": "rapidfuzz_anyascii_ratio",
+        "model": "AnyAscii + RapidFuzz ratio",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 69.8,
+        "base_rss_mb": 36.5,
+        "peak_rss_mb": 49.1,
+        "p50_ms": 1.0,
+        "p99_ms": 2.17,
+        "mean_ms": 1.02,
+        "qps": 974.6
+      },
+      {
+        "key": "rapidfuzz_wratio",
+        "model": "RapidFuzz WRatio",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 0.9,
+        "base_rss_mb": 32.2,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 19.13,
+        "p99_ms": 74.56,
+        "mean_ms": 25.04,
+        "qps": 39.9
+      },
+      {
+        "key": "rapidfuzz_ratio",
+        "model": "RapidFuzz ratio",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 0.9,
+        "base_rss_mb": 32.2,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 0.95,
+        "p99_ms": 1.41,
+        "mean_ms": 0.94,
+        "qps": 1059.2
+      },
+      {
+        "key": "rapidfuzz_damerau",
+        "model": "RapidFuzz DamerauLevenshtein",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 0.9,
+        "base_rss_mb": 31.9,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 13.26,
+        "p99_ms": 62.84,
+        "mean_ms": 16.44,
+        "qps": 60.8
+      },
+      {
+        "key": "rapidfuzz_jw",
+        "model": "RapidFuzz JaroWinkler",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 0.9,
+        "base_rss_mb": 31.8,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 1.09,
+        "p99_ms": 1.64,
+        "mean_ms": 1.02,
+        "qps": 978.1
+      },
+      {
+        "key": "rapidfuzz_cdist_mc",
+        "model": "RapidFuzz WRatio cdist (all cores)",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 1.1,
+        "base_rss_mb": 32.2,
+        "peak_rss_mb": 47.6,
+        "p50_ms": null,
+        "p99_ms": null,
+        "mean_ms": 2.18,
+        "qps": 459.2
+      },
+      {
+        "key": "thefuzz_wratio",
+        "model": "thefuzz WRatio (v0.22)",
+        "catalog_size": 10000,
+        "n_queries": 15,
+        "build_ms": 1.6,
+        "base_rss_mb": 32.6,
+        "peak_rss_mb": 45.3,
+        "p50_ms": 35.24,
+        "p99_ms": 75.0,
+        "mean_ms": 42.95,
+        "qps": 23.3
+      },
+      {
+        "key": "difflib_seq",
+        "model": "difflib SequenceMatcher (stdlib)",
+        "catalog_size": 10000,
+        "n_queries": 10,
+        "build_ms": 0.9,
+        "base_rss_mb": 29.1,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 104.52,
+        "p99_ms": 191.67,
+        "mean_ms": 108.71,
+        "qps": 9.2
+      },
+      {
+        "key": "jellyfish_jw",
+        "model": "jellyfish JaroWinkler",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 1.0,
+        "base_rss_mb": 29.7,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 10.52,
+        "p99_ms": 35.87,
+        "mean_ms": 12.11,
+        "qps": 82.6
+      },
+      {
+        "key": "ru_metaphone_2002",
+        "model": "RuMetaphone (Каньковский 2002)",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 59.7,
+        "base_rss_mb": 32.7,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 0.98,
+        "p99_ms": 3.5,
+        "mean_ms": 1.04,
+        "qps": 957.9
+      },
+      {
+        "key": "pg_trgm_py",
+        "model": "3-граммы (pg_trgm-style)",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 40.6,
+        "base_rss_mb": 30.0,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 0.34,
+        "p99_ms": 1.48,
+        "mean_ms": 0.44,
+        "qps": 2257.4
+      },
+      {
+        "key": "sklearn_tfidf_3gram",
+        "model": "scikit-learn TF-IDF (char 3-gram)",
+        "catalog_size": 10000,
+        "n_queries": 100,
+        "build_ms": 74.0,
+        "base_rss_mb": 119.3,
+        "peak_rss_mb": 119.4,
+        "p50_ms": 0.97,
+        "p99_ms": 1.23,
+        "mean_ms": 0.98,
+        "qps": 1016.8
+      }
+    ],
+    "50000": [
+      {
+        "key": "rapidfuzz_anyascii_ratio",
+        "model": "AnyAscii + RapidFuzz ratio",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 210.9,
+        "base_rss_mb": 42.6,
+        "peak_rss_mb": 48.8,
+        "p50_ms": 11.88,
+        "p99_ms": 17.2,
+        "mean_ms": 11.76,
+        "qps": 85.0
+      },
+      {
+        "key": "rapidfuzz_wratio",
+        "model": "RapidFuzz WRatio",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 6.2,
+        "base_rss_mb": 38.9,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 99.52,
+        "p99_ms": 336.39,
+        "mean_ms": 123.61,
+        "qps": 8.1
+      },
+      {
+        "key": "rapidfuzz_ratio",
+        "model": "RapidFuzz ratio",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 6.0,
+        "base_rss_mb": 38.9,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 4.57,
+        "p99_ms": 5.29,
+        "mean_ms": 4.42,
+        "qps": 226.3
+      },
+      {
+        "key": "rapidfuzz_damerau",
+        "model": "RapidFuzz DamerauLevenshtein",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 7.8,
+        "base_rss_mb": 39.0,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 66.3,
+        "p99_ms": 294.0,
+        "mean_ms": 84.93,
+        "qps": 11.8
+      },
+      {
+        "key": "rapidfuzz_jw",
+        "model": "RapidFuzz JaroWinkler",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 6.1,
+        "base_rss_mb": 38.8,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 5.47,
+        "p99_ms": 6.98,
+        "mean_ms": 5.19,
+        "qps": 192.7
+      },
+      {
+        "key": "rapidfuzz_cdist_mc",
+        "model": "RapidFuzz WRatio cdist (all cores)",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 6.0,
+        "base_rss_mb": 38.9,
+        "peak_rss_mb": 103.7,
+        "p50_ms": null,
+        "p99_ms": null,
+        "mean_ms": 9.73,
+        "qps": 102.8
+      },
+      {
+        "key": "thefuzz_wratio",
+        "model": "thefuzz WRatio (v0.22)",
+        "catalog_size": 50000,
+        "n_queries": 5,
+        "build_ms": 9.0,
+        "base_rss_mb": 40.8,
+        "peak_rss_mb": 46.7,
+        "p50_ms": 195.38,
+        "p99_ms": 370.2,
+        "mean_ms": 253.5,
+        "qps": 3.9
+      },
+      {
+        "key": "difflib_seq",
+        "model": "difflib SequenceMatcher (stdlib)",
+        "catalog_size": 50000,
+        "n_queries": 5,
+        "build_ms": 6.1,
+        "base_rss_mb": 35.6,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 652.7,
+        "p99_ms": 1846.97,
+        "mean_ms": 1075.52,
+        "qps": 0.9
+      },
+      {
+        "key": "jellyfish_jw",
+        "model": "jellyfish JaroWinkler",
+        "catalog_size": 50000,
+        "n_queries": 20,
+        "build_ms": 6.2,
+        "base_rss_mb": 36.1,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 64.37,
+        "p99_ms": 160.6,
+        "mean_ms": 75.53,
+        "qps": 13.2
+      },
+      {
+        "key": "ru_metaphone_2002",
+        "model": "RuMetaphone (Каньковский 2002)",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 310.6,
+        "base_rss_mb": 42.7,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 0.76,
+        "p99_ms": 3.6,
+        "mean_ms": 0.84,
+        "qps": 1194.8
+      },
+      {
+        "key": "pg_trgm_py",
+        "model": "3-граммы (pg_trgm-style)",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 218.4,
+        "base_rss_mb": 36.3,
+        "peak_rss_mb": 45.6,
+        "p50_ms": 1.74,
+        "p99_ms": 7.53,
+        "mean_ms": 2.37,
+        "qps": 422.6
+      },
+      {
+        "key": "sklearn_tfidf_3gram",
+        "model": "scikit-learn TF-IDF (char 3-gram)",
+        "catalog_size": 50000,
+        "n_queries": 100,
+        "build_ms": 344.7,
+        "base_rss_mb": 142.2,
+        "peak_rss_mb": 141.8,
+        "p50_ms": 3.54,
+        "p99_ms": 5.22,
+        "mean_ms": 3.63,
+        "qps": 275.2
+      }
+    ],
+    "200000": [
+      {
+        "key": "rapidfuzz_anyascii_ratio",
+        "model": "AnyAscii + RapidFuzz ratio",
+        "catalog_size": 200000,
+        "n_queries": 40,
+        "build_ms": 1497.4,
+        "base_rss_mb": 67.4,
+        "peak_rss_mb": 79.6,
+        "p50_ms": 62.28,
+        "p99_ms": 102.36,
+        "mean_ms": 64.46,
+        "qps": 15.5
+      },
+      {
+        "key": "rapidfuzz_wratio",
+        "model": "RapidFuzz WRatio",
+        "catalog_size": 200000,
+        "n_queries": 40,
+        "build_ms": 28.9,
+        "base_rss_mb": 68.5,
+        "peak_rss_mb": 81.8,
+        "p50_ms": 592.13,
+        "p99_ms": 1372.39,
+        "mean_ms": 637.66,
+        "qps": 1.6
+      },
+      {
+        "key": "rapidfuzz_ratio",
+        "model": "RapidFuzz ratio",
+        "catalog_size": 200000,
+        "n_queries": 40,
+        "build_ms": 28.9,
+        "base_rss_mb": 68.4,
+        "peak_rss_mb": 81.1,
+        "p50_ms": 22.25,
+        "p99_ms": 28.31,
+        "mean_ms": 22.18,
+        "qps": 45.1
+      },
+      {
+        "key": "rapidfuzz_damerau",
+        "model": "RapidFuzz DamerauLevenshtein",
+        "catalog_size": 200000,
+        "n_queries": 40,
+        "build_ms": 29.4,
+        "base_rss_mb": 68.5,
+        "peak_rss_mb": 81.1,
+        "p50_ms": 474.55,
+        "p99_ms": 1096.87,
+        "mean_ms": 490.0,
+        "qps": 2.0
+      },
+      {
+        "key": "rapidfuzz_jw",
+        "model": "RapidFuzz JaroWinkler",
+        "catalog_size": 200000,
+        "n_queries": 40,
+        "build_ms": 29.1,
+        "base_rss_mb": 68.5,
+        "peak_rss_mb": 81.4,
+        "p50_ms": 27.33,
+        "p99_ms": 35.39,
+        "mean_ms": 26.1,
+        "qps": 38.3
+      },
+      {
+        "key": "rapidfuzz_cdist_mc",
+        "model": "RapidFuzz WRatio cdist (all cores)",
+        "catalog_size": 200000,
+        "n_queries": 100,
+        "build_ms": 29.2,
+        "base_rss_mb": 68.5,
+        "peak_rss_mb": 313.9,
+        "p50_ms": null,
+        "p99_ms": null,
+        "mean_ms": 50.08,
+        "qps": 20.0
+      },
+      {
+        "key": "thefuzz_wratio",
+        "model": "thefuzz WRatio (v0.22)",
+        "catalog_size": 200000,
+        "n_queries": 3,
+        "build_ms": 59.6,
+        "base_rss_mb": 89.6,
+        "peak_rss_mb": 123.8,
+        "p50_ms": 1704.74,
+        "p99_ms": 3202.62,
+        "mean_ms": 1957.54,
+        "qps": 0.5
+      },
+      {
+        "key": "difflib_seq",
+        "model": "difflib SequenceMatcher (stdlib)",
+        "catalog_size": 200000,
+        "n_queries": 2,
+        "build_ms": 115.9,
+        "base_rss_mb": 65.1,
+        "peak_rss_mb": 88.9,
+        "p50_ms": 2106.15,
+        "p99_ms": 2914.6,
+        "mean_ms": 2106.15,
+        "qps": 0.5
+      },
+      {
+        "key": "jellyfish_jw",
+        "model": "jellyfish JaroWinkler",
+        "catalog_size": 200000,
+        "n_queries": 10,
+        "build_ms": 31.1,
+        "base_rss_mb": 65.9,
+        "peak_rss_mb": 73.3,
+        "p50_ms": 333.87,
+        "p99_ms": 668.26,
+        "mean_ms": 359.21,
+        "qps": 2.8
+      },
+      {
+        "key": "ru_metaphone_2002",
+        "model": "RuMetaphone (Каньковский 2002)",
+        "catalog_size": 200000,
+        "n_queries": 100,
+        "build_ms": 1568.0,
+        "base_rss_mb": 109.7,
+        "peak_rss_mb": 110.3,
+        "p50_ms": 0.44,
+        "p99_ms": 2.22,
+        "mean_ms": 0.56,
+        "qps": 1777.7
+      },
+      {
+        "key": "pg_trgm_py",
+        "model": "3-граммы (pg_trgm-style)",
+        "catalog_size": 200000,
+        "n_queries": 100,
+        "build_ms": 1097.5,
+        "base_rss_mb": 84.5,
+        "peak_rss_mb": 103.4,
+        "p50_ms": 10.17,
+        "p99_ms": 44.5,
+        "mean_ms": 13.6,
+        "qps": 73.5
+      },
+      {
+        "key": "sklearn_tfidf_3gram",
+        "model": "scikit-learn TF-IDF (char 3-gram)",
+        "catalog_size": 200000,
+        "n_queries": 100,
+        "build_ms": 5941.4,
+        "base_rss_mb": 213.5,
+        "peak_rss_mb": 222.2,
+        "p50_ms": 15.97,
+        "p99_ms": 99.37,
+        "mean_ms": 26.2,
+        "qps": 38.2
+      }
+    ]
+  }
+}
