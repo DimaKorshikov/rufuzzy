@@ -17,15 +17,15 @@
   - `phonetic_ru.go` — улучшенный пословный `RuMetaphone` / `RuMetaphoneWithOptions`;
   - `phonetic_cross.go` — мультиключевой кросс-языковой проектор `CrossScriptKey` / `CrossScriptKeys` / `CrossScriptSimilarity` (единый ASCII фонетический алфавит без хардкода брендов и 1-к-1 сопоставление многословных токенов с весом длины);
   - `metrics.go` — битовый Myers `uint64` `Levenshtein`, `OSADistance`, истинный `DamerauLevenshtein`, симметричный `WeightedDamerau` (фонетика + удвоения + ЙЦУКЕН/QWERTY), `JaroWinkler`, `TrigramJaccard`, `TokenSortRatio`, `TokenSetRatio`;
-  - `score.go` — `Prepare`, `Score`, `ScorePrepared`, `MatchTopK` с объяснимым `ScoreBreakdown` и гейтами защиты числовых моделей (`iPhone 14 ≠ 15`, `iPhone SE ≠ iPhone`, `RTX 4060 ≠ 4070`) и коротких корней (`Омск ≠ Томск`, `Bosch ≠ Boss`, `тверь ≠ дверь`).
+  - `score.go` — `Prepare`, `Score`, `ScorePrepared`, `MatchTopK` с объяснимым `ScoreBreakdown` и защитой числовых моделей (`iPhone 14 ≠ 15`, `iPhone SE ≠ iPhone`, `RTX 4060 ≠ 4070`) и коротких корней (`Омск ≠ Томск`, `Bosch ≠ Boss`, `тверь ≠ дверь`).
 - Архитектурное исследование рынка, алгоритмов русской и кросс-языковой фонетики и выбора языка: `docs/research/2026-11-29-landscape-and-architecture.md`.
-- Открытый золотой набор [`tests/golden/golden_pairs.tsv`](tests/golden/golden_pairs.tsv) (`325` пар по 5 срезам, включая `120` EN↔RU брендов и `65` hard negatives) + Go-валидация и автоматический гейт качества `golden_test.go` (`TestGoldenPairsQualityGate`).
-- Воспроизводимый **Gate 1 бенчмарк с 12 конфигурациями сравнения** в изолированных подпроцессах (`cmd/rufuzzy-bench`, `benchmarks/fetch_open_datasets.py`, `benchmarks/compare_models.py`, `benchmarks/results.json`, `benchmarks/RESULTS.md`, `benchmarks/requirements.txt`, `tests/test_benchmark.py`):
+- Открытый контрольный набор [`tests/golden/golden_pairs.tsv`](tests/golden/golden_pairs.tsv) (`325` пар по 5 срезам, включая `120` EN↔RU брендов и `65` трудных отрицательных пар) + Go-валидация и автоматический тест качества `golden_test.go` (`TestGoldenPairsQualityGate`).
+- Воспроизводимое **сравнение с 12 вариантами конкурентов** в изолированных подпроцессах (`cmd/rufuzzy-bench`, `benchmarks/fetch_open_datasets.py`, `benchmarks/compare_models.py`, `benchmarks/results.json`, `benchmarks/RESULTS.md`, `benchmarks/requirements.txt`, `tests/test_benchmark.py`):
   - `100.0%` `Golden R@5` и `0.0%` `FPR@0.80` (`ROC-AUC = 0.999`);
   - **`91.9%`** `RU→EN R@5` (`R@1 = 83.9%`, `MRR@10 = 0.874`, `FPR@0.80 = 4.0%`, `ROC-AUC = 0.917`) на независимом контрольном `Wikidata Aliases CC0 test` (`1 748` Q-ID, 0 пересечений с `dev`) против `87.6%` / `27.8%` `FPR` у `AnyAscii + RapidFuzz ratio` и `0.7%` / `28.0%` у `RapidFuzz WRatio` на исходном тексте; преимущество на всех шести типах сущностей (`92.9%` бренды, `89.4%` торговые марки, `78.2%` предприятия, `76.7%` бизнес, `66.7%` автопроизводители, `96.5%` города).
-- Проверяемые примеры `examples/01..04`, интерактивная Jupyter/Colab-тетрадка `examples/notebooks/01_rufuzzy_gate1_vs_rapidfuzz.ipynb` и автотест `tests/test_examples.py` (включая живой прогон ячеек тетрадки).
-- Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
-- Дорожная карта `ROADMAP.md` с зафиксированными цифрами Gate 0/Gate 1, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`) и полной матрицей конкурентов.
+- Проверяемые примеры `examples/01..04`, интерактивная Jupyter/Colab-тетрадка `examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb` и автотест `tests/test_examples.py` (включая живой прогон ячеек тетрадки).
+- Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
+- Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
 [Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.1.0

@@ -112,7 +112,7 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
             for k, _, _ in rows_spec
             if k in q_by_key
         )
-        title_txt = "Gate 0 Baseline: 10 конкурентов на RU/EN сущностях и 200k каталоге"
+        title_txt = "Сравнение 10 конкурентов на RU/EN сущностях и 200k каталоге"
         pill_txt = f"EN↔RU у всех: 0.0–{max_wd:.1f}%"
         pill_bg, pill_fg = t["accent_soft"], t["accent"]
 
@@ -235,7 +235,7 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     else:
         out.append(
             f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["green"]}">'
-            f'Целевые критерии Gate 1 для rufuzzy v0.1–v0.2 (Go stdlib + байтовые арены):</text>'
+            f'Целевые ориентиры для rufuzzy v0.1–v0.2 (Go stdlib + байтовые арены):</text>'
         )
         out.append(
             f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.4" fill="{t["ink"]}">'
@@ -249,8 +249,8 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
     W, H = 960, 316
     out: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Архитектура конвейера rufuzzy">',
-        "<title>Двухступенчатая архитектура rufuzzy: нормализация, Blocking (триграммы + фонетика EN↔RU) и Exact Reranking</title>",
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
+        "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">План индексного поиска в v0.2.0</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Сейчас Go-ядро сравнивает запрос со всеми названиями. Индекс добавит предварительный отбор.</text>',
@@ -292,8 +292,8 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["accent"],
             t["accent"],
             "2. РАНЖИРОВАНИЕ",
-            "Точный скоринг Top-K",
-            ["• Взвешенное расстояние OSA", "• Фонетика + веса ЙЦУКЕН", "• Jaro-Winkler &amp; Token-Set", "• Гейт защиты чисел/моделей", "  (iPhone 14 ≠ 15, RTX 4060)", "• Объяснимый Breakdown"],
+            "Точная оценка Top-K",
+            ["• Взвешенное расстояние OSA", "• Фонетика + веса ЙЦУКЕН", "• Jaro-Winkler и Token-Set", "• Защита чисел и моделей", "  (iPhone 14 ≠ 15, RTX 4060)", "• Разбор оценки по частям"],
         ),
         (
             754,

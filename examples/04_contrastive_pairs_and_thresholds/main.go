@@ -10,7 +10,7 @@ func main() {
 	opts := rufuzzy.DefaultMatchOptions()
 	threshold := 0.80
 
-	fmt.Println("=== Контрастные пары: положительные против hard negatives (порог 0.80) ===")
+	fmt.Println("=== Контрастные пары: верные совпадения против трудных отрицательных пар (порог 0.80) ===")
 	cases := []struct {
 		wantMatch bool
 		a, b      string

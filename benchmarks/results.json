@@ -1,5 +1,5 @@
 {
-  "stage": "Gate 1, качество Go-ядра 0.1.0. Масштабирование индекса запланировано в v0.2.0",
+  "stage": "Качество Go-ядра 0.1.0 (масштабирование индекса запланировано в v0.2.0)",
   "input_sha256": {
     "golden_pairs.tsv": "ea445e39d951a2d63c8f48317a8722293d6d0d6d5858bbdd0daaf4a26fab11d3",
     "wikidata_test_pairs.tsv": "63aedf4e39459a571a9f5c88acebaf0c7d814b5ec706af9a5f4b8098a7be9969",

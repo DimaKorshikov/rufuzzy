@@ -78,10 +78,10 @@
   - `CrossScriptKey` / `CrossScriptKeys` / `CrossScriptSimilarity` — мультиключевой EN↔RU фонетический проектор без хардкода брендов и 1-к-1 сопоставление многословных токенов с весом длины.
 - ✅ **Строковые метрики и гибридный скорер (`metrics.go`, `score.go`):**
   - битовый Myers `uint64` `Levenshtein`, `OSADistance`, истинный `DamerauLevenshtein`, симметричный `WeightedDamerau` (фонетика + удвоения + ЙЦУКЕН/QWERTY), `JaroWinkler`, `TrigramJaccard`, `TokenSortRatio`, `TokenSetRatio`;
-  - `Prepare`, `Score`, `ScorePrepared`, `MatchTopK` с объяснимым `ScoreBreakdown` и гейтами защиты числовых моделей и коротких корней.
-- ✅ **Золотые тесты, примеры, Colab-ноутбук и Gate 1 (`tests/`, `examples/`, `benchmarks/`):**
-  - `TestGoldenPairsQualityGate` (`325` пар), `examples/01..04` + `examples/notebooks/01_rufuzzy_gate1_vs_rapidfuzz.ipynb` + `tests/test_examples.py` в CI.
-  - Пройден **Gate 1 качества** на контрольном `Wikidata CC0 test`: `91.9%` `RU→EN R@5` против `87.6%` у `AnyAscii + RapidFuzz ratio` и `≤ 2.8%` у 11 конфигураций без транслитерации, `FPR@0.80 = 0.0%` (golden) / `4.0%` (Wikidata), преимущество по всем 6 типам сущностей.
+  - `Prepare`, `Score`, `ScorePrepared`, `MatchTopK` с объяснимым `ScoreBreakdown` и защитой числовых моделей и коротких корней.
+- ✅ **Контрольные тесты, примеры, Colab-тетрадка и замеры качества (`tests/`, `examples/`, `benchmarks/`):**
+  - `TestGoldenPairsQualityGate` (`325` пар), `examples/01..04` + `examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb` + `tests/test_examples.py` в CI.
+  - Пройдена **контрольная проверка качества** на независимом `Wikidata CC0 test`: `91.9%` `RU→EN R@5` против `87.6%` у `AnyAscii + RapidFuzz ratio` и `≤ 2.8%` у 11 конфигураций без транслитерации, `FPR@0.80 = 0.0%` (golden) / `4.0%` (Wikidata), преимущество по всем 6 типам сущностей.
 
 ### Этап 2 — `v0.2.0`: Индексный поиск Top-K, байтовые арены и гибридный скоринг
 - **Инвертированный триграммный + фонетический индекс (`index.go`, `arena.go`):**

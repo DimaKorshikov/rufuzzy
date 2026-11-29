@@ -934,7 +934,7 @@ def render_results_md(payload: dict) -> str:
     pw = payload["quality"][0]["golden_pairwise"]
     golden_n = pw["pos_n"] + pw["neg_n"]
     lines: list[str] = [
-        f"# Результаты бенчмарка `rufuzzy` против конкурентов ({'Gate 1 — v0.1.0' if any(m['key'] == 'rufuzzy_v01' for m in payload['quality']) else 'Gate 0 — Baseline'})",
+        f"# Результаты сравнения `rufuzzy` с конкурентами ({'v0.1.0' if any(m['key'] == 'rufuzzy_v01' for m in payload['quality']) else 'базовый ориентир'})",
         "",
         f"Дата замера: **{payload['date']}** · Стадия: **{payload['stage']}** · "
         f"ОС: `{env['platform']}` · CPU потоков: `{env['cpu_count']}` · Python `{env['versions'].get('python')}`.",
@@ -954,10 +954,10 @@ def render_results_md(payload: dict) -> str:
         "",
         "---",
         "",
-        f"## 1. Качество на открытом золотом наборе `tests/golden/golden_pairs.tsv` ({golden_n} пар, 5 срезов)",
+        f"## 1. Качество на открытом контрольном наборе `tests/golden/golden_pairs.tsv` ({golden_n} пар, 5 срезов)",
         "",
-        "Поиск `Top-K` выполнялся по единому справочнику всех эталонных сущностей вместе с ловушками "
-        "`hard_negative` (`Омск`/`Томск`, `Bosch`/`Boss`, `iPhone 14`/`15`, `RTX 4060`/`4070` и др.).",
+        "Поиск `Top-K` выполнялся по единому справочнику всех эталонных сущностей вместе с трудными отрицательными парами "
+        "(`Омск`/`Томск`, `Bosch`/`Boss`, `iPhone 14`/`15`, `RTX 4060`/`4070` и др.).",
         "",
         "| Инструмент | Опечатки RU (R@5) | Фонетика RU (R@5) | EN↔RU бренды (R@5) | Юрсуффиксы / Орг. (R@5) | Общий R@1 / R@5 | MRR@10 | AUC | FPR@0.80 (общ. / коротк. / модели) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -991,7 +991,7 @@ def render_results_md(payload: dict) -> str:
             f"`{wd_meta.get('test_ru_alias', '-')}` русских алиасов, "
             f"`{wd_meta.get('test_hard_negatives', '-')}` трудных отрицательных пар (разные `Q-ID` с близким написанием).",
             "",
-            "| Инструмент | RU→EN R@1 | RU→EN R@5 | RU→EN MRR@10 | RU-алиасы R@1 / R@5 | Hard Neg FPR@0.80 | ROC-AUC |",
+            "| Инструмент | RU→EN R@1 | RU→EN R@5 | RU→EN MRR@10 | RU-алиасы R@1 / R@5 | Ложные пары FPR@0.80 | ROC-AUC |",
             "|---|---:|---:|---:|---:|---:|---:|",
         ]
         for m in payload["quality"]:
@@ -1191,9 +1191,9 @@ def main() -> int:
     ru_row = next((m for m in quality_rows if m["key"] == "rufuzzy_v01"), None)
     ru_ver = ru_row["model"].split()[1] if ru_row and len(ru_row.get("model", "").split()) >= 2 else "0.1.0"
     stage_str = (
-        f"Gate 1, качество Go-ядра {ru_ver}. Масштабирование индекса запланировано в v0.2.0"
+        f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
         if ru_row is not None
-        else "Gate 0 (competitor baseline, pre-rufuzzy v0.1.0)"
+        else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
     )
     payload = {
         "stage": stage_str,

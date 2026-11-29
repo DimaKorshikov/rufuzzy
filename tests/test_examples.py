@@ -70,8 +70,8 @@ class TestPublicExamples(unittest.TestCase):
                         compile(src, f"{nb_path.name}#cell{idx}", "exec")
                 self.assertGreaterEqual(code_cells, 4)
 
-    def test_gate_notebook_runs_from_checkout(self) -> None:
-        path = EXAMPLES_DIR / "notebooks" / "01_rufuzzy_gate1_vs_rapidfuzz.ipynb"
+    def test_comparison_notebook_runs_from_checkout(self) -> None:
+        path = EXAMPLES_DIR / "notebooks" / "01_rufuzzy_vs_rapidfuzz.ipynb"
         cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
         code = "\n\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
         proc = subprocess.run([sys.executable, "-c", code], cwd=path.parent,

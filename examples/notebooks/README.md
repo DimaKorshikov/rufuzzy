@@ -6,7 +6,7 @@
 
 | Тетрадка | Что разбирает | Colab |
 |---|---|---|
-| [01 · Gate 1: rufuzzy против RapidFuzz](01_rufuzzy_gate1_vs_rapidfuzz.ipynb) | Разбор 5 срезов `tests/golden/golden_pairs.tsv`, сравнение с `RapidFuzz WRatio / Damerau / JaroWinkler`, анализ `FPR@0.80` на моделях и коротких парах и разбор сохранённых результатов `rufuzzy` | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/01_rufuzzy_gate1_vs_rapidfuzz.ipynb) |
+| [01 · Сравнение rufuzzy и RapidFuzz](01_rufuzzy_vs_rapidfuzz.ipynb) | Разбор 5 срезов `tests/golden/golden_pairs.tsv`, сравнение с `RapidFuzz` (с транслитерацией и без), анализ ложных совпадений на моделях и коротких парах и запуск Go-примера | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb) |
 
 > По мере выхода `v0.2.0` (индекс Top-K на байтовых аренах) и `v0.3.0` (Python `ctypes` wheels и HTTP API на `rulemma.ru/v1`) сюда добавятся тетрадки по индексированию 200k организаций, связке `rulemma + rufuzzy` и облачному пакетному API без локальной сборки.
 

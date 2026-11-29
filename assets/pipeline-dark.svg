@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 316" width="960" height="316" role="img" aria-label="Архитектура конвейера rufuzzy">
-<title>Двухступенчатая архитектура rufuzzy: нормализация, Blocking (триграммы + фонетика EN↔RU) и Exact Reranking</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 316" width="960" height="316" role="img" aria-label="Этапы поиска rufuzzy">
+<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>
 <rect width="960" height="316" rx="14" fill="#14171A" stroke="#2F353B" stroke-width="1"/>
 <text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#E7E3DA">План индексного поиска в v0.2.0</text>
 <text x="28" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.3" fill="#969B97">Сейчас Go-ядро сравнивает запрос со всеми названиями. Индекс добавит предварительный отбор.</text>
@@ -24,13 +24,13 @@
 <text x="268" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  EN↔RU для брендов)</text>
 <rect x="504" y="80" width="224" height="154" rx="12" fill="#332119" stroke="#DF7E58" stroke-opacity="0.45"/>
 <text x="518" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#DF7E58">2. РАНЖИРОВАНИЕ</text>
-<text x="518" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Точный скоринг Top-K</text>
+<text x="518" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Точная оценка Top-K</text>
 <text x="518" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Взвешенное расстояние OSA</text>
 <text x="518" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Фонетика + веса ЙЦУКЕН</text>
-<text x="518" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Jaro-Winkler &amp; Token-Set</text>
-<text x="518" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Гейт защиты чисел/моделей</text>
+<text x="518" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Jaro-Winkler и Token-Set</text>
+<text x="518" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Защита чисел и моделей</text>
 <text x="518" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  (iPhone 14 ≠ 15, RTX 4060)</text>
-<text x="518" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Объяснимый Breakdown</text>
+<text x="518" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Разбор оценки по частям</text>
 <rect x="754" y="80" width="182" height="154" rx="12" fill="#192B22" stroke="#77B390" stroke-opacity="0.45"/>
 <text x="768" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#77B390">3. ЭТАПЫ ДОСТАВКИ</text>
 <text x="768" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Go и будущие пакеты</text>

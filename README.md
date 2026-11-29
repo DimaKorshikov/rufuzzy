@@ -19,10 +19,10 @@ Go (stdlib, 0 зависимостей) · C-ABI, Python, CLI и WebAssembly в 
 
 <p>
   <a href="https://rulemma.ru/">Сайт</a> ·
-  <a href="#gate-1-бенчмарк-с-конкурентами">Бенчмарк</a> ·
+  <a href="#сравнение-качества-поиска">Бенчмарк</a> ·
   <a href="#быстрый-старт-go">Быстрый старт</a> ·
-  <a href="#архитектура-конвейера">Архитектура</a> ·
-  <a href="#примеры-и-jupyter-тетрадки">Примеры и Notebooks</a> ·
+  <a href="#архитектура-поиска">Архитектура</a> ·
+  <a href="#примеры-и-jupyter-тетрадки">Примеры и тетрадки</a> ·
   <a href="ROADMAP.md">Дорожная карта</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -35,7 +35,7 @@ Go (stdlib, 0 зависимостей) · C-ABI, Python, CLI и WebAssembly в 
 
 ## Зачем появилась эта библиотека
 
-Обычные строковые метрики (`RapidFuzz`, Левенштейн, триграммы) сравнивают символы, а не звучание. Когда в справочнике записано «Grundfos» или «Xiaomi», а пользователь вводит «грюндфос» или «ксяоми», совпадение по символам равно нулю. Транслитерация в связке с RapidFuzz частично решает проблему, но всё равно часто склеивает разные модели (`iPhone 14` и `iPhone 15`, `iPhone SE` и `iPhone`), короткие корни (`Омск` и `Томск`, `Bosch` и `Boss`) и шумит на юридических формах компаний.
+Обычные строковые метрики (`RapidFuzz`, Левенштейн, триграммы) сравнивают символы, а не звучание. Когда в справочнике записано «Grundfos» или «Xiaomi», а пользователь вводит «грюндфос» или «ксяоми», совпадение по символам равно нулю. Транслитерация вместе с RapidFuzz частично помогает, но часто склеивает разные модели (`iPhone 14` и `iPhone 15`, `iPhone SE` и `iPhone`), похожие короткие слова (`Омск` и `Томск`, `Bosch` и `Boss`) и шумит на юридических формах компаний.
 
 | Задача | RapidFuzz (и AnyAscii) | rufuzzy 0.1.0 |
 |---|---|---|
@@ -51,7 +51,7 @@ Go (stdlib, 0 зависимостей) · C-ABI, Python, CLI и WebAssembly в 
 
 ---
 
-<a id="gate-1-бенчмарк-с-конкурентами"></a>
+<a id="сравнение-качества-поиска"></a>
 
 ## Сравнение качества поиска
 
@@ -103,7 +103,7 @@ Go (stdlib, 0 зависимостей) · C-ABI, Python, CLI и WebAssembly в 
 ### Открытые оговорки по методике замера
 
 1. **Состав выборки Wikidata.** В контрольном срезе 1 176 из 1 748 запросов относятся к городам. rufuzzy опережает AnyAscii + RapidFuzz ratio на всех шести срезах сущностей: на 85 брендах — 92.9% против 85.9%, на 151 торговой марке — 89.4% против 85.4%, на 206 предприятиях — 78.2% против 75.2%, на 103 записях бизнеса — 76.7% против 63.1%, на 27 автопроизводителях — 66.7% против 59.3% и на 1 176 городах — 96.5% против 92.9%. Справочник содержит 1 735 уникальных английских названий; проверяется попадание названия в пятёрку, поэтому у 0.7% одноимённых сущностей идентификатор Q-ID может различаться.
-2. **Калибровка порога склейки.** 400 отрицательных пар Wikidata специально отобраны по высокому строковому сходству внутри одного алфавита. Из них 16 пар (4.0%) прошли порог 0.80 у rufuzzy (против 27.8% у AnyAscii + RapidFuzz ratio). Для автоматического объединения записей порог стоит калибровать на размеченных парах своего каталога. Авторский набор `tests/golden/` служит регрессионным тестом правил.
+2. **Настройка порога объединения записей.** 400 отрицательных пар Wikidata специально отобраны по высокому строковому сходству внутри одного алфавита. Из них 16 пар (4.0%) прошли порог 0.80 у rufuzzy (против 27.8% у AnyAscii + RapidFuzz ratio). Для автоматического объединения записей порог стоит калибровать на размеченных парах своего каталога. Авторский набор `tests/golden/` служит регрессионным тестом правил.
 3. **Масштабирование измеряется отдельно.** На 200 тыс. организаций медианная задержка одиночного запроса RapidFuzz WRatio составила 592.13 мс, а пакетного вызова `cdist` на 32 потоках — в среднем 50.08 мс на запрос (пик RSS 313.9 МБ). Вариант с триграммами в таблице реализован на Python. Замеры собственного индекса `rufuzzy` и сравнение с нативным PostgreSQL `pg_trgm` появятся в v0.2.0.
 
 Полные таблицы по всем 12 конфигурациям, размеры выборок и SHA-256 входных файлов собраны в [benchmarks/RESULTS.md](benchmarks/RESULTS.md) и [benchmarks/results.json](benchmarks/results.json).
@@ -162,15 +162,15 @@ func main() {
 
 ---
 
-<a id="архитектура-конвейера"></a>
+<a id="архитектура-поиска"></a>
 
-## Архитектура конвейера
+## Как устроен поиск
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="assets/pipeline-light.svg" />
-    <img src="assets/pipeline-light.svg" alt="Двухступенчатый конвейер rufuzzy: нормализация, Blocking (триграммы + RuMetaphone + CrossScriptKey) и Exact Reranking" width="960" />
+    <img src="assets/pipeline-light.svg" alt="Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов по триграммам и фонетике и точное ранжирование" width="960" />
   </picture>
 </p>
 
@@ -185,7 +185,7 @@ func main() {
 В папке [examples/](examples/README.md) собраны два набора проверяемых примеров (автоматически выполняются в CI через `tests/test_examples.py`):
 
 - **4 локальных примера на Go (`examples/01..04`):** [фонетика RU и EN↔RU](examples/01_phonetic_ru_and_cross_script/main.go), [строковые метрики и веса](examples/02_string_metrics_and_weights/main.go), [нормализация юрсуффиксов и омоглифов](examples/03_entity_normalization_and_legal_suffixes/main.go) и [контрастные пары против трудных отрицательных примеров](examples/04_contrastive_pairs_and_thresholds/main.go).
-- **Интерактивная Jupyter/Colab-тетрадка ([examples/notebooks/](examples/notebooks/README.md)):** [01 · Gate 1: rufuzzy против RapidFuzz](examples/notebooks/01_rufuzzy_gate1_vs_rapidfuzz.ipynb) ([открыть в Google Colab](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/01_rufuzzy_gate1_vs_rapidfuzz.ipynb)).
+- **Интерактивная Jupyter/Colab-тетрадка ([examples/notebooks/](examples/notebooks/README.md)):** [01 · Сравнение rufuzzy и RapidFuzz](examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb) ([открыть в Google Colab](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb)).
 
 ---
 
@@ -207,7 +207,7 @@ rufuzzy/
 ├── phonetic_ru.go     # Улучшенный RuMetaphone (оглушение, редукция, аффрикаты)
 ├── phonetic_cross.go  # Проектор CrossScriptKeys (EN<->RU) и 1-к-1 матчинг токенов
 ├── metrics.go         # Myers u64 Levenshtein, Damerau, WeightedDamerau, JW, 3-gram
-├── score.go           # Prepare, Score, MatchTopK, гейты моделей и коротких корней
+├── score.go           # Prepare, Score, MatchTopK, защита моделей и коротких корней
 ├── cmd/rufuzzy-bench/ # Изолированный Go-раннер для benchmarks/compare_models.py
 ├── examples/          # 4 проверяемых Go-примера и Jupyter/Colab-тетрадка
 ├── benchmarks/        # fetch_open_datasets.py, compare_models.py, render_charts.py
@@ -222,10 +222,10 @@ rufuzzy/
 <summary>Воспроизведение тестов, бенчмарков и графиков</summary>
 
 ```bash
-# Проверка версий, Go (-race), золотого гейта, примеров и тетрадок
+# Проверка версий, Go (-race), эталонного набора, примеров и тетрадок
 make release-check
 
-# Воспроизведение Gate 1 бенчмарка с конкурентами (Wikidata CC0 + Geo Reviews MIT)
+# Воспроизведение сравнения с конкурентами (Wikidata CC0 + Geo Reviews MIT)
 python3 -m venv .venv-bench
 .venv-bench/bin/pip install -r benchmarks/requirements.txt
 make fetch-bench-data
