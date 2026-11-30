@@ -86,6 +86,24 @@ def check_benchmarks_sync(errors: list[str]) -> None:
         model = models[key]
         label = model["model"].removesuffix(" (Go stdlib)")
         wd = model["wikidata_test"]
+        if key == "rufuzzy_v01" and model.get("index_vs_brute"):
+            ivb = model["index_vs_brute"]
+            idx_vals = [
+                ivb["wikidata_ru_to_en"]["index_r5"],
+                ivb["golden"]["index_cross_r5"],
+                wd["pairwise"]["fpr_at_080"],
+            ]
+            idx_row = f"| {label} (Index) | " + " | ".join(f"{v:.1f}%" for v in idx_vals) + " |"
+            brute_vals = [
+                wd["cross_en_ru"]["recall_at_5"],
+                model["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"],
+                wd["pairwise"]["fpr_at_080"],
+            ]
+            brute_row = f"| {label} (MatchTopK) | " + " | ".join(f"{v:.1f}%" for v in brute_vals) + " |"
+            for row in (idx_row, brute_row):
+                if row not in readme:
+                    errors.append(f"README.md: missing benchmark row {row}")
+            continue
         values = [wd["cross_en_ru"]["recall_at_5"], model["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"],
                   wd["pairwise"]["fpr_at_080"]]
         row = "| " + label + " | " + " | ".join(f"{v:.1f}%" for v in values) + " |"
@@ -107,8 +125,19 @@ def check_changelog(version: str, errors: list[str]) -> None:
 
 def check_repo_hygiene(errors: list[str]) -> None:
     try:
-        out = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
-        files = [os.fsdecode(entry) for entry in out.split(b"\x00") if entry]
+        out_tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+        out_untracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=ROOT
+        )
+        seen: set[str] = set()
+        files: list[str] = []
+        for raw in (out_tracked, out_untracked):
+            for entry in raw.split(b"\x00"):
+                if entry:
+                    rel = os.fsdecode(entry)
+                    if rel not in seen:
+                        seen.add(rel)
+                        files.append(rel)
     except Exception as exc:
         errors.append(f"git ls-files failed; repository hygiene cannot be verified: {exc}")
         return

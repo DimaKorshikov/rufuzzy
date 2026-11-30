@@ -285,13 +285,25 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 	// Same-script metrics
 	bd.Edit = WeightedDamerau(pa.Norm, pb.Norm, opts.Weights)
 	bd.JaroWinkler = JaroWinkler(pa.Norm, pb.Norm)
-	bd.Trigram = trigramSetJaccard(pa.Trigrams, pb.Trigrams)
+	if pa.Trigrams != nil && pb.Trigrams != nil {
+		bd.Trigram = trigramSetJaccard(pa.Trigrams, pb.Trigrams)
+	} else if pa.Trigrams != nil {
+		bd.Trigram = trigramMapAgainstNorm(pa.Trigrams, pb.Norm)
+	} else if pb.Trigrams != nil {
+		bd.Trigram = trigramMapAgainstNorm(pb.Trigrams, pa.Norm)
+	} else {
+		bd.Trigram = trigramSetJaccard(extractPaddedTrigrams(pa.Norm), extractPaddedTrigrams(pb.Norm))
+	}
 	if pa.SingleWord && pb.SingleWord {
 		bd.TokenSort = bd.Edit
 		bd.TokenSet = bd.Edit
 	} else {
-		bd.TokenSort = WeightedDamerau(pa.SortedNorm, pb.SortedNorm, opts.Weights)
-		bd.TokenSet = tokenSetRatioFromTokens(pa.Tokens, pb.Tokens, opts.Weights)
+		if pa.SortedNorm == pa.Norm && pb.SortedNorm == pb.Norm {
+			bd.TokenSort = bd.Edit
+		} else {
+			bd.TokenSort = WeightedDamerau(pa.SortedNorm, pb.SortedNorm, opts.Weights)
+		}
+		bd.TokenSet = tokenSetRatioFromTokens(pa.Tokens, pb.Tokens, opts.Weights, bd.TokenSort)
 	}
 
 	// Russian Metaphone
@@ -303,9 +315,19 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		}
 	}
 
-	// Cross-script key similarity also provides a unified consonant-vowel phonetic signal
-	if opts.EnableCrossScript {
-		bd.CrossScript = crossScriptKeysSim(pa.CrossKeys, pb.CrossKeys)
+	// Cross-script key similarity also provides a unified consonant-vowel phonetic signal.
+	// On same-script pairs, compare the collapsed primary phonetic keys directly so long
+	// multi-word same-script names avoid redundant O(tokens^2) matrix matching while preserving
+	// full cross-script phonetic matching on EN<->RU pairs above.
+	if opts.EnableCrossScript && len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
+		ka0, kb0 := pa.CrossKeys[0], pb.CrossKeys[0]
+		if ka0 == kb0 && ka0 != "" {
+			bd.CrossScript = 1.0
+		} else {
+			ja := strings.ReplaceAll(ka0, " ", "")
+			jb := strings.ReplaceAll(kb0, " ", "")
+			bd.CrossScript = weightedASCIIKeySim(ja, jb)
+		}
 	}
 
 	surface := math.Max(bd.Edit, bd.TokenSort)
@@ -372,43 +394,148 @@ func trigramSetJaccard(ga, gb map[string]struct{}) float64 {
 	return float64(inter) / float64(len(ga)+len(gb)-inter)
 }
 
-func tokenSetRatioFromTokens(ta, tb []string, w WeightOptions) float64 {
+// trigramMapAgainstNorm computes exact padded-trigram Jaccard between precomputed map ga and
+// normalized string normB without allocating a Go map for normB (used in Index reranking).
+func trigramMapAgainstNorm(ga map[string]struct{}, normB string) float64 {
+	if len(ga) == 0 || normB == "" {
+		return 0.0
+	}
+	if len(normB) > 96 {
+		return trigramSetJaccard(ga, extractPaddedTrigrams(normB))
+	}
+	var seenHashes [128]uint64
+	seen := seenHashes[:0]
+	var runeBuf [64]rune
+	var gramBuf [16]byte
+	inter := 0
+	uniqB := 0
+
+	rest := normB
+	for len(rest) > 0 {
+		sp := strings.IndexByte(rest, ' ')
+		var word string
+		if sp < 0 {
+			word = rest
+			rest = ""
+		} else {
+			word = rest[:sp]
+			rest = rest[sp+1:]
+		}
+		if word == "" {
+			continue
+		}
+		rs := runeBuf[:0]
+		rs = append(rs, ' ', ' ')
+		for _, r := range word {
+			rs = append(rs, r)
+		}
+		rs = append(rs, ' ')
+		for i := 0; i+3 <= len(rs); i++ {
+			b := gramBuf[:0]
+			b = appendRuneUTF8(b, rs[i])
+			b = appendRuneUTF8(b, rs[i+1])
+			b = appendRuneUTF8(b, rs[i+2])
+			h := fnv64TaggedBytes(tagNormTrigram, b)
+			dup := false
+			for _, x := range seen {
+				if x == h {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+			seen = append(seen, h)
+			uniqB++
+			if _, ok := ga[string(b)]; ok {
+				inter++
+			}
+		}
+	}
+	if inter == 0 || uniqB == 0 {
+		return 0.0
+	}
+	return float64(inter) / float64(len(ga)+uniqB-inter)
+}
+
+func tokenSetRatioFromTokens(ta, tb []string, w WeightOptions, tokenSortHint float64) float64 {
 	if len(ta) == 0 || len(tb) == 0 {
 		return 0.0
 	}
-	setA := make(map[string]struct{}, len(ta))
+	// Stack-allocated dedup & intersection for typical entity token counts (<= 16 tokens).
+	var interStack, diffAStack, diffBStack [16]string
+	var uniqAStack, uniqBStack [16]string
+	uniqA := uniqAStack[:0]
 	for _, t := range ta {
-		setA[t] = struct{}{}
+		if !containsToken(uniqA, t) {
+			uniqA = append(uniqA, t)
+		}
 	}
-	setB := make(map[string]struct{}, len(tb))
+	uniqB := uniqBStack[:0]
 	for _, t := range tb {
-		setB[t] = struct{}{}
+		if !containsToken(uniqB, t) {
+			uniqB = append(uniqB, t)
+		}
 	}
-	var inter, diffA, diffB []string
-	for t := range setA {
-		if _, ok := setB[t]; ok {
+	inter := interStack[:0]
+	diffA := diffAStack[:0]
+	for _, t := range uniqA {
+		if containsToken(uniqB, t) {
 			inter = append(inter, t)
 		} else {
 			diffA = append(diffA, t)
 		}
 	}
-	for t := range setB {
-		if _, ok := setA[t]; !ok {
+	diffB := diffBStack[:0]
+	for _, t := range uniqB {
+		if !containsToken(uniqA, t) {
 			diffB = append(diffB, t)
 		}
 	}
+
+	// Fast paths avoiding redundant WeightedDamerau calls:
+	// - Identical unique token sets -> 1.0
+	// - Zero shared tokens and no duplicate tokens -> sCombA == SortedNorm(A), sCombB == SortedNorm(B)
+	if len(diffA) == 0 && len(diffB) == 0 {
+		return 1.0
+	}
+	if len(inter) == 0 && len(uniqA) == len(ta) && len(uniqB) == len(tb) && tokenSortHint >= 0 {
+		return tokenSortHint
+	}
+
 	sort.Strings(inter)
 	sort.Strings(diffA)
 	sort.Strings(diffB)
 
 	sInter := strings.Join(inter, " ")
-	sCombA := strings.TrimSpace(sInter + " " + strings.Join(diffA, " "))
-	sCombB := strings.TrimSpace(sInter + " " + strings.Join(diffB, " "))
+	sCombA := sInter
+	if len(diffA) > 0 {
+		if sCombA != "" {
+			sCombA += " " + strings.Join(diffA, " ")
+		} else {
+			sCombA = strings.Join(diffA, " ")
+		}
+	}
+	sCombB := sInter
+	if len(diffB) > 0 {
+		if sCombB != "" {
+			sCombB += " " + strings.Join(diffB, " ")
+		} else {
+			sCombB = strings.Join(diffB, " ")
+		}
+	}
 
 	best := WeightedDamerau(sCombA, sCombB, w)
 	if sInter != "" {
+		if len(diffA) == 0 {
+			return 1.0
+		}
 		if s := WeightedDamerau(sInter, sCombA, w); s > best {
 			best = s
+		}
+		if len(diffB) == 0 {
+			return 1.0
 		}
 		if s := WeightedDamerau(sInter, sCombB, w); s > best {
 			best = s

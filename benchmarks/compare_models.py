@@ -112,7 +112,21 @@ def trigram_jaccard(a: str, b: str) -> float:
     return inter / (len(ga) + len(gb) - inter)
 
 
+def _proc_status_mb(field: str) -> float | None:
+    status = Path("/proc/self/status")
+    if status.exists():
+        for line in status.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith(field):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return round(int(parts[1]) / 1024.0, 1)
+    return None
+
+
 def peak_rss_mb() -> float:
+    hwm = _proc_status_mb("VmHWM:")
+    if hwm is not None:
+        return hwm
     import resource
 
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -122,11 +136,9 @@ def peak_rss_mb() -> float:
 
 
 def current_rss_mb() -> float:
-    status = Path("/proc/self/status")
-    if status.exists():
-        for line in status.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("VmRSS:"):
-                return round(int(line.split()[1]) / 1024.0, 1)
+    rss = _proc_status_mb("VmRSS:")
+    if rss is not None:
+        return rss
     return peak_rss_mb()
 
 
@@ -253,12 +265,18 @@ def load_geo_catalog(limit: int) -> list[str]:
     return lines[:limit]
 
 
-def build_scale_queries(catalog: list[str], n: int = 100) -> list[str]:
-    """Build deterministic realistic Russian & mixed queries against an org catalog."""
-    out: list[str] = []
-    step = max(1, len(catalog) // max(1, n))
-    for i in range(n):
-        base = catalog[(i * step + 17) % len(catalog)]
+def build_scale_queries(catalog: list[str], n: int = 100, total_pool: int = 100) -> list[tuple[int, str, str]]:
+    """Build a fixed deterministic pool of realistic Russian & mixed queries and take its first n items.
+
+    Every method on a given catalog size receives the exact same query list (or its strict prefix
+    for slow O(N) Python wrappers), returning (expected_idx, expected_text, query).
+    """
+    pool_size = max(n, total_pool)
+    out: list[tuple[int, str, str]] = []
+    step = max(1, len(catalog) // max(1, pool_size))
+    for i in range(pool_size):
+        exp_idx = (i * step + 17) % len(catalog)
+        base = catalog[exp_idx]
         mode = i % 5
         if mode == 0 and len(base) > 5:
             # Drop one character (typo)
@@ -276,8 +294,8 @@ def build_scale_queries(catalog: list[str], n: int = 100) -> list[str]:
             q = base.replace("о", "а", 1).replace("е", "и", 1)
         else:
             q = base
-        out.append(q)
-    return out
+        out.append((exp_idx, base, q))
+    return out[:n]
 
 
 class MatcherAdapter:
@@ -820,7 +838,77 @@ def run_quality_worker(worker_key: str) -> dict:
     return result
 
 
+def run_rufuzzy_go_scale(worker_key: str, catalog_size: int, n_queries: int) -> dict:
+    """Measure native Go rufuzzy Index build/save and clean-process LoadIndex search."""
+    import shutil
+    import tempfile
+
+    go_bin = shutil.which("go") or str(Path.home() / ".local" / "bin" / "go")
+    if not Path(go_bin).exists():
+        raise RuntimeError("go binary not found for rufuzzy scale worker")
+
+    catalog = load_geo_catalog(catalog_size)
+    if not catalog:
+        raise RuntimeError("Yandex Geo Reviews catalog missing")
+    q_rows = build_scale_queries(catalog, n_queries)
+
+    with tempfile.TemporaryDirectory(prefix="rufuzzy-scale-") as tmpdir:
+        tmp = Path(tmpdir)
+        bin_path = tmp / "rufuzzy-bench"
+        idx_path = tmp / f"geo_{catalog_size}.rfz"
+        q_path = tmp / "queries.tsv"
+        q_path.write_text(
+            "\n".join(f"{exp_id}\t{exp_txt}\t{q}" for exp_id, exp_txt, q in q_rows) + "\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [go_bin, "build", "-o", str(bin_path), "./cmd/rufuzzy-bench"],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        build_proc = subprocess.run(
+            [
+                str(bin_path),
+                "-mode=scale-build",
+                f"-catalog={DATA_DIR / 'yandex_geo_orgs_200k.txt'}",
+                f"-catalog-size={catalog_size}",
+                f"-index-out={idx_path}",
+            ],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        build_info = json.loads(build_proc.stdout.strip().splitlines()[-1])
+
+        load_mode = "scale-batch" if worker_key == "rufuzzy_v02_batch" else "scale-load"
+        run_proc = subprocess.run(
+            [
+                str(bin_path),
+                f"-mode={load_mode}",
+                f"-index-in={idx_path}",
+                f"-queries-in={q_path}",
+            ],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        run_info = json.loads(run_proc.stdout.strip().splitlines()[-1])
+        run_info["build_ms"] = build_info["build_ms"]
+        run_info["save_ms"] = build_info["save_ms"]
+        run_info["file_mb"] = build_info["file_mb"]
+        run_info["total_postings"] = build_info["total_postings"]
+        run_info["build_peak_rss_mb"] = build_info["build_peak_rss_mb"]
+        return run_info
+
+
 def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict:
+    if worker_key in ("rufuzzy_v01", "rufuzzy_v02_batch"):
+        return run_rufuzzy_go_scale(worker_key, catalog_size, n_queries)
+
     catalog = load_geo_catalog(catalog_size)
     if not catalog:
         raise RuntimeError("Yandex Geo Reviews catalog missing; run benchmarks/fetch_open_datasets.py --geo-reviews")
@@ -833,18 +921,24 @@ def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict
         corpus_low = [c.lower() for c in catalog]
         build_ms = (time.perf_counter() - t0) * 1000.0
         base_rss = current_rss_mb()
-        queries = [q.lower() for q in build_scale_queries(catalog, n_queries)]
+        q_rows = build_scale_queries(catalog, n_queries)
+        queries = [q.lower() for _, _, q in q_rows]
 
         # Warm-up
         _ = process.cdist(queries[:2], corpus_low, scorer=fuzz.WRatio, workers=-1)
         t0 = time.perf_counter()
         mat = process.cdist(queries, corpus_low, scorer=fuzz.WRatio, workers=-1)
-        # Extract Top-5 argpartition per row so work matches Top-5 search
         import numpy as np
 
-        _ = np.argpartition(mat, -5, axis=1)[:, -5:]
+        top5_idx = np.argpartition(mat, -5, axis=1)[:, -5:]
         dt_s = time.perf_counter() - t0
         mean_ms = (dt_s * 1000.0) / len(queries)
+        hits5 = 0
+        for row_i, (exp_id, exp_txt, _) in enumerate(q_rows):
+            exp_low = exp_txt.lower()
+            if any(int(c_id) == exp_id or corpus_low[int(c_id)] == exp_low for c_id in top5_idx[row_i]):
+                hits5 += 1
+        peak_rss = max(peak_rss_mb(), base_rss)
         return {
             "key": "rapidfuzz_cdist_mc",
             "model": "RapidFuzz WRatio cdist (all cores)",
@@ -852,11 +946,13 @@ def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict
             "n_queries": len(queries),
             "build_ms": round(build_ms, 1),
             "base_rss_mb": base_rss,
-            "peak_rss_mb": peak_rss_mb(),
+            "peak_rss_mb": peak_rss,
             "p50_ms": None,
             "p99_ms": None,
             "mean_ms": round(mean_ms, 2),
             "qps": round(len(queries) / max(1e-9, dt_s), 1),
+            "non_empty_pct": 100.0,
+            "top5_hit_pct": round(100.0 * hits5 / max(1, len(q_rows)), 1),
         }
 
     adapter = make_adapter(worker_key)
@@ -865,7 +961,7 @@ def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict
     build_ms = (time.perf_counter() - t0) * 1000.0
     base_rss = current_rss_mb()
 
-    # Cap slow O(N) pure-Python/wrapper workers so 200k finishes in seconds rather than minutes
+    # Cap slow O(N) pure-Python/wrapper workers using a strict prefix of the SAME fixed query pool.
     eff_n = n_queries
     if worker_key == "difflib_seq":
         eff_n = 10 if catalog_size <= 10_000 else (5 if catalog_size <= 50_000 else 2)
@@ -876,30 +972,40 @@ def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict
     elif worker_key.startswith("rapidfuzz_") and catalog_size >= 200_000:
         eff_n = 40
 
-    queries = build_scale_queries(catalog, eff_n)
+    q_rows = build_scale_queries(catalog, eff_n, total_pool=n_queries)
     # Warm-up 1 query
-    _ = adapter.search_top_k(queries[0], k=5)
+    _ = adapter.search_top_k(q_rows[0][2], k=5)
 
     lat_ms: list[float] = []
+    non_empty = 0
+    hits5 = 0
     t_total_0 = time.perf_counter()
-    for q in queries:
+    for exp_id, exp_txt, q in q_rows:
         tq0 = time.perf_counter()
-        _ = adapter.search_top_k(q, k=5)
+        hits = adapter.search_top_k(q, k=5)
         lat_ms.append((time.perf_counter() - tq0) * 1000.0)
+        if hits:
+            non_empty += 1
+            exp_low = exp_txt.lower()
+            if any(doc_id == exp_id or (0 <= doc_id < len(catalog) and catalog[doc_id].lower() == exp_low) for doc_id, _ in hits):
+                hits5 += 1
     dt_s = time.perf_counter() - t_total_0
+    peak_rss = max(peak_rss_mb(), base_rss)
 
     return {
         "key": adapter.key,
         "model": adapter.name,
         "catalog_size": len(catalog),
-        "n_queries": len(queries),
+        "n_queries": len(q_rows),
         "build_ms": round(build_ms, 1),
         "base_rss_mb": base_rss,
-        "peak_rss_mb": peak_rss_mb(),
+        "peak_rss_mb": peak_rss,
         "p50_ms": round(percentile(lat_ms, 50), 2),
         "p99_ms": round(percentile(lat_ms, 99), 2),
         "mean_ms": round(statistics.mean(lat_ms), 2),
-        "qps": round(len(queries) / max(1e-9, dt_s), 1),
+        "qps": round(len(q_rows) / max(1e-9, dt_s), 1),
+        "non_empty_pct": round(100.0 * non_empty / max(1, len(q_rows)), 1),
+        "top5_hit_pct": round(100.0 * hits5 / max(1, len(q_rows)), 1),
     }
 
 
@@ -1032,6 +1138,42 @@ def render_results_md(payload: dict) -> str:
                   "FPR на этих парах характеризует трудные случаи.", ""]
         lines.append("<sub>†Для медленных Python O(N)-обёрток (`difflib`, `thefuzz.process`) оценка на Wikidata выполнена на детерминированной подвыборке первых 250 пар `test`-сплита.</sub>")
 
+    # Index vs brute-force parity block (v0.2.0+)
+    if ru_entry and ru_entry.get("index_vs_brute"):
+        par = ru_entry["index_vs_brute"]
+        lines += [
+            "",
+            "---",
+            "",
+            "## 2.1. Сравнение байтового индекса `Index.Search` с полным перебором `MatchTopK`",
+            "",
+            "| Срез | Запросов | Полный перебор R@5 | Индекс R@5 | Разница R@5 | Индекс R@1 |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        if "golden" in par:
+            g = par["golden"]
+            lines.append(
+                f"| Golden (`tests/golden/`) | 260 | {g['brute_r5']:.1f}% | **{g['index_r5']:.1f}%** | "
+                f"{g['delta_pp']:+.1f} п.п. | {g['index_r1']:.1f}% |"
+            )
+        if "wikidata_ru_to_en" in par:
+            w = par["wikidata_ru_to_en"]
+            lines.append(
+                f"| Wikidata `RU→EN` (test) | {w['n']} | {w['brute_r5']:.1f}% | **{w['index_r5']:.1f}%** | "
+                f"{w['delta_pp']:+.1f} п.п. | {w['index_r1']:.1f}% |"
+            )
+        if "wikidata_en_to_ru" in par:
+            w = par["wikidata_en_to_ru"]
+            lines.append(
+                f"| Wikidata `EN→RU` (test) | {w['n']} | — | **{w['index_r5']:.1f}%** | — | {w['index_r1']:.1f}% |"
+            )
+        if "wikidata_ru_to_ru" in par:
+            w = par["wikidata_ru_to_ru"]
+            lines.append(
+                f"| Wikidata `RU→RU` алиасы | {w['n']} | {w['brute_r5']:.1f}% | **{w['index_r5']:.1f}%** | "
+                f"{w['delta_pp']:+.1f} п.п. | — |"
+            )
+
     # Scaling tables
     if payload.get("scaling"):
         geo_meta = meta.get("yandex_geo_reviews", {})
@@ -1042,40 +1184,97 @@ def render_results_md(payload: dict) -> str:
             "## 3. Масштабирование поиска Top-5: `Yandex Geo Reviews 2023` (`MIT`, 10k / 50k / 200k организаций)",
             "",
             f"Источник справочника: `{geo_meta.get('source', 'Yandex Geo Reviews MIT')}` "
-            f"(уникальных названий организаций: `{geo_meta.get('unique_name_ru', '-')}`, справочник до `200 000` записей).",
+            f"(уникальных названий организаций: `{geo_meta.get('unique_name_ru', '-')}`, справочник до `200 000` записей). "
+            "Все инструменты получают единый фиксированный пул из 100 реалистичных запросов (опечатка, перестановка, юрсуффикс `ООО «…»`, фонетический сдвиг, точный ввод); "
+            "для сверхмедленных Python-обёрток берётся строгий префикс этого же пула. В том же прогоне проверяется попадание целевой организации в Top-5 (`Top-5 hit`). "
+            "Для `rufuzzy` RSS и задержка поиска измеряются в чистом изолированном процессе после загрузки готового бинарного индекса `.rfz` с диска (`LoadIndex`); "
+            "время сборки (`Индексация`), сохранения (`save_ms`) и пик сборки (`build_peak_rss_mb`) зафиксированы в JSON и пояснении ниже.",
             "",
         ]
         for size_str, rows in payload["scaling"].items():
             lines += [
                 f"### Справочник `{int(size_str):,}` сущностей (поиск Top-5)".replace(",", " "),
                 "",
-                "| Инструмент | Индексация | p50 (1 запр.) | p99 (1 запр.) | Скорость | База RSS | Пик RSS |",
-                "|---|---:|---:|---:|---:|---:|---:|",
+                "| Инструмент | Запр. | Индексация | Загрузка | p50 (1 запр.) | p99 (1 запр.) | Скорость | Top-5 hit | База RSS | Пик RSS |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
             ]
             for r in rows:
-                p50 = "—" if r["p50_ms"] is None else f"{r['p50_ms']:.2f} мс"
-                p99 = "—" if r["p99_ms"] is None else f"{r['p99_ms']:.2f} мс"
+                nq = r.get("n_queries", 100)
+                p50 = "—" if r.get("p50_ms") is None else f"{r['p50_ms']:.2f} мс"
+                p99 = "—" if r.get("p99_ms") is None else f"{r['p99_ms']:.2f} мс"
+                ld = "—" if r.get("load_ms") is None else f"{r['load_ms']:.0f} мс"
+                hit = "—" if r.get("top5_hit_pct") is None else f"{r['top5_hit_pct']:.0f}%"
                 lines.append(
-                    f"| **{r['model']}** | {r['build_ms']:.0f} мс | {p50} | "
-                    f"{p99} | **{r['qps']:.1f} запр/с** | "
+                    f"| **{r['model']}** | {nq} | {r['build_ms']:.0f} мс | {ld} | {p50} | "
+                    f"{p99} | **{r['qps']:.1f} запр/с** | {hit} | "
                     f"{r['base_rss_mb']:.1f} МБ | {r['peak_rss_mb']:.1f} МБ |"
                 )
             lines.append("")
 
+    # Optional PostgreSQL pg_trgm section
+    if payload.get("pg_trgm"):
+        pg = payload["pg_trgm"]
+        digest_note = f" (образ `{pg['image_digest']}`)" if pg.get("image_digest") else ""
+        lines += [
+            "---",
+            "",
+            f"## 4. Сравнение с настоящим PostgreSQL `pg_trgm` ({pg.get('pg_version', 'PostgreSQL')}, 200 000 записей)",
+            "",
+            f"Замер выполнен на тех же `200 000` организациях и тех же `{pg.get('n_queries', 100)}` запросах в локальном контейнере PostgreSQL{digest_note}.",
+            "",
+            "| Индекс PostgreSQL | Запр. | Построение | Размер индекса | p50 (1 запр.) | p99 (1 запр.) | Скорость | Top-5 hit |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in pg.get("modes", []):
+            nq = row.get("n_queries", pg.get("n_queries", 100))
+            lines.append(
+                f"| **{row['name']}** | {nq} | {row['build_ms']:.0f} мс | {row['index_mb']:.1f} МБ | "
+                f"{row['p50_ms']:.2f} мс | {row['p99_ms']:.2f} мс | {row['qps']:.1f} запр/с | {row['top5_hit_pct']:.0f}% |"
+            )
+        lines += [
+            "",
+            "SQL-запросы и фрагменты `EXPLAIN (ANALYZE, BUFFERS)` сохранены в `benchmarks/results.json` (`pg_trgm`). "
+            "Как и триграммная модель на Python, `pg_trgm` сравнивает символы одного алфавита и не сопоставляет кириллицу с латиницей (`RU→EN`).",
+            "",
+        ]
+
+    # Optional native Go competitors section
+    if payload.get("go_competitors"):
+        go_c = payload["go_competitors"]
+        lines += [
+            "---",
+            "",
+            "## 5. Сравнение с нативными Go-библиотеками",
+            "",
+            "Замер выполнен в изолированном подмодуле `benchmarks/go_competitors/` (корневой `go.mod` `rufuzzy` сохраняет `0` зависимостей). "
+            "Скорость (`запр/с`) вычисляется из общего времени серии запросов.",
+            "",
+            "| Go-библиотека | Тип | Время пары | Запр. | p50 (200k) | Скорость | Top-5 hit (200k) | EN↔RU фонетика |",
+            "|---|---|---:|---:|---:|---:|---:|---|",
+        ]
+        for row in go_c.get("rows", []):
+            nq = row.get("n_queries", 100)
+            p50 = "—" if row.get("p50_200k_ms") is None else f"{row['p50_200k_ms']:.2f} мс"
+            qps = "—" if row.get("qps") is None else f"{row['qps']:.1f} запр/с"
+            hit = "—" if row.get("top5_hit_pct") is None else f"{row['top5_hit_pct']:.0f}%"
+            lines.append(
+                f"| **{row['name']}** | {row['kind']} | {row['pair_ns']:.0f} нс | {nq} | {p50} | {qps} | {hit} | {row['cross_script']} |"
+            )
+        lines.append("")
+
     lines += [
         "---",
         "",
-        "Для cdist сохранены пропускная способность и среднее время на запрос в пакете (mean_ms в JSON). "
-        "Для остальных методов число запросов приведено в n_queries. У самых медленных методов на 200k "
-        "это всего 2–3 запроса, поэтому оценка p99 нестабильна. RSS включает процесс целиком. "
-        "Триграммы измерены в реализации на Python. План запроса PostgreSQL с индексом требует отдельного замера.",
+        "Для пакетных режимов (`rufuzzy Index batch`, `RapidFuzz cdist`) сохранены пропускная способность и среднее время на запрос в пакете (`mean_ms` в JSON). "
+        "Для остальных методов число запросов приведено в `n_queries`. У самых медленных Python-обёрток на 200k это 2–3 запроса из начала общего пула, поэтому `p99` для них нестабилен. "
+        "`Base RSS` и `Peak RSS` измерены из одного источника (`/proc/self/status`: `VmRSS` / `VmHWM`) в изолированных подпроцессах.",
         "",
         "## Воспроизведение замера",
         "",
-        "   ```bash",
-        "   .venv-bench/bin/python benchmarks/fetch_open_datasets.py --all",
-        "   .venv-bench/bin/python benchmarks/compare_models.py --scale",
-        "   ```",
+        "```bash",
+        ".venv-bench/bin/python benchmarks/fetch_open_datasets.py --all",
+        ".venv-bench/bin/python benchmarks/compare_models.py --scale",
+        "```",
     ]
     return "\n".join(lines) + "\n"
 
@@ -1097,6 +1296,8 @@ QUALITY_WORKERS = [
 ]
 
 SCALE_WORKERS = [
+    "rufuzzy_v01",
+    "rufuzzy_v02_batch",
     "rapidfuzz_anyascii_ratio",
     "rapidfuzz_wratio",
     "rapidfuzz_ratio",
@@ -1113,7 +1314,7 @@ SCALE_WORKERS = [
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="rufuzzy Gate 0+ competitor benchmark")
+    ap = argparse.ArgumentParser(description="rufuzzy reproducible competitor benchmark")
     ap.add_argument("--worker", help="Internal isolated worker key")
     ap.add_argument("--mode", choices=["quality", "scale"], default="quality")
     ap.add_argument("--catalog-size", type=int, default=10_000)
@@ -1199,11 +1400,19 @@ def main() -> int:
             scaling_out[str(sz)] = rows_sz
 
     ru_row = next((m for m in quality_rows if m["key"] == "rufuzzy_v01"), None)
-    ru_ver = ru_row["model"].split()[1] if ru_row and len(ru_row.get("model", "").split()) >= 2 else "0.1.0"
+    ru_ver = ru_row["model"].split()[1] if ru_row and len(ru_row.get("model", "").split()) >= 2 else "0.2.0"
+    has_ru_scale = any(
+        any(r["key"] == "rufuzzy_v01" for r in rows)
+        for rows in scaling_out.values()
+    )
     stage_str = (
-        f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
-        if ru_row is not None
-        else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+        f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
+        if has_ru_scale
+        else (
+            f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
+            if ru_row is not None
+            else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+        )
     )
     today_str = date.today().isoformat()
     payload = {
@@ -1221,6 +1430,18 @@ def main() -> int:
         "quality": quality_rows,
         "scaling": scaling_out,
     }
+    if existing_json.exists():
+        prev = json.loads(existing_json.read_text(encoding="utf-8"))
+        geo_sha = fingerprints.get("yandex_geo_orgs_200k.txt")
+        if "pg_trgm" in prev and geo_sha and prev["pg_trgm"].get("catalog_sha256") == geo_sha:
+            payload["pg_trgm"] = prev["pg_trgm"]
+        if (
+            "go_competitors" in prev
+            and geo_sha
+            and prev["go_competitors"].get("catalog_sha256") == geo_sha
+            and prev["go_competitors"].get("rufuzzy_version") == ru_ver
+        ):
+            payload["go_competitors"] = prev["go_competitors"]
 
     res_json = BENCH_DIR / "results.json"
     res_md = BENCH_DIR / "RESULTS.md"

@@ -228,7 +228,9 @@ func DamerauLevenshtein(a, b string) int {
 	if a == b {
 		return 0
 	}
-	ra, rb := trimCommonAffix([]rune(a), []rune(b))
+	var raStack [64]rune
+	var rbStack [64]rune
+	ra, rb := trimCommonAffix(appendRunesStack(raStack[:0], a), appendRunesStack(rbStack[:0], b))
 	na, nb := len(ra), len(rb)
 	if na == 0 {
 		return nb
@@ -238,7 +240,17 @@ func DamerauLevenshtein(a, b string) int {
 	}
 	maxDist := na + nb
 	cols := nb + 2
-	d := make([]int, (na+2)*cols)
+	if uint64(na+2) > uint64(math.MaxInt)/uint64(cols) {
+		panic("rufuzzy: DamerauLevenshtein input size overflows matrix allocation")
+	}
+	cells := (na + 2) * cols
+	var dStack [600]int
+	var d []int
+	if cells <= len(dStack) {
+		d = dStack[:cells]
+	} else {
+		d = make([]int, cells)
+	}
 	d[0] = maxDist
 	for i := 0; i <= na; i++ {
 		d[(i+1)*cols+0] = maxDist
@@ -248,6 +260,53 @@ func DamerauLevenshtein(a, b string) int {
 		d[0*cols+(j+1)] = maxDist
 		d[1*cols+(j+1)] = j
 	}
+
+	// Fast stack-allocated alphabet table for ASCII + Cyrillic uppercase/lowercase to avoid
+	// heap map allocation on the hot path (e.g. Russian Metaphone comparisons).
+	useSmall := true
+	for _, r := range ra {
+		if dlRuneID(r) < 0 {
+			useSmall = false
+			break
+		}
+	}
+	if useSmall {
+		for _, r := range rb {
+			if dlRuneID(r) < 0 {
+				useSmall = false
+				break
+			}
+		}
+	}
+	if useSmall {
+		var da [160]int
+		for i := 1; i <= na; i++ {
+			db := 0
+			for j := 1; j <= nb; j++ {
+				i1 := da[dlRuneID(rb[j-1])]
+				j1 := db
+				cost := 1
+				if ra[i-1] == rb[j-1] {
+					cost = 0
+					db = j
+				}
+				v := d[i*cols+j] + cost
+				if ins := d[(i+1)*cols+j] + 1; ins < v {
+					v = ins
+				}
+				if del := d[i*cols+(j+1)] + 1; del < v {
+					v = del
+				}
+				if tr := d[i1*cols+j1] + (i - i1 - 1) + 1 + (j - j1 - 1); tr < v {
+					v = tr
+				}
+				d[(i+1)*cols+(j+1)] = v
+			}
+			da[dlRuneID(ra[i-1])] = i
+		}
+		return d[(na+1)*cols+(nb+1)]
+	}
+
 	da := make(map[rune]int, na+nb)
 	for i := 1; i <= na; i++ {
 		db := 0
@@ -276,6 +335,16 @@ func DamerauLevenshtein(a, b string) int {
 	return d[(na+1)*cols+(nb+1)]
 }
 
+func dlRuneID(r rune) int {
+	if r >= 0 && r < 96 {
+		return int(r)
+	}
+	if r >= 'А' && r <= 'я' {
+		return 96 + int(r-'А')
+	}
+	return -1
+}
+
 // DamerauSimilarity returns normalized true Damerau-Levenshtein similarity in [0, 1].
 func DamerauSimilarity(a, b string) float64 {
 	if a == b {
@@ -300,6 +369,23 @@ var phoneticClosePairs = map[[2]rune]bool{
 }
 
 var keyboardNeighbors map[[2]rune]bool
+
+// charPairClass is a 3.6 KiB L1-resident lookup table for O(1) phonetic/keyboard cost checks
+// inside WeightedDamerau's hot DP loop (0 = default, 1 = phonetic pair, 2 = keyboard neighbor).
+var charPairClass [60][60]uint8
+
+func runeToSmallID(r rune) int8 {
+	if r >= 'a' && r <= 'z' {
+		return int8(r - 'a')
+	}
+	if r >= 'а' && r <= 'я' {
+		return int8(26 + (r - 'а'))
+	}
+	if r == 'ё' {
+		return 58
+	}
+	return -1
+}
 
 func init() {
 	keyboardNeighbors = make(map[[2]rune]bool, 256)
@@ -335,6 +421,20 @@ func init() {
 			}
 		}
 	}
+	for pair := range keyboardNeighbors {
+		ia, ib := runeToSmallID(pair[0]), runeToSmallID(pair[1])
+		if ia >= 0 && ib >= 0 {
+			charPairClass[ia][ib] = 2
+			charPairClass[ib][ia] = 2
+		}
+	}
+	for pair := range phoneticClosePairs {
+		ia, ib := runeToSmallID(pair[0]), runeToSmallID(pair[1])
+		if ia >= 0 && ib >= 0 {
+			charPairClass[ia][ib] = 1
+			charPairClass[ib][ia] = 1
+		}
+	}
 }
 
 func isPhoneticPair(a, b rune) bool {
@@ -351,13 +451,23 @@ func isKeyboardNeighbor(a, b rune) bool {
 	return keyboardNeighbors[[2]rune{a, b}]
 }
 
+func appendRunesStack(dst []rune, s string) []rune {
+	for _, r := range s {
+		dst = append(dst, r)
+	}
+	return dst
+}
+
 // WeightedDamerau returns normalized weighted OSA similarity in [0, 1] using
 // Russian/EN phonetic, double-letter, transposition, and ЙЦУКЕН/QWERTY keyboard costs.
 func WeightedDamerau(a, b string, opts WeightOptions) float64 {
 	if a == b {
 		return 1.0
 	}
-	ra, rb := []rune(a), []rune(b)
+	var raStack [64]rune
+	var rbStack [64]rune
+	ra := appendRunesStack(raStack[:0], a)
+	rb := appendRunesStack(rbStack[:0], b)
 	na, nb := len(ra), len(rb)
 	if na == 0 || nb == 0 {
 		return 0.0
@@ -368,53 +478,91 @@ func WeightedDamerau(a, b string, opts WeightOptions) float64 {
 		na, nb = nb, na
 	}
 
-	prev2 := make([]float64, nb+1)
-	prev1 := make([]float64, nb+1)
-	curr := make([]float64, nb+1)
+	var aIDStack [64]int8
+	var bIDStack [64]int8
+	var aIDs, bIDs []int8
+	if na <= len(aIDStack) {
+		aIDs = aIDStack[:na]
+	} else {
+		aIDs = make([]int8, na)
+	}
+	if nb <= len(bIDStack) {
+		bIDs = bIDStack[:nb]
+	} else {
+		bIDs = make([]int8, nb)
+	}
+	for i, r := range ra {
+		aIDs[i] = runeToSmallID(r)
+	}
+	for j, r := range rb {
+		bIDs[j] = runeToSmallID(r)
+	}
+
+	var dpStack [3 * 65]float64
+	var prev2, prev1, curr []float64
+	rowLen := nb + 1
+	if 3*rowLen <= len(dpStack) {
+		prev2 = dpStack[0:rowLen]
+		prev1 = dpStack[rowLen : 2*rowLen]
+		curr = dpStack[2*rowLen : 3*rowLen]
+		prev1[0] = 0
+	} else {
+		prev2 = make([]float64, rowLen)
+		prev1 = make([]float64, rowLen)
+		curr = make([]float64, rowLen)
+	}
+
+	var insStack [64]float64
+	var insCosts []float64
+	if nb <= len(insStack) {
+		insCosts = insStack[:nb]
+	} else {
+		insCosts = make([]float64, nb)
+	}
 	for j := 1; j <= nb; j++ {
 		cost := 1.0
 		if j > 1 && rb[j-1] == rb[j-2] {
 			cost = opts.DoubleCharCost
 		}
+		insCosts[j-1] = cost
 		prev1[j] = prev1[j-1] + cost
 	}
 
 	for i := 1; i <= na; i++ {
-		delCost0 := 1.0
+		delCost := 1.0
 		if i > 1 && ra[i-1] == ra[i-2] {
-			delCost0 = opts.DoubleCharCost
+			delCost = opts.DoubleCharCost
 		}
-		curr[0] = prev1[0] + delCost0
+		curr[0] = prev1[0] + delCost
 		ai := ra[i-1]
+		aiID := aIDs[i-1]
+		var aiPrev rune
+		if i > 1 {
+			aiPrev = ra[i-2]
+		}
 
 		for j := 1; j <= nb; j++ {
 			bj := rb[j-1]
 			subCost := 1.0
 			if ai == bj {
 				subCost = 0.0
-			} else if isPhoneticPair(ai, bj) {
-				subCost = opts.PhoneticSubCost
-			} else if isKeyboardNeighbor(ai, bj) {
-				subCost = opts.KeyboardSubCost
-			}
-
-			delCost := 1.0
-			if i > 1 && ra[i-1] == ra[i-2] {
-				delCost = opts.DoubleCharCost
-			}
-			insCost := 1.0
-			if j > 1 && rb[j-1] == rb[j-2] {
-				insCost = opts.DoubleCharCost
+			} else if aiID >= 0 && bIDs[j-1] >= 0 {
+				switch charPairClass[aiID][bIDs[j-1]] {
+				case 1:
+					subCost = opts.PhoneticSubCost
+				case 2:
+					subCost = opts.KeyboardSubCost
+				}
 			}
 
 			v := prev1[j] + delCost
-			if ins := curr[j-1] + insCost; ins < v {
+			if ins := curr[j-1] + insCosts[j-1]; ins < v {
 				v = ins
 			}
 			if sub := prev1[j-1] + subCost; sub < v {
 				v = sub
 			}
-			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+			if i > 1 && j > 1 && ai == rb[j-2] && aiPrev == bj {
 				if tr := prev2[j-2] + opts.TranspositionCost; tr < v {
 					v = tr
 				}
@@ -440,7 +588,10 @@ func JaroWinkler(a, b string) float64 {
 	if a == b {
 		return 1.0
 	}
-	ra, rb := []rune(a), []rune(b)
+	var raStack [64]rune
+	var rbStack [64]rune
+	ra := appendRunesStack(raStack[:0], a)
+	rb := appendRunesStack(rbStack[:0], b)
 	na, nb := len(ra), len(rb)
 	if na == 0 || nb == 0 {
 		return 0.0
@@ -449,8 +600,19 @@ func JaroWinkler(a, b string) float64 {
 	if matchDist < 0 {
 		matchDist = 0
 	}
-	aMatched := make([]bool, na)
-	bMatched := make([]bool, nb)
+	var aMatchStack [64]bool
+	var bMatchStack [64]bool
+	var aMatched, bMatched []bool
+	if na <= len(aMatchStack) {
+		aMatched = aMatchStack[:na]
+	} else {
+		aMatched = make([]bool, na)
+	}
+	if nb <= len(bMatchStack) {
+		bMatched = bMatchStack[:nb]
+	} else {
+		bMatched = make([]bool, nb)
+	}
 	matches := 0
 	for i := 0; i < na; i++ {
 		lo := max(0, i-matchDist)

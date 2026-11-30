@@ -5,6 +5,41 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+Плоский инвертированный индекс на байтовых аренах без GC-указателей, самопроверяемый бинарный формат `.rfz` (`Save` / `LoadIndex` / `LoadIndexMemory`, `IndexSchemaVersion = 1`), потоковый CLI (`cmd/rufuzzy`) и полный замер на `200 000` организаций против `RapidFuzz`, `PostgreSQL 17.10 pg_trgm` и Go-библиотек.
+
+### Добавлено
+
+- **Байтовые арены и индекс Top-K (`arena.go`, `index.go`, `index_test.go`):**
+  - Плоский инвертированный индекс `BuildIndex`, `(*Index).Search`, `(*Index).SearchWithOptions`, `(*Index).SearchBatch`, `Len`, `Options`, `Text`, `Stats`, а также профили `DefaultIndexOptions()` и `ProductIndexOptions()`.
+  - 20-байтовые заголовки документов (`docMeta`) и 4 плоских таблицы постингов (`uint32`, 0 указателей для сборщика мусора): символьные 3-граммы, `RuMetaphone` (полные и пословные), кросс-языковые ключи `CrossScriptKeys` и фонетические 3/4-граммы с отсечением частых ключей (`MaxPostingDF`) и ограничением числа просмотренных записей (редкие списки обрабатываются в первую очередь).
+  - Конкурентная работа `Search` и `SearchBatch` без блокировок (рабочие буферы в `sync.Pool`) проверена под `go test -count=1 -race ./...`, детерминированное разрешение ничьих по возрастанию ID и защита от переполнения `k` и 32-битных границ индекса.
+- **Бинарная сериализация `.rfz` (`index_io.go`, `IndexSchemaVersion = 1`):**
+  - Атомарная запись `(*Index).Save` (`temp -> fsync -> rename`), потоковая запись `WriteTo` (с проверкой 32-битных границ арен и настроек до записи), потоковый двухпроходный `LoadIndex` / `LoadIndexFile` (пик RSS на загрузке равен размеру арены без дублирующей копии файла и с защитой от подмены файла во время чтения) и `LoadIndexMemory` (с копированием арен для изоляции от мутаций входного буфера).
+  - Полная проверка заголовка, версий `IndexSchemaVersion` / `PhoneticRulesVersion`, контрольной суммы SHA-256 и всех границ секций/смещений/docID **до выделения памяти** (`ErrInvalidIndex`, `ErrCorruptedIndex`, `ErrIncompatibleSchema`, `ErrIncompatiblePhoneticRules`).
+- **Потоковый CLI (`cmd/rufuzzy/main.go`, `cmd/rufuzzy/main_test.go`, `Makefile: build-cli`):**
+  - Подкоманды `version`, `phonetic`, `distance`, `score`, `index`, `match` (потоковый TSV/строгий RFC 4180 CSV/stdin в пуле воркеров с сохранением строгого порядка вывода, ограниченным окном активных заданий `O(workers)`, немедленной остановкой чтения при ошибке записи, проверкой ошибок вывода во всех командах и защитой от перезаписи входных файлов через `os.SameFile`).
+- **Примеры, тетрадка и воспроизводимые сравнения:**
+  - Локальные проверяемые примеры `examples/05_index_top_k_and_breakdown`, `examples/06_index_save_load`, `examples/07_cli_tsv_matching/pipeline.sh` и вторая интерактивная Jupyter/Colab-тетрадка `examples/notebooks/02_index_200k_and_cli.ipynb` (все проверяются в CI через `tests/test_examples.py`).
+  - Скрипт сравнения с настоящим `PostgreSQL 17.10 pg_trgm` (`GIN %` и `GiST KNN`, SQL, `EXPLAIN (ANALYZE, BUFFERS)` и дайджест образа) — `benchmarks/bench_pg_trgm.py` и изолированный подмодуль сравнения с нативными Go-библиотеками (`benchmarks/go_competitors/`).
+
+### Изменено
+
+- **Одноалфавитная фонетическая формула `Score` (`score.go`, `phonetic_cross.go`):** для пар внутри одного алфавита (например, кириллица ↔ кириллица) фонетический канал теперь сравнивает первичные склеенные ключи `CrossScriptKeys` без пробелов вместо попарного перебора всех веток (`crossCyrillicPrimary` с сохранением всех Unicode-цифр и полным совпадением `Score` и `Index.Search`). На эталонах `Wikidata` (`91.6%`) и `tests/golden/` (`100.0%`, `FPR = 0.0%`) показатели не изменились, но у потребителей с тонкой калибровкой порогов на одноалфавитных парах оценки могут незначительно сместиться.
+
+### Ускорение и исправления методики замеров
+
+- `metrics.go`, `phonetic_cross.go`, `score.go`: L1-таблица пар символов `[60][60]uint8` и стековые буферы в `WeightedDamerau`, `DamerauLevenshtein` (с проверкой переполнения размера матрицы), `JaroWinkler` и `weightedASCIIKeySim`, `trigramMapAgainstNorm` без аллокации `map`, стековый `tokenSetRatioFromTokens` и быстрый `crossCyrillicPrimary` для одноалфавитной кириллицы.
+- `benchmarks/compare_models.py`, `benchmarks/render_charts.py`, `cmd/rufuzzy-bench/main.go`: единый фиксированный пул запросов с явным выводом числа запросов (`n_queries`) в каждой строке таблиц, проверка `Top-5 hit` без лишней копии каталога в памяти, единый источник `Base/Peak RSS` (`/proc/self/status`), округление разниц полноты `math.Round` по исходным счётчикам, сверка `catalog_sha256`/`rufuzzy_version` при переносе блоков и раздельные строки `Index` и `MatchTopK` на Light/Dark SVG-графиках.
+
+### Фактические замеры `v0.2.0` (`200 000` организаций Yandex Geo Reviews MIT + Wikidata CC0)
+
+- **`rufuzzy 0.2.0 Index` (1 поток, `LoadIndex` с диска `.rfz` `48.0 МБ`):** `p50 = 1.16 мс`, `p99 = 8.65 мс`, `565.5 запр/с`, `Top-5 hit = 98%`, `LoadIndex = 96 мс`, `Base RSS = 50.5 МБ`, `Peak RSS = 72.4 МБ` (`BuildIndex = 2 817 мс`).
+- **`rufuzzy 0.2.0 Index batch` (32 ядра):** `1.04 мс / запрос`, `959.2 запр/с`, `Peak RSS = 85.7 МБ` (против `44.56 мс` / `22.4 запр/с` / `322.2 МБ` у `RapidFuzz WRatio cdist`).
+- **`PostgreSQL 17.10 pg_trgm` (те же 200k и 100 запросов):** `GIN %` — `p50 = 8.98 мс`, `p99 = 140.69 мс`, `53.4 запр/с`, `13.6 МБ` индекс, `Top-5 hit = 97%`; `GiST KNN` — `p50 = 54.46 мс`, `p99 = 193.03 мс`, `13.1 запр/с`, `23.6 МБ` индекс, `Top-5 hit = 98%`.
+- **Полнота индекса против полного перебора `MatchTopK`:** `Wikidata RU→EN` `90.7%` vs `91.6%` (`-0.9 п.п.`, `R@1 = 84.6%`), `EN→RU` `90.3%`, `RU→RU` `65.3%` vs `63.9%` (`+1.5 п.п.`), `golden` `98.8%` vs `100.0%` (`-1.2 п.п.`, `EN↔RU = 97.5%`).
+
 ## [0.1.1] - 2026-11-30
 
 Укрепление защит, контрактов API и гигиены по итогам независимого аудита (`gpt-6.2-astra`).
@@ -60,6 +95,7 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.1.0

@@ -2,8 +2,8 @@
 
 В папке собраны два формата проверяемых примеров:
 
-1. **Локальные примеры (`01..04`)** на чистом Go (`stdlib`, 0 зависимостей) — работают полностью офлайн и автоматически запускаются в CI (`make test-examples`).
-2. **Jupyter-тетрадки ([`notebooks/`](notebooks/README.md))** для Google Colab и локального Jupyter — интерактивное сравнение `rufuzzy` с `RapidFuzz` на кросс-языковых брендах, опечатках и трудных отрицательных парах.
+1. **Локальные примеры (`01..07`)** на чистом Go (`stdlib`, 0 зависимостей) и bash для потокового CLI — работают полностью офлайн и автоматически запускаются в CI (`make test-examples`).
+2. **Jupyter-тетрадки ([`notebooks/`](notebooks/README.md))** для Google Colab и локального Jupyter — интерактивное сравнение `rufuzzy` с `RapidFuzz` и разбор индексного поиска на 200 тыс. записей.
 
 ---
 
@@ -12,15 +12,17 @@
 | Тетрадка | Что показывает | Colab |
 |---|---|---|
 | [01 · Сравнение rufuzzy и RapidFuzz](notebooks/01_rufuzzy_vs_rapidfuzz.ipynb) | Сравнение RapidFuzz с транслитерацией и без неё на названиях и моделях (`iPhone 14` vs `15`), запуск Go-ядра `rufuzzy` и сравнение метрик по 5 срезам `tests/golden/` | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb) |
+| [02 · Байтовый индекс на 200 тыс. строк и CLI](notebooks/02_index_200k_and_cli.ipynb) | Замеры задержки p50/p99, памяти и доли попаданий Top-5 на 200 000 организациях, сравнение индекса с полным перебором и `PostgreSQL pg_trgm`, локальный запуск `.rfz` и потокового CLI | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/02_index_200k_and_cli.ipynb) |
 
 ---
 
-## Локальные примеры (`01..04`, без сети)
+## Локальные примеры (`01..07`, без сети)
 
-Запуск любого примера из корня репозитория:
+Запуск любого Go-примера или сценария CLI из корня репозитория:
 
 ```bash
 go run ./examples/01_phonetic_ru_and_cross_script
+bash examples/07_cli_tsv_matching/pipeline.sh
 ```
 
 | Пример | Язык | Что показывает |
@@ -29,3 +31,6 @@ go run ./examples/01_phonetic_ru_and_cross_script
 | [`02_string_metrics_and_weights`](02_string_metrics_and_weights/) | Go | Сравнение всех строковых метрик: битовый `Levenshtein` (Myers u64), истинный `DamerauLevenshtein`, `WeightedDamerau`, `JaroWinkler`, `TrigramJaccard`, `TokenSortRatio`, `TokenSetRatio`, `CrossScriptSimilarity` |
 | [`03_entity_normalization_and_legal_suffixes`](03_entity_normalization_and_legal_suffixes/) | Go | Удаление юридических суффиксов (`ООО`, `ПАО`, `ГК`, `GmbH`, `Inc`, `Co., Ltd.`), доменов (`.ру`) и исправление смешанных русско-латинских омоглифов с защитой обозначений ГОСТ (`IIа`, `Iб`) |
 | [`04_contrastive_pairs_and_thresholds`](04_contrastive_pairs_and_thresholds/) | Go | Контрастная проверка на пороге `0.80`: верные совпадения против трудных отрицательных пар (`Омск` ≠ `Томск`, `Bosch` ≠ `Boss`, `тверь` ≠ `дверь`, `iPhone 14` ≠ `15`, `RTX 4060` ≠ `4060 Ti`, аксессуары и подразделения) |
+| [`05_index_top_k_and_breakdown`](05_index_top_k_and_breakdown/) | Go | Построение инвертированного индекса на байтовых аренах (`BuildIndex`), статистика памяти (`Stats`), поиск Top-K (`Search`) с разбором оценки и параллельный пакетный поиск (`SearchBatch`) |
+| [`06_index_save_load`](06_index_save_load/) | Go | Атомарное сохранение (`Save`) и потоковая загрузка (`LoadIndex`) бинарного индекса `.rfz` с проверкой SHA-256 и контролем идентичности выдачи |
+| [`07_cli_tsv_matching`](07_cli_tsv_matching/) | CLI / Bash | Сборка бинарного CLI `cmd/rufuzzy`, индексация TSV-справочника (`rufuzzy index`) и потоковый многопоточный поиск с сохранением порядка строк (`rufuzzy match`) |

@@ -73,45 +73,112 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     s200_by_key = {r["key"]: r for r in results.get("scaling", {}).get("200000", [])}
 
     has_rufuzzy = "rufuzzy_v01" in q_by_key
-    rows_spec: list[tuple[str, str, bool]] = []
-    if has_rufuzzy:
-        ru_model = str(q_by_key["rufuzzy_v01"].get("model", "rufuzzy v0.1.0 (Go)"))
-        ru_short = " ".join(ru_model.split()[:2]) + " (Go)" if ru_model.startswith("rufuzzy ") else "rufuzzy (Go)"
-        rows_spec.append(("rufuzzy_v01", ru_short, True))
-    rows_spec.extend(
-        [
-            ("rapidfuzz_anyascii_ratio", "AnyAscii + RapidFuzz ratio", False),
-            ("rapidfuzz_wratio", "RapidFuzz WRatio", False),
-            ("rapidfuzz_ratio", "RapidFuzz ratio", False),
-            ("rapidfuzz_damerau", "RapidFuzz Damerau-Lev", False),
-            ("rapidfuzz_jw", "RapidFuzz Jaro-Winkler", False),
-            ("jellyfish_jw", "jellyfish Jaro-Winkler", False),
-            ("thefuzz_wratio", "thefuzz WRatio (v0.22)", False),
-            ("difflib_seq", "difflib (pure Python)", False),
-            ("ru_metaphone_2002", "RuMetaphone (2002)", False),
-            ("pg_trgm_py", "3-граммы (Python)", False),
-            ("sklearn_tfidf_3gram", "sklearn TF-IDF 3-gram", False),
-        ]
-    )
+    ru_entry = q_by_key.get("rufuzzy_v01")
+    ru_ivb = (ru_entry or {}).get("index_vs_brute") or {}
+    has_index_mode = bool(has_rufuzzy and ru_ivb and "rufuzzy_v01" in s200_by_key)
+
+    # Row tuple: (mode_key, label, is_main, ov_r5, cr_r5, wd_r5, fpr, p50_ms, peak_rss_mb, is_indexed)
+    chart_rows: list[tuple[str, str, bool, float, float, float, float, float | None, float | None, bool]] = []
+    if has_rufuzzy and ru_entry is not None:
+        ru_model = str(ru_entry.get("model", "rufuzzy 0.2.0 (Go)"))
+        ru_ver = ru_model.split()[1] if ru_model.startswith("rufuzzy ") and len(ru_model.split()) >= 2 else "0.2.0"
+        ru_fpr = float(ru_entry["golden_pairwise"]["fpr_at_080"])
+        if has_index_mode:
+            s200_ru = s200_by_key["rufuzzy_v01"]
+            g_ivb = ru_ivb.get("golden") or {}
+            w_ivb = ru_ivb.get("wikidata_ru_to_en") or {}
+            idx_g_r5 = float(g_ivb.get("index_r5", ru_entry["golden_retrieval"]["overall"]["recall_at_5"]))
+            idx_cr_r5 = float(g_ivb.get("index_cross_r5", ru_entry["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"]))
+            idx_wd_r5 = float(w_ivb.get("index_r5", (ru_entry.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0)))
+            chart_rows.append((
+                "rufuzzy_index",
+                f"rufuzzy {ru_ver} (Index)",
+                True,
+                idx_g_r5,
+                idx_cr_r5,
+                idx_wd_r5,
+                ru_fpr,
+                float(s200_ru["p50_ms"]),
+                float(s200_ru["peak_rss_mb"]),
+                True,
+            ))
+            chart_rows.append((
+                "rufuzzy_brute",
+                f"rufuzzy {ru_ver} (MatchTopK)",
+                False,
+                float(ru_entry["golden_retrieval"]["overall"]["recall_at_5"]),
+                float(ru_entry["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"]),
+                float((ru_entry.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0)),
+                ru_fpr,
+                None,
+                None,
+                False,
+            ))
+        else:
+            chart_rows.append((
+                "rufuzzy_v01",
+                f"rufuzzy {ru_ver} (Go)",
+                True,
+                float(ru_entry["golden_retrieval"]["overall"]["recall_at_5"]),
+                float(ru_entry["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"]),
+                float((ru_entry.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0)),
+                ru_fpr,
+                None,
+                None,
+                False,
+            ))
+
+    competitor_spec = [
+        ("rapidfuzz_anyascii_ratio", "AnyAscii + RapidFuzz ratio"),
+        ("rapidfuzz_wratio", "RapidFuzz WRatio"),
+        ("rapidfuzz_ratio", "RapidFuzz ratio"),
+        ("rapidfuzz_damerau", "RapidFuzz Damerau-Lev"),
+        ("rapidfuzz_jw", "RapidFuzz Jaro-Winkler"),
+        ("jellyfish_jw", "jellyfish Jaro-Winkler"),
+        ("thefuzz_wratio", "thefuzz WRatio (v0.22)"),
+        ("difflib_seq", "difflib (pure Python)"),
+        ("ru_metaphone_2002", "RuMetaphone (2002)"),
+        ("pg_trgm_py", "3-граммы (Python)"),
+        ("sklearn_tfidf_3gram", "sklearn TF-IDF 3-gram"),
+    ]
+    for key, label in competitor_spec:
+        m = q_by_key.get(key)
+        if not m:
+            continue
+        s200 = s200_by_key.get(key)
+        chart_rows.append((
+            key,
+            label,
+            False,
+            float(m["golden_retrieval"]["overall"]["recall_at_5"]),
+            float(m["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"]),
+            float((m.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0)),
+            float(m["golden_pairwise"]["fpr_at_080"]),
+            float(s200["p50_ms"]) if s200 and s200.get("p50_ms") is not None else None,
+            float(s200["peak_rss_mb"]) if s200 and s200.get("peak_rss_mb") is not None else None,
+            bool(m.get("indexed")),
+        ))
 
     pw = results["quality"][0]["golden_pairwise"]
     golden_n = pw["pos_n"] + pw["neg_n"]
     row_h = 33
     W = 960
-    H = 114 + len(rows_spec) * row_h + 56
+    H = 114 + len(chart_rows) * row_h + 56
     wd_n = results.get("datasets", {}).get("wikidata", {}).get("test_cross_en_ru", 0)
 
-    if has_rufuzzy:
+    if has_index_mode:
+        idx_wd = chart_rows[0][5]
+        idx_p50 = chart_rows[0][7]
+        title_txt = "Качество поиска по названиям и задержка на 200 тыс. строк"
+        pill_txt = f"Index · {idx_p50:.2f} мс · WD {idx_wd:.1f}%"
+        pill_bg, pill_fg = t["green_soft"], t["green"]
+    elif has_rufuzzy:
         ru_wd = float((q_by_key["rufuzzy_v01"].get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
         title_txt = "Качество поиска по названиям и задержка на 200 тыс. строк"
         pill_txt = f"rufuzzy · Wikidata RU→EN {ru_wd:.1f}%"
         pill_bg, pill_fg = t["green_soft"], t["green"]
     else:
-        max_wd = max(
-            float((q_by_key[k].get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
-            for k, _, _ in rows_spec
-            if k in q_by_key
-        )
+        max_wd = max(r[5] for r in chart_rows) if chart_rows else 0.0
         title_txt = "Сравнение 10 конкурентов на RU/EN сущностях и 200k каталоге"
         pill_txt = f"EN↔RU у всех: 0.0–{max_wd:.1f}%"
         pill_bg, pill_fg = t["accent_soft"], t["accent"]
@@ -143,7 +210,7 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         (col_wd, "middle", "WD RU→EN"),
         (col_fpr, "middle", "GOLDEN FPR"),
         (col_lat, "middle", "200k p50"),
-        (col_rss, "middle", "200k RSS"),
+        (col_rss, "middle", "200k Пик RSS"),
     ]
     for hx, anchor, title in headers:
         out.append(
@@ -153,32 +220,26 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 
     start_y = hy + 18
 
-    for idx, (key, label, is_main) in enumerate(rows_spec):
-        m = q_by_key.get(key)
-        if not m:
-            continue
-        ov_r5 = float(m["golden_retrieval"]["overall"]["recall_at_5"])
-        cr_r5 = float(m["golden_retrieval"]["slices"]["cross_script"]["recall_at_5"])
-        wd_r5 = float((m.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
-        fpr = float(m["golden_pairwise"]["fpr_at_080"])
-        s200 = s200_by_key.get(key)
-
+    for idx, (key, label, is_main, ov_r5, cr_r5, wd_r5, fpr, p50_val, rss_val, is_indexed) in enumerate(chart_rows):
         y = start_y + idx * row_h
+        is_brute_ru = key == "rufuzzy_brute"
         if is_main:
             out.append(f'<rect x="20" y="{y-4}" width="{W-40}" height="{row_h-2}" rx="8" fill="{t["accent_soft"]}"/>')
+        elif is_brute_ru:
+            out.append(f'<rect x="20" y="{y-4}" width="{W-40}" height="{row_h-2}" rx="8" fill="{t["blue_soft"]}" fill-opacity="0.65"/>')
         elif idx % 2 == 1:
             out.append(f'<rect x="20" y="{y-4}" width="{W-40}" height="{row_h-2}" rx="6" fill="{t["card"]}" fill-opacity="0.6"/>')
 
-        name_col = t["accent"] if is_main else t["ink"]
-        fw = "700" if is_main else "500"
+        name_col = t["accent"] if is_main else (t["blue"] if is_brute_ru else t["ink"])
+        fw = "700" if (is_main or is_brute_ru) else "500"
         out.append(f'<text x="{x_name}" y="{y+16}" font-family="{FONT}" font-size="11.5" font-weight="{fw}" fill="{name_col}">{esc(label)}</text>')
 
         # Golden overall R@5 bar (0..100%)
         out.append(f'<rect x="{x_bar}" y="{y+4}" width="{bar_w}" height="17" rx="4" fill="{t["grid"]}"/>')
         bw = max(4.0, (ov_r5 / 100.0) * bar_w)
-        bcol = t["accent"] if is_main else (t["blue"] if m.get("indexed") else t["bar_other_hi"])
+        bcol = t["accent"] if is_main else (t["blue"] if (is_indexed or is_brute_ru) else t["bar_other_hi"])
         out.append(f'<rect x="{x_bar}" y="{y+4}" width="{bw:.1f}" height="17" rx="4" fill="{bcol}"/>')
-        if is_main and bw > 56:
+        if (is_main or is_brute_ru) and bw > 56:
             out.append(
                 f'<text x="{x_bar + bw - 7:.1f}" y="{y+16}" text-anchor="end" font-family="{MONO}" font-size="10.2" font-weight="700" fill="#FFFFFF">{ov_r5:.1f}%</text>'
             )
@@ -205,26 +266,43 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         out.append(f'<rect x="{col_fpr-30}" y="{y+2}" width="60" height="21" rx="10.5" fill="{fpr_bg}"/>')
         out.append(f'<text x="{col_fpr}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" font-weight="700" fill="{fpr_fg}">{fpr:.1f}%</text>')
 
-        # 200k p50 latency & RSS
-        if s200:
-            p50 = float(s200["p50_ms"])
-            lat_txt = f"{p50:.0f} мс" if p50 >= 100 else f"{p50:.1f} мс"
-            lat_col = t["green"] if p50 < 15.0 else (t["warn"] if p50 > 80.0 else t["ink"])
-            rss_txt = f"{float(s200['peak_rss_mb']):.0f} МБ"
-            rss_col = t["warn"] if float(s200["peak_rss_mb"]) > 200 else t["ink"]
+        # 200k p50 latency & Peak RSS
+        if p50_val is not None and rss_val is not None:
+            lat_txt = f"{p50_val:.0f} мс" if p50_val >= 100 else f"{p50_val:.1f} мс"
+            lat_col = t["green"] if p50_val < 15.0 else (t["warn"] if p50_val > 80.0 else t["ink"])
+            rss_txt = f"{rss_val:.0f} МБ"
+            rss_col = t["warn"] if rss_val > 200 else t["ink"]
         else:
             lat_txt, lat_col = "—", t["muted"]
             rss_txt, rss_col = "—", t["muted"]
         out.append(f'<text x="{col_lat}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.3" font-weight="700" fill="{lat_col}">{lat_txt}</text>')
         out.append(f'<text x="{col_rss}" y="{y+16}" text-anchor="middle" font-family="{MONO}" font-size="10.1" fill="{rss_col}">{rss_txt}</text>')
 
-    by = start_y + len(rows_spec) * row_h + 5
+    by = start_y + len(chart_rows) * row_h + 5
     out.append(f'<rect x="20" y="{by}" width="{W-40}" height="40" rx="10" fill="{t["green_soft"]}" stroke="{t["green"]}" stroke-opacity="0.35"/>')
-    if has_rufuzzy:
-        ru = q_by_key["rufuzzy_v01"]
-        ru_g = float(ru["golden_retrieval"]["overall"]["recall_at_5"])
-        ru_fpr = float(ru["golden_pairwise"]["fpr_at_080"])
-        ru_wd_blk = ru.get("wikidata_test") or {}
+    if has_index_mode and ru_entry is not None:
+        ru_g = float(ru_entry["golden_retrieval"]["overall"]["recall_at_5"])
+        ru_fpr = float(ru_entry["golden_pairwise"]["fpr_at_080"])
+        ru_wd_blk = ru_entry.get("wikidata_test") or {}
+        ru_wd = float(ru_wd_blk.get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        ru_wd_fpr = float((ru_wd_blk.get("pairwise") or {}).get("fpr_at_080", 0.0))
+        ru_s200 = s200_by_key["rufuzzy_v01"]
+        ru_b200 = s200_by_key.get("rufuzzy_v02_batch")
+        batch_part = f" · пакет (все ядра): {ru_b200['qps']:.0f} запр/с" if ru_b200 else ""
+        out.append(
+            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="10.8" font-weight="700" fill="{t["green"]}">'
+            f'Index (200k, 1 поток, LoadIndex): p50 = {ru_s200["p50_ms"]:.2f} мс · {ru_s200["qps"]:.0f} запр/с · '
+            f'пик RSS {ru_s200["peak_rss_mb"]:.1f} МБ (база {ru_s200["base_rss_mb"]:.1f} МБ){batch_part}</text>'
+        )
+        out.append(
+            f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.2" fill="{t["ink"]}">'
+            f'Полный перебор MatchTopK (малые каталоги): Golden R@5 = {ru_g:.1f}% (FPR = {ru_fpr:.1f}%) · '
+            f'Wikidata RU→EN = {ru_wd:.1f}% (FPR = {ru_wd_fpr:.1f}%)</text>'
+        )
+    elif has_rufuzzy and ru_entry is not None:
+        ru_g = float(ru_entry["golden_retrieval"]["overall"]["recall_at_5"])
+        ru_fpr = float(ru_entry["golden_pairwise"]["fpr_at_080"])
+        ru_wd_blk = ru_entry.get("wikidata_test") or {}
         ru_wd = float(ru_wd_blk.get("cross_en_ru", {}).get("recall_at_5", 0.0))
         ru_wd_fpr = float((ru_wd_blk.get("pairwise") or {}).get("fpr_at_080", 0.0))
         out.append(
@@ -255,10 +333,10 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
         "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">План индексного поиска в v0.2.0</text>',
-        f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Сейчас Go-ядро сравнивает запрос со всеми названиями. Индекс добавит предварительный отбор.</text>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.2.0</text>',
+        f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>',
         f'<rect x="720" y="15" width="216" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
-        f'<text x="828" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["blue"]}">Go · этапы v0.1–v0.3</text>',
+        f'<text x="828" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["blue"]}">Go stdlib · Save/Load + CLI</text>',
     ]
 
     boxes = [
@@ -272,7 +350,7 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["muted"],
             "0. НОРМАЛИЗАЦИЯ",
             "Очистка сущности",
-            ["• Регистр, ё→е, омоглифы", "• Кавычки и пунктуация", "• Юрсуффиксы: ООО, АО,", "  ПАО, ИП, Ltd, GmbH", "• Выделение чисел/моделей"],
+            ["• Регистр, ё→е, омоглифы", "• Кавычки и пунктуация", "• Юрсуффиксы: ООО, АО,", "  ПАО, ИП, Ltd, GmbH", "• Числа и единицы (5 kg)"],
         ),
         (
             254,
@@ -282,9 +360,9 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["blue_soft"],
             t["blue"],
             t["blue"],
-            "1. ОТБОР · ПЛАН v0.2",
-            "Отбор 30–200 кандидатов",
-            ["• 3-грамм индекс на арене", "  (uint32 постинги, 0 GC)", "• RuMetaphone (оглушение,", "  редукция, аффрикаты)", "• CrossScriptKeys (до 12 ключей", "  EN↔RU для брендов)"],
+            "1. ОТБОР · АРЕНА",
+            "Отбор ~48 кандидатов",
+            ["• 3-грамм индекс на арене", "  (uint32 постинги, 0 GC)", "• RuMetaphone (полный/слова)", "• CrossScriptKeys + 3/4-граммы", "• Отсечение частых (DF cap)", "• Сохранение .rfz + SHA-256"],
         ),
         (
             504,
@@ -296,7 +374,7 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["accent"],
             "2. РАНЖИРОВАНИЕ",
             "Точная оценка Top-K",
-            ["• Взвешенное расстояние OSA", "• Фонетика + веса ЙЦУКЕН", "• Jaro-Winkler и Token-Set", "• Защита чисел и моделей", "  (iPhone 14 ≠ 15, RTX 4060)", "• Разбор оценки по частям"],
+            ["• Взвешенное расстояние OSA", "• Фонетика + веса ЙЦУКЕН", "• Jaro-Winkler и Token-Set", "• Защита чисел, единиц и", "  коротких корней (EN↔RU)", "• Разбор оценки по частям"],
         ),
         (
             754,
@@ -306,9 +384,9 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["green_soft"],
             t["green"],
             t["green"],
-            "3. ЭТАПЫ ДОСТАВКИ",
-            "Go и будущие пакеты",
-            ["• Go-пакет (import)", "• Потоковый CLI (TSV)", "• Python ctypes wheels", "  (py3-none-*, без GIL)", "• Браузер + Node WASM", "  (npm / PHP / .NET / JVM)"],
+            "3. КАНАЛЫ ЗАПУСКА",
+            "Go, CLI и планы v0.3+",
+            ["• Go-пакет (0 зависимостей)", "• Потоковый CLI (TSV/CSV)", "• Save/Load .rfz (48 МБ файл)", "• v0.3: Python ctypes wheels", "• v0.3: браузер и Node WASM", "• v0.5: PyPI и conda-forge"],
         ),
     ]
 

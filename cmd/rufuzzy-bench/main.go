@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +32,7 @@ type sliceStat struct {
 	RecallAt5  float64 `json:"recall_at_5"`
 	RecallAt10 float64 `json:"recall_at_10"`
 	MRR        float64 `json:"mrr"`
+	rawR5      int
 }
 
 type retrievalRes struct {
@@ -132,9 +135,9 @@ func loadWikidataHN(path string) ([]pairRow, error) {
 	return out, sc.Err()
 }
 
-func round1(x float64) float64 { return float64(int(x*10+0.5)) / 10.0 }
-func round3(x float64) float64 { return float64(int(x*1000+0.5)) / 1000.0 }
-func round4(x float64) float64 { return float64(int(x*10000+0.5)) / 10000.0 }
+func round1(x float64) float64 { return math.Round(x*10) / 10.0 }
+func round3(x float64) float64 { return math.Round(x*1000) / 1000.0 }
+func round4(x float64) float64 { return math.Round(x*10000) / 10000.0 }
 
 func evalRetrieval(corpus []string, queries []pairRow, opts rufuzzy.MatchOptions, showMisses int) retrievalRes {
 	targetIDs := make(map[string]map[int]bool, len(corpus))
@@ -273,6 +276,7 @@ func evalRetrieval(corpus []string, queries []pairRow, opts rufuzzy.MatchOptions
 			RecallAt5:  round1(100 * float64(totR5) / tn),
 			RecallAt10: round1(100 * float64(totR10) / tn),
 			MRR:        round3(totMRR / tn),
+			rawR5:      totR5,
 		},
 	}
 }
@@ -401,13 +405,362 @@ func evalPairwise(pos, neg []pairRow, opts rufuzzy.MatchOptions, showFP bool) pa
 	return out
 }
 
+func procStatusMB(field string) float64 {
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return 0
+	}
+	for _, ln := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(ln, field) {
+			fields := strings.Fields(ln)
+			if len(fields) >= 2 {
+				kb, err := strconv.ParseFloat(fields[1], 64)
+				if err == nil {
+					return round1(kb / 1024.0)
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func percentileFloat(sorted []float64, pct float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	k := float64(len(sorted)-1) * (pct / 100.0)
+	lo := int(math.Floor(k))
+	hi := int(math.Ceil(k))
+	if lo == hi {
+		return sorted[lo]
+	}
+	return sorted[lo] + (sorted[hi]-sorted[lo])*(k-float64(lo))
+}
+
+func round2(x float64) float64 { return math.Round(x*100) / 100.0 }
+
+func evalIndexedRetrieval(corpus []string, queries []pairRow, idxOpts rufuzzy.IndexOptions) retrievalRes {
+	targetIDs := make(map[string]map[int]bool, len(corpus))
+	for i, doc := range corpus {
+		low := strings.ToLower(doc)
+		if targetIDs[low] == nil {
+			targetIDs[low] = make(map[int]bool)
+		}
+		targetIDs[low][i] = true
+	}
+
+	t0 := time.Now()
+	idx := rufuzzy.BuildIndex(corpus, idxOpts)
+	buildMS := float64(time.Since(t0).Microseconds()) / 1000.0
+
+	qTexts := make([]string, len(queries))
+	for i, r := range queries {
+		qTexts[i] = r.Query
+	}
+	batch := idx.SearchBatch(qTexts, 10, 0)
+
+	type acc struct {
+		n, r1, r5, r10 int
+		mrr            float64
+	}
+	bySlice := make(map[string]*acc)
+	for qi, row := range queries {
+		st := bySlice[row.Slice]
+		if st == nil {
+			st = &acc{}
+			bySlice[row.Slice] = st
+		}
+		st.n++
+		gold := targetIDs[strings.ToLower(row.Target)]
+		rank := 0
+		for pos, hit := range batch[qi] {
+			if gold[hit.Index] {
+				rank = pos + 1
+				break
+			}
+		}
+		if rank == 1 {
+			st.r1++
+		}
+		if rank >= 1 && rank <= 5 {
+			st.r5++
+		}
+		if rank >= 1 && rank <= 10 {
+			st.r10++
+		}
+		if rank > 0 {
+			st.mrr += 1.0 / float64(rank)
+		}
+	}
+
+	slicesOut := make(map[string]sliceStat, len(bySlice))
+	var totN, totR1, totR5, totR10 int
+	var totMRR float64
+	for sl, st := range bySlice {
+		n := float64(max(1, st.n))
+		slicesOut[sl] = sliceStat{
+			N:          st.n,
+			RecallAt1:  round1(100 * float64(st.r1) / n),
+			RecallAt5:  round1(100 * float64(st.r5) / n),
+			RecallAt10: round1(100 * float64(st.r10) / n),
+			MRR:        round3(st.mrr / n),
+		}
+		totN += st.n
+		totR1 += st.r1
+		totR5 += st.r5
+		totR10 += st.r10
+		totMRR += st.mrr
+	}
+	tn := float64(max(1, totN))
+	return retrievalRes{
+		CorpusSize: len(corpus),
+		BuildMS:    round3(buildMS),
+		Slices:     slicesOut,
+		Overall: sliceStat{
+			N:          totN,
+			RecallAt1:  round1(100 * float64(totR1) / tn),
+			RecallAt5:  round1(100 * float64(totR5) / tn),
+			RecallAt10: round1(100 * float64(totR10) / tn),
+			MRR:        round3(totMRR / tn),
+			rawR5:      totR5,
+		},
+	}
+}
+
+type scaleQueryRow struct {
+	ExpectedID   int
+	ExpectedText string
+	Query        string
+}
+
+func loadScaleQueriesTSV(path string) ([]scaleQueryRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []scaleQueryRow
+	sc := bufio.NewScanner(f)
+	buf := make([]byte, 0, 64*1024)
+	sc.Buffer(buf, 1024*1024)
+	for sc.Scan() {
+		parts := strings.SplitN(sc.Text(), "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		id, _ := strconv.Atoi(parts[0])
+		out = append(out, scaleQueryRow{
+			ExpectedID:   id,
+			ExpectedText: strings.ToLower(strings.TrimSpace(parts[1])),
+			Query:        parts[2],
+		})
+	}
+	return out, sc.Err()
+}
+
+func loadCatalogLimit(path string, limit int) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	out := make([]string, 0, limit)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" {
+			continue
+		}
+		out = append(out, s)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, sc.Err()
+}
+
+func runScaleBuild(catalogPath string, catalogSize int, indexOut string) {
+	corpus, err := loadCatalogLimit(catalogPath, catalogSize)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "load catalog: %v\n", err)
+		os.Exit(1)
+	}
+	t0 := time.Now()
+	idx := rufuzzy.BuildIndex(corpus, rufuzzy.DefaultIndexOptions())
+	buildMS := float64(time.Since(t0).Microseconds()) / 1000.0
+
+	tSave := time.Now()
+	if err := idx.Save(indexOut); err != nil {
+		fmt.Fprintf(os.Stderr, "save index: %v\n", err)
+		os.Exit(1)
+	}
+	saveMS := float64(time.Since(tSave).Microseconds()) / 1000.0
+	fi, _ := os.Stat(indexOut)
+	fileMB := 0.0
+	if fi != nil {
+		fileMB = round2(float64(fi.Size()) / 1e6)
+	}
+	st := idx.Stats()
+	res := map[string]any{
+		"catalog_size":      len(corpus),
+		"build_ms":          round1(buildMS),
+		"save_ms":           round1(saveMS),
+		"file_mb":           fileMB,
+		"arena_mb":          round2(float64(st.ArenaBytes) / 1e6),
+		"posting_mb":        round2(float64(st.PostingBytes) / 1e6),
+		"total_postings":    st.TotalPostings,
+		"build_peak_rss_mb": procStatusMB("VmHWM:"),
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(res)
+}
+
+func runScaleLoad(indexPath, queriesPath string, batchMode bool) {
+	queries, err := loadScaleQueriesTSV(queriesPath)
+	if err != nil || len(queries) == 0 {
+		fmt.Fprintf(os.Stderr, "load queries: %v\n", err)
+		os.Exit(1)
+	}
+
+	t0 := time.Now()
+	idx, err := rufuzzy.LoadIndex(indexPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "load index: %v\n", err)
+		os.Exit(1)
+	}
+	loadMS := float64(time.Since(t0).Microseconds()) / 1000.0
+	baseRSS := procStatusMB("VmRSS:")
+	loadPeakRSS := procStatusMB("VmHWM:")
+	if loadPeakRSS < baseRSS {
+		loadPeakRSS = baseRSS
+	}
+
+	st := idx.Stats()
+	if batchMode {
+		qTexts := make([]string, len(queries))
+		for i, q := range queries {
+			qTexts[i] = q.Query
+		}
+		// Warm-up
+		_ = idx.SearchBatch(qTexts[:min(4, len(qTexts))], 5, 0)
+		tAll := time.Now()
+		batch := idx.SearchBatch(qTexts, 5, 0)
+		dtS := time.Since(tAll).Seconds()
+		nonEmpty := 0
+		hits5 := 0
+		for i, hits := range batch {
+			if len(hits) > 0 {
+				nonEmpty++
+			}
+			for _, h := range hits {
+				if h.Index == queries[i].ExpectedID || strings.ToLower(h.Text) == queries[i].ExpectedText {
+					hits5++
+					break
+				}
+			}
+		}
+		peakRSS := max(procStatusMB("VmHWM:"), baseRSS)
+		res := map[string]any{
+			"key":           "rufuzzy_v02_batch",
+			"model":         fmt.Sprintf("rufuzzy %s Index batch (%d cores)", rufuzzy.Version, runtime.GOMAXPROCS(0)),
+			"catalog_size":  idx.Len(),
+			"n_queries":     len(queries),
+			"load_ms":       round1(loadMS),
+			"base_rss_mb":   baseRSS,
+			"peak_rss_mb":   peakRSS,
+			"arena_mb":      round2(float64(st.ArenaBytes) / 1e6),
+			"posting_mb":    round2(float64(st.PostingBytes) / 1e6),
+			"p50_ms":        nil,
+			"p99_ms":        nil,
+			"mean_ms":       round2(dtS * 1000.0 / float64(len(queries))),
+			"qps":           round1(float64(len(queries)) / math.Max(1e-9, dtS)),
+			"non_empty_pct": round1(100.0 * float64(nonEmpty) / float64(len(queries))),
+			"top5_hit_pct":  round1(100.0 * float64(hits5) / float64(len(queries))),
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(res)
+		return
+	}
+
+	// Single-thread latency benchmark (record cold first query, then measure all N queries).
+	tFirst := time.Now()
+	_ = idx.Search(queries[0].Query, 5)
+	firstQueryMS := float64(time.Since(tFirst).Microseconds()) / 1000.0
+
+	lats := make([]float64, len(queries))
+	nonEmpty := 0
+	hits5 := 0
+	tAll := time.Now()
+	for i, q := range queries {
+		tq := time.Now()
+		hits := idx.Search(q.Query, 5)
+		lats[i] = float64(time.Since(tq).Microseconds()) / 1000.0
+		if len(hits) > 0 {
+			nonEmpty++
+		}
+		for _, h := range hits {
+			if h.Index == q.ExpectedID || strings.ToLower(h.Text) == q.ExpectedText {
+				hits5++
+				break
+			}
+		}
+	}
+	dtS := time.Since(tAll).Seconds()
+	sort.Float64s(lats)
+	peakRSS := max(procStatusMB("VmHWM:"), baseRSS)
+
+	res := map[string]any{
+		"key":               "rufuzzy_v01",
+		"model":             fmt.Sprintf("rufuzzy %s Index (Go stdlib)", rufuzzy.Version),
+		"catalog_size":      idx.Len(),
+		"n_queries":         len(queries),
+		"load_ms":           round1(loadMS),
+		"first_query_ms":    round2(firstQueryMS),
+		"base_rss_mb":       baseRSS,
+		"load_peak_rss_mb":  loadPeakRSS,
+		"peak_rss_mb":       peakRSS,
+		"arena_mb":          round2(float64(st.ArenaBytes) / 1e6),
+		"posting_mb":        round2(float64(st.PostingBytes) / 1e6),
+		"p50_ms":            round2(percentileFloat(lats, 50)),
+		"p99_ms":            round2(percentileFloat(lats, 99)),
+		"mean_ms":           round2(dtS * 1000.0 / float64(len(queries))),
+		"qps":               round1(float64(len(queries)) / math.Max(1e-9, dtS)),
+		"non_empty_pct":     round1(100.0 * float64(nonEmpty) / float64(len(queries))),
+		"top5_hit_pct":      round1(100.0 * float64(hits5) / float64(len(queries))),
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(res)
+}
+
 func main() {
+	mode := flag.String("mode", "quality", "benchmark mode: quality | scale-build | scale-load | scale-batch")
 	split := flag.String("wikidata-split", "dev", "wikidata split to evaluate: dev | test | none")
 	misses := flag.Int("show-misses", 0, "print up to N retrieval misses to stderr")
 	showFP := flag.Bool("show-fp", false, "print hard-negative FP>=0.80 to stderr")
+	catalogPath := flag.String("catalog", filepath.Join("benchmarks", "data", "yandex_geo_orgs_200k.txt"), "catalog file for scale-build")
+	catalogSize := flag.Int("catalog-size", 200000, "catalog size for scale-build")
+	indexOut := flag.String("index-out", "", "output .rfz index path for scale-build")
+	indexIn := flag.String("index-in", "", "input .rfz index path for scale-load/scale-batch")
+	queriesIn := flag.String("queries-in", "", "input queries TSV for scale-load/scale-batch")
 	flag.Parse()
 
+	switch *mode {
+	case "scale-build":
+		runScaleBuild(*catalogPath, *catalogSize, *indexOut)
+		return
+	case "scale-load":
+		runScaleLoad(*indexIn, *queriesIn, false)
+		return
+	case "scale-batch":
+		runScaleLoad(*indexIn, *queriesIn, true)
+		return
+	}
+
 	opts := rufuzzy.DefaultMatchOptions()
+	idxOpts := rufuzzy.DefaultIndexOptions()
 	golden, err := loadGolden(filepath.Join("tests", "golden", "golden_pairs.tsv"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "load golden: %v\n", err)
@@ -439,16 +792,28 @@ func main() {
 	}
 
 	gRet := evalRetrieval(goldenCorpus, posG, opts, *misses)
+	gIdxRet := evalIndexedRetrieval(goldenCorpus, posG, idxOpts)
 	gPair := evalPairwise(posG, negG, opts, *showFP)
+
+	indexParity := map[string]any{
+		"golden": map[string]any{
+			"brute_r5":       gRet.Overall.RecallAt5,
+			"index_r5":       gIdxRet.Overall.RecallAt5,
+			"delta_pp":       round1(100 * float64(gIdxRet.Overall.rawR5-gRet.Overall.rawR5) / float64(max(1, gRet.Overall.N))),
+			"index_r1":       gIdxRet.Overall.RecallAt1,
+			"index_cross_r5": gIdxRet.Slices["cross_script"].RecallAt5,
+		},
+	}
 
 	res := map[string]any{
 		"key":              "rufuzzy_v01",
 		"model":            "rufuzzy " + rufuzzy.Version + " (Go stdlib)",
-		"type":             "Фонетика EN↔RU + взвешенный Damerau + защита моделей (Go, MIT)",
+		"type":             "Индекс на байтовых аренах + фонетика EN↔RU + взвешенный Damerau (Go, MIT)",
 		"license":          "MIT",
-		"indexed":          false,
+		"indexed":          true,
 		"golden_retrieval": gRet,
 		"golden_pairwise":  gPair,
+		"index_vs_brute":   indexParity,
 	}
 
 	if *split == "dev" || *split == "test" {
@@ -458,13 +823,14 @@ func main() {
 			fmt.Fprintf(os.Stderr, "missing or empty Wikidata split %s: %v\n", wdPath, err)
 			os.Exit(1)
 		}
-		var wdCross, wdAlias []pairRow
+		var wdCross, wdCrossRev, wdAlias []pairRow
 		enSet := make(map[string]bool)
 		ruSet := make(map[string]bool)
 		for _, r := range wdPairs {
 			if r.Slice == "cross_en_ru" {
 				r.Slice = r.Note // group retrieval results by Wikidata entity kind
 				wdCross = append(wdCross, r)
+				wdCrossRev = append(wdCrossRev, pairRow{Label: 1, Slice: r.Note, Query: r.Target, Target: r.Query, Note: r.Note})
 				enSet[r.Target] = true
 				ruSet[r.Query] = true
 			} else if r.Slice == "ru_alias" {
@@ -484,10 +850,36 @@ func main() {
 		sort.Strings(ruCorpus)
 
 		crossRet := evalRetrieval(enCorpus, wdCross, opts, *misses)
-		var aliasRet *retrievalRes
+		crossIdxRet := evalIndexedRetrieval(enCorpus, wdCross, idxOpts)
+		revIdxRet := evalIndexedRetrieval(ruCorpus, wdCrossRev, idxOpts)
+		var aliasRet, aliasIdxRet *retrievalRes
 		if len(wdAlias) > 0 {
 			ar := evalRetrieval(ruCorpus, wdAlias, opts, 0)
 			aliasRet = &ar
+			air := evalIndexedRetrieval(ruCorpus, wdAlias, idxOpts)
+			aliasIdxRet = &air
+		}
+
+		indexParity["wikidata_ru_to_en"] = map[string]any{
+			"n":        crossRet.Overall.N,
+			"brute_r1": crossRet.Overall.RecallAt1,
+			"brute_r5": crossRet.Overall.RecallAt5,
+			"index_r1": crossIdxRet.Overall.RecallAt1,
+			"index_r5": crossIdxRet.Overall.RecallAt5,
+			"delta_pp": round1(100 * float64(crossIdxRet.Overall.rawR5-crossRet.Overall.rawR5) / float64(max(1, crossRet.Overall.N))),
+		}
+		indexParity["wikidata_en_to_ru"] = map[string]any{
+			"n":        revIdxRet.Overall.N,
+			"index_r1": revIdxRet.Overall.RecallAt1,
+			"index_r5": revIdxRet.Overall.RecallAt5,
+		}
+		if aliasRet != nil && aliasIdxRet != nil {
+			indexParity["wikidata_ru_to_ru"] = map[string]any{
+				"n":        aliasRet.Overall.N,
+				"brute_r5": aliasRet.Overall.RecallAt5,
+				"index_r5": aliasIdxRet.Overall.RecallAt5,
+				"delta_pp": round1(100 * float64(aliasIdxRet.Overall.rawR5-aliasRet.Overall.rawR5) / float64(max(1, aliasRet.Overall.N))),
+			}
 		}
 
 		wdObj := map[string]any{

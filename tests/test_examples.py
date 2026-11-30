@@ -19,7 +19,7 @@ class TestPublicExamples(unittest.TestCase):
         if not Path(go_bin).exists():
             self.skipTest("go binary not available")
         go_dirs = sorted({p.parent for p in EXAMPLES_DIR.glob("[0-9][0-9]_*/main.go")})
-        self.assertGreaterEqual(len(go_dirs), 4)
+        self.assertGreaterEqual(len(go_dirs), 6)
         for d in go_dirs:
             with self.subTest(example=d.name):
                 proc = subprocess.run(
@@ -37,10 +37,28 @@ class TestPublicExamples(unittest.TestCase):
                 self.assertNotIn("[DIFF]", proc.stdout)
                 self.assertTrue(proc.stdout.strip(), f"Empty stdout from {d.name}")
 
+    def test_cli_shell_example_runs(self) -> None:
+        go_bin = shutil.which("go") or str(Path.home() / ".local" / "bin" / "go")
+        if not Path(go_bin).exists():
+            self.skipTest("go binary not available")
+        script = EXAMPLES_DIR / "07_cli_tsv_matching" / "pipeline.sh"
+        self.assertTrue(script.is_file(), f"Missing {script}")
+        proc = subprocess.run(
+            ["bash", str(script)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"CLI example failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+        self.assertIn("Xiaomi", proc.stdout)
+        self.assertIn("Grundfos", proc.stdout)
+        self.assertIn("ООО «ТехноМир»", proc.stdout)
+
     def test_jupyter_notebooks_valid(self) -> None:
         nb_dir = EXAMPLES_DIR / "notebooks"
         notebooks = sorted(nb_dir.glob("[0-9][0-9]_*.ipynb"))
-        self.assertGreaterEqual(len(notebooks), 1)
+        self.assertGreaterEqual(len(notebooks), 2)
 
         secret_re = re.compile(r"rlm_live_[A-Za-z0-9_-]{12,}")
         path_leak_re = re.compile(r"(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\Users\\)")
@@ -77,6 +95,16 @@ class TestPublicExamples(unittest.TestCase):
         proc = subprocess.run([sys.executable, "-c", code], cwd=path.parent,
                               capture_output=True, text=True, check=True)
         self.assertIn("AnyAscii + RapidFuzz ratio", proc.stdout)
+        self.assertIn("[OK]", proc.stdout)
+        self.assertNotIn("[DIFF]", proc.stdout)
+
+    def test_index_notebook_runs_from_checkout(self) -> None:
+        path = EXAMPLES_DIR / "notebooks" / "02_index_200k_and_cli.ipynb"
+        cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+        code = "\n\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+        proc = subprocess.run([sys.executable, "-c", code], cwd=path.parent,
+                              capture_output=True, text=True, check=True)
+        self.assertIn("Top-5 hit", proc.stdout)
         self.assertIn("[OK]", proc.stdout)
         self.assertNotIn("[DIFF]", proc.stdout)
 

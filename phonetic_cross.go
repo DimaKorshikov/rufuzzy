@@ -105,6 +105,156 @@ func crossTokenKeys(tok string) []string {
 	return crossMixedToken(tok)
 }
 
+// crossCyrillicPrimary computes the exact primary (index 0) cross-script phonetic key for a
+// pure-Cyrillic normalized string in a single allocation-light pass without branching or
+// re-tokenizing raw text (used on the same-script Cyrillic reranking hot path).
+func crossCyrillicPrimary(norm string) string {
+	if norm == "" {
+		return ""
+	}
+	var out [128]byte
+	dst := out[:0]
+	var runeStack [64]rune
+
+	rest := norm
+	firstWord := true
+	for len(rest) > 0 {
+		sp := strings.IndexByte(rest, ' ')
+		var tok string
+		if sp < 0 {
+			tok = rest
+			rest = ""
+		} else {
+			tok = rest[:sp]
+			rest = rest[sp+1:]
+		}
+		if tok == "" {
+			continue
+		}
+		if !HasCyrillic(tok) {
+			if !firstWord {
+				dst = append(dst, ' ')
+			}
+			dst = append(dst, tok...)
+			firstWord = false
+			continue
+		}
+		rs := runeStack[:0]
+		for _, r := range tok {
+			rs = append(rs, r)
+		}
+		if !firstWord {
+			dst = append(dst, ' ')
+		}
+		wordStart := len(dst)
+		var prevRune rune
+		hasPrev := false
+		writeKey := func(s string) {
+			for k := 0; k < len(s); k++ {
+				ch := rune(s[k])
+				if hasPrev && ch == prevRune && (ch < '0' || ch > '9') {
+					continue
+				}
+				dst = append(dst, byte(ch))
+				prevRune = ch
+				hasPrev = true
+			}
+		}
+
+		n := len(rs)
+		for i := 0; i < n; i++ {
+			r := rs[i]
+			if unicode.IsDigit(r) {
+				dst = appendRuneUTF8(dst, r)
+				prevRune = r
+				hasPrev = true
+				continue
+			}
+			if i+1 < n {
+				r2 := rs[i+1]
+				matched := true
+				switch {
+				case (r == 'д' && (r2 == 'ж' || r2 == 'с' || r2 == 'ц')) || (r == 'т' && r2 == 'с'):
+					writeKey("C")
+				case r == 'к' && r2 == 'с':
+					writeKey("KS")
+				case (r == 'с' || r == 'з' || r == 'ж' || r == 'ш') && r2 == 'ч':
+					writeKey("Z")
+				case (r == 'й' || r == 'и') && (r2 == 'о' || r2 == 'е'):
+					writeKey("I")
+				case (r == 'а' || r == 'е' || r == 'о' || r == 'э') && r2 == 'й':
+					writeKey("AI")
+				case (r == 'а' || r == 'о') && r2 == 'у':
+					writeKey("AU")
+				default:
+					matched = false
+				}
+				if matched {
+					i++
+					continue
+				}
+			}
+			switch r {
+			case 'ъ', 'ь':
+			case 'а', 'о':
+				writeKey("A")
+			case 'я':
+				if i == 0 || (i > 0 && isCyrVowel(rs[i-1])) {
+					writeKey("IA")
+				} else {
+					writeKey("A")
+				}
+			case 'е', 'ё', 'и', 'э', 'ы':
+				writeKey("I")
+			case 'у', 'ю':
+				writeKey("U")
+			case 'й':
+				if i == 0 {
+					writeKey("I")
+				}
+			case 'б', 'п':
+				writeKey("P")
+			case 'в', 'ф':
+				writeKey("F")
+			case 'г', 'к':
+				writeKey("K")
+			case 'д', 'т':
+				writeKey("T")
+			case 'з', 'с':
+				writeKey("S")
+			case 'ж', 'ш', 'щ':
+				writeKey("Z")
+			case 'ц', 'ч':
+				writeKey("C")
+			case 'х':
+				writeKey("H")
+			case 'л':
+				writeKey("L")
+			case 'м':
+				writeKey("M")
+			case 'н':
+				writeKey("N")
+			case 'р':
+				writeKey("R")
+			default:
+				if unicode.IsLetter(r) {
+					if !hasPrev || r != prevRune {
+						dst = appendRuneUTF8(dst, r)
+						prevRune = r
+						hasPrev = true
+					}
+				}
+			}
+		}
+		if len(dst) == wordStart && !firstWord {
+			dst = dst[:wordStart-1]
+		} else if len(dst) > wordStart {
+			firstWord = false
+		}
+	}
+	return string(dst)
+}
+
 func crossCyrillicToken(tok string) []string {
 	rs := []rune(tok)
 	branches := []string{""}
@@ -717,6 +867,13 @@ func crossScriptKeysSim(ka, kb []string) float64 {
 	if len(ka) == 0 || len(kb) == 0 {
 		return 0.0
 	}
+	for _, x := range ka {
+		for _, y := range kb {
+			if x == y && x != "" {
+				return 1.0
+			}
+		}
+	}
 	best := 0.0
 	for _, x := range ka {
 		for _, y := range kb {
@@ -890,8 +1047,17 @@ func weightedASCIIKeySim(a, b string) float64 {
 		a, b = b, a
 		na, nb = nb, na
 	}
-	prev := make([]float64, nb+1)
-	curr := make([]float64, nb+1)
+	var dpStack [2 * 65]float64
+	var prev, curr []float64
+	rowLen := nb + 1
+	if 2*rowLen <= len(dpStack) {
+		prev = dpStack[:rowLen]
+		curr = dpStack[rowLen : 2*rowLen]
+		prev[0] = 0
+	} else {
+		prev = make([]float64, rowLen)
+		curr = make([]float64, rowLen)
+	}
 	for j := 1; j <= nb; j++ {
 		prev[j] = prev[j-1] + phonInsDelCost(b[j-1])
 	}

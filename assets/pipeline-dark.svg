@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 316" width="960" height="316" role="img" aria-label="Этапы поиска rufuzzy">
 <title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>
 <rect width="960" height="316" rx="14" fill="#14171A" stroke="#2F353B" stroke-width="1"/>
-<text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#E7E3DA">План индексного поиска в v0.2.0</text>
-<text x="28" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.3" fill="#969B97">Сейчас Go-ядро сравнивает запрос со всеми названиями. Индекс добавит предварительный отбор.</text>
+<text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#E7E3DA">Как устроен индексный поиск rufuzzy v0.2.0</text>
+<text x="28" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.3" fill="#969B97">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>
 <rect x="720" y="15" width="216" height="26" rx="13" fill="#1B2A35" stroke="#74A3C2" stroke-opacity="0.35"/>
-<text x="828" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700" fill="#74A3C2">Go · этапы v0.1–v0.3</text>
+<text x="828" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700" fill="#74A3C2">Go stdlib · Save/Load + CLI</text>
 <rect x="24" y="80" width="204" height="154" rx="12" fill="#1B1F23" stroke="#2F353B" stroke-opacity="0.45"/>
 <text x="38" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#969B97">0. НОРМАЛИЗАЦИЯ</text>
 <text x="38" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Очистка сущности</text>
@@ -12,34 +12,34 @@
 <text x="38" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Кавычки и пунктуация</text>
 <text x="38" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Юрсуффиксы: ООО, АО,</text>
 <text x="38" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  ПАО, ИП, Ltd, GmbH</text>
-<text x="38" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Выделение чисел/моделей</text>
+<text x="38" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Числа и единицы (5 kg)</text>
 <rect x="254" y="80" width="224" height="154" rx="12" fill="#1B2A35" stroke="#74A3C2" stroke-opacity="0.45"/>
-<text x="268" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#74A3C2">1. ОТБОР · ПЛАН v0.2</text>
-<text x="268" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Отбор 30–200 кандидатов</text>
+<text x="268" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#74A3C2">1. ОТБОР · АРЕНА</text>
+<text x="268" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Отбор ~48 кандидатов</text>
 <text x="268" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• 3-грамм индекс на арене</text>
 <text x="268" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  (uint32 постинги, 0 GC)</text>
-<text x="268" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• RuMetaphone (оглушение,</text>
-<text x="268" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  редукция, аффрикаты)</text>
-<text x="268" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• CrossScriptKeys (до 12 ключей</text>
-<text x="268" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  EN↔RU для брендов)</text>
+<text x="268" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• RuMetaphone (полный/слова)</text>
+<text x="268" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• CrossScriptKeys + 3/4-граммы</text>
+<text x="268" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Отсечение частых (DF cap)</text>
+<text x="268" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Сохранение .rfz + SHA-256</text>
 <rect x="504" y="80" width="224" height="154" rx="12" fill="#332119" stroke="#DF7E58" stroke-opacity="0.45"/>
 <text x="518" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#DF7E58">2. РАНЖИРОВАНИЕ</text>
 <text x="518" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Точная оценка Top-K</text>
 <text x="518" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Взвешенное расстояние OSA</text>
 <text x="518" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Фонетика + веса ЙЦУКЕН</text>
 <text x="518" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Jaro-Winkler и Token-Set</text>
-<text x="518" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Защита чисел и моделей</text>
-<text x="518" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  (iPhone 14 ≠ 15, RTX 4060)</text>
+<text x="518" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Защита чисел, единиц и</text>
+<text x="518" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  коротких корней (EN↔RU)</text>
 <text x="518" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Разбор оценки по частям</text>
 <rect x="754" y="80" width="182" height="154" rx="12" fill="#192B22" stroke="#77B390" stroke-opacity="0.45"/>
-<text x="768" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#77B390">3. ЭТАПЫ ДОСТАВКИ</text>
-<text x="768" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Go и будущие пакеты</text>
-<text x="768" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Go-пакет (import)</text>
-<text x="768" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Потоковый CLI (TSV)</text>
-<text x="768" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Python ctypes wheels</text>
-<text x="768" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  (py3-none-*, без GIL)</text>
-<text x="768" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Браузер + Node WASM</text>
-<text x="768" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">  (npm / PHP / .NET / JVM)</text>
+<text x="768" y="102" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9.6" font-weight="700" fill="#77B390">3. КАНАЛЫ ЗАПУСКА</text>
+<text x="768" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#E7E3DA">Go, CLI и планы v0.3+</text>
+<text x="768" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Go-пакет (0 зависимостей)</text>
+<text x="768" y="159" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Потоковый CLI (TSV/CSV)</text>
+<text x="768" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• Save/Load .rfz (48 МБ файл)</text>
+<text x="768" y="189" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• v0.3: Python ctypes wheels</text>
+<text x="768" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• v0.3: браузер и Node WASM</text>
+<text x="768" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.4" fill="#E7E3DA">• v0.5: PyPI и conda-forge</text>
 <line x1="232" y1="157" x2="248" y2="157" stroke="#969B97" stroke-width="2"/>
 <polygon points="250,157 243,152.5 243,161.5" fill="#969B97"/>
 <line x1="482" y1="157" x2="498" y2="157" stroke="#969B97" stroke-width="2"/>

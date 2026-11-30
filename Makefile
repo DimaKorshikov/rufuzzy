@@ -1,4 +1,4 @@
-.PHONY: vet test test-go test-examples release-check fetch-bench-data bench charts
+.PHONY: vet test test-go test-examples build-cli release-check fetch-bench-data bench charts
 
 GO ?= $(shell which go 2>/dev/null || echo $(HOME)/.local/bin/go)
 BENCH_PY ?= .venv-bench/bin/python
@@ -11,6 +11,9 @@ test-go: vet
 
 test-examples:
 	python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+build-cli:
+	$(GO) build -o bin/rufuzzy ./cmd/rufuzzy
 
 test: test-go test-examples
 
