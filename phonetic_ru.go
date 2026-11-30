@@ -1,6 +1,9 @@
 package rufuzzy
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // PhoneticOptions configures RuMetaphone phonetic encoding.
 type PhoneticOptions struct {
@@ -70,8 +73,8 @@ func ruMetaphoneToken(tok string, opts PhoneticOptions) string {
 	// 1. Compress adjacent duplicate letters ("аккумулятор" -> "акумулятор")
 	s := compressRunes(raw)
 
-	// 2. Optional surname/adjective suffix trimming
-	if opts.DropAdjectiveEnding && len(s) > 7 {
+	// 2. Optional surname/adjective suffix trimming (strictly measured in runes, not UTF-8 bytes)
+	if opts.DropAdjectiveEnding && utf8.RuneCountInString(s) > 7 {
 		for _, suf := range []string{"овский", "евский", "ский", "цкий"} {
 			if strings.HasSuffix(s, suf) {
 				s = s[:len(s)-len(suf)]

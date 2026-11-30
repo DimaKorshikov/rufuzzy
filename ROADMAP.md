@@ -1,8 +1,8 @@
 # Дорожная карта `rufuzzy`
 
-> **Статус:** `v0.1.0` (Go-ядро и Gate 1 качества готовы к публикации тега, 2026-11-29)
+> **Статус:** `v0.1.0` опубликован на GitHub (2026-11-29, тег `v0.1.0`, CI зелёный); готовится патч `v0.1.1` (закрытие аудита, 2026-11-30), следующий этап — `v0.2.0` (индекс и CLI)
 > **Контур:** открытый open-source проект (MIT), сателлит экосистемы [rulemma](https://github.com/DimaKorshikov/rulemma)
-> **Стек:** Go `stdlib` (0 зависимостей) → C-ABI (`ctypes` Python wheels) + CLI + WASM
+> **Стек:** Go `stdlib` (0 зависимостей) → индекс на байтовых аренах и CLI (`v0.2.0`) → C-ABI / Python / WASM (`v0.3.0`)
 
 ---
 
@@ -32,9 +32,9 @@
 | Контракт | Константа | Правила инкремента |
 |---|---|---|
 | **Версия библиотеки** | `Version` (`MAJOR.MINOR.PATCH`) | До `v1.0.0`: `0.X.0` — крупный этап (новый индекс/алгоритм/платформа), `0.X.Y` — багфиксы, настройка весов без слома API, оптимизации. С `v1.0.0`: `MAJOR` — только breaking API, `MINOR` — совместимые фичи, `PATCH` — фиксы |
-| **C-ABI контракт** | `ABIVersion = 1` | Строго append-only. Новые экспортируемые функции `rufuzzy_*` добавляются рядом со старыми; сигнатуры и структуры не меняются. При загрузке `.so/.dylib/.dll` Python-обёртка проверяет совпадение `rufuzzy_abi_version()` |
-| **Схема сериализации индекса** | `IndexSchemaVersion = 1` | Бинарный дамп предсобранного индекса (и `manifest.json` с SHA-256 и `engine_min_version`) проверяет `IndexSchemaVersion` при загрузке и выдаёт понятную ошибку несовместимости |
-| **Версия фонетических ключей** | `PhoneticRulesVersion = 1` | Инкрементируется при любом изменении правил `RuMetaphone` или `CrossScriptKeys`, которое меняет канонический ключ на стабильных словах — чтобы потребители, хранящие фонетические ключи в БД/индексах, точно знали, когда нужен перерасчёт |
+| **C-ABI контракт** | `ABIVersion = 1` *(резерв до v0.3.0)* | Строго append-only. Новые экспортируемые функции `rufuzzy_*` добавляются рядом со старыми; сигнатуры и структуры не меняются. При загрузке `.so/.dylib/.dll` обёртки проверяют `rufuzzy_abi_version()` и наличие нужных символов/capability-флагов |
+| **Схема сериализации индекса** | `IndexSchemaVersion = 1` *(резерв до v0.2.0)* | Бинарный дамп предсобранного индекса (с контрольной суммой, границами секций, версией правил и профилем нормализации) проверяет `IndexSchemaVersion` и все смещения до выделения памяти и выдаёт понятную ошибку несовместимости |
+| **Версия фонетических ключей** | `PhoneticRulesVersion = 2` | Инкрементируется при любом изменении правил `RuMetaphone`, снятия юрформ или `CrossScriptKeys`, которое меняет канонический ключ на стабильных словах — чтобы потребители, хранящие фонетические ключи в БД/индексах, точно знали, когда нужен перерасчёт |
 
 **Единая синхронизация релизов:**
 - Все версионные файлы (`version.go`, `pyproject.toml`, `python/rufuzzy/__init__.py`, `CHANGELOG.md`, `README.md`) проверяются единым скриптом `make release-check`.
@@ -43,59 +43,61 @@
 
 ---
 
-## 3. Честные Gate-критерии (когда свой движок оправдан)
+## 3. Критерии приёмки и ориентиры сравнения
 
-Развитие `rufuzzy` идёт строго от измеримого выигрыша над существующими baseline-решениями (`RapidFuzz` linear `process.extract`, базовый `RuMetaphone`, триграммы `pg_trgm`):
+Развитие `rufuzzy` идёт строго от измеримого выигрыша над существующими методами сравнения (`RapidFuzz`, `AnyAscii + RapidFuzz`, базовый `RuMetaphone`, триграммы `pg_trgm`):
 
-1. **Gate 0 — Baseline конкурентов (✅ ВЫПОЛНЕНО 2026-11-29, [benchmarks/RESULTS.md](benchmarks/RESULTS.md)):**
+1. **Исходные ориентиры конкурентов (✅ ВЫПОЛНЕНО 2026-11-29, [benchmarks/RESULTS.md](benchmarks/RESULTS.md)):**
    - Зафиксированы открытые воспроизводимые эталоны:
-     - **Собственный открытый золотой набор [`tests/golden/golden_pairs.tsv`](tests/golden/golden_pairs.tsv)** (`325` пар по 5 срезам: `50` опечаток RU, `50` фонетика RU, `120` кросс-языковых брендов EN↔RU, `40` организаций с юрсуффиксами, `65` трудных отрицательных пар — `Омск ↔ Томск`, `Bosch ↔ Boss`, `Miele ↔ Milka`, `iPhone 14 ↔ iPhone 15`, `RTX 4060 ↔ RTX 4070`, `205/55 ↔ 205/65`, аксессуар vs основной товар);
-     - **Wikidata Aliases (`CC0`, `benchmarks/fetch_open_datasets.py`)** — `3 591` чистых кросс-языковых сущностей (`brand`, `trademark`, `automaker`, `enterprise`, `business`, `big_city`), строгое разбиение `dev` (`1 843` Q-ID) / `test` (`1 748` Q-ID, **0 пересечений Q-ID**), `1 748` тестовых EN↔RU пар, `681` RU-алиас и `400` автоматически собранных hard negatives;
+     - **Контрольный набор [`tests/golden/golden_pairs.tsv`](tests/golden/golden_pairs.tsv)** (`325` пар по 5 срезам: `50` опечаток RU, `50` фонетика RU, `120` кросс-языковых брендов EN↔RU, `40` организаций с юрсуффиксами, `65` трудных отрицательных пар — `Омск ↔ Томск`, `Bosch ↔ Boss`, `Miele ↔ Milka`, `iPhone 14 ↔ iPhone 15`, `RTX 4060 ↔ RTX 4070`, `205/55 ↔ 205/65`, аксессуар vs основной товар);
+     - **Wikidata Aliases (`CC0`, `benchmarks/fetch_open_datasets.py`)** — `3 591` сущность (`brand`, `trademark`, `automaker`, `enterprise`, `business`, `big_city`), строгое разбиение `dev` (`1 843` Q-ID) / `test` (`1 748` Q-ID, **0 пересечений Q-ID**, `1 735` уникальных EN-названий, `26` одноимённых сущностей = `1.5%`), `1 748` тестовых пар `RU→EN`, `681` RU-алиас и `400` трудных отрицательных пар;
      - **Yandex Geo Reviews 2023 (`MIT`)** — `200 000` строк справочника (`143 417` уникальных `name_ru` + `56 583` сочетания `Название (Город)`) для замера масштабирования `10k / 50k / 200k`.
-   - **Фактический baseline 11 конкурентов (изолированные процессы `--worker`, Python 3.12, Linux x86_64):**
-     - **Кросс-языковой EN↔RU `Recall@5`:** **`0.0%`** на `tests/golden/` и **`0.0%–2.8%`** на `Wikidata CC0` у 11 конфигураций без транслитерации (`RapidFuzz WRatio`: `0.7%`, `RapidFuzz DamerauLevenshtein`: `2.2%`, `RuMetaphone 2002`: `0.0%`, `3-граммы pg_trgm`: `1.1%`, `sklearn TF-IDF`: `1.0%`).
-     - **Ложные срабатывания (`FPR@0.80`) на `hard_negative`:** `RapidFuzz WRatio` / `thefuzz` — **`40.0%`** (`67%` на ловушках моделей/чисел!), `RapidFuzz JaroWinkler` / `jellyfish` — **`63.1%`** (`78%` на моделях, `93.5%` на Wikidata hard negatives!), `RapidFuzz DamerauLevenshtein` — **`29.2%`**.
-     - **Задержка поиска Top-5 на `200 000` организаций (`Yandex Geo Reviews`):** `RapidFuzz WRatio` `p50 = 592.1 мс` (`p99 = 1 372 мс`, `1.6 запр/с`), `RapidFuzz Damerau` `474.6 мс` (`2.0/с`), `RapidFuzz WRatio cdist (all 32 cores)` `50.1 мс` (`20/с`, пик `313.9 МБ` RAM!), `thefuzz` `1 705 мс`, `difflib` `2 106 мс`, `jellyfish` `333.9 мс`, `sklearn TF-IDF` `16.0 мс` (`222.2 МБ` RAM, 5.9 с build), `3-граммы (Python)` `10.2 мс` (`103.4 МБ` RAM).
-2. **Gate 1 — Оправданность `rufuzzy` (качество `v0.1.0` ✅ ВЫПОЛНЕНО 2026-11-29; индекс `200k` → `v0.2.0`):**
-   - **Фактический замер качества `v0.1.0` (контрольный `Wikidata CC0 test`, `1 748` Q-ID, 0 пересечений с `dev` + `tests/golden/golden_pairs.tsv` 325 пар):**
-     - **Кросс-языковой `EN↔RU Recall@5`:** **`100.0%`** на `tests/golden/` (против `0.0%` у 11 конфигураций без транслитерации и `99.2%` у `AnyAscii + RapidFuzz ratio`) и **`91.9%`** (`Recall@1 = 83.9%`, `MRR@10 = 0.874`) на контрольном независимом **`Wikidata CC0 test`** (против `87.6%` у `AnyAscii + RapidFuzz ratio`, `0.7%` у `RapidFuzz WRatio`, `2.2%` у `RapidFuzz Damerau`, `0.0%` у `RuMetaphone 2002`).
-     - **Ложные срабатывания (`FPR@0.80` на hard negatives):** **`0.0%`** на `tests/golden/` (`ROC-AUC = 0.999`, против `35.4%` у `AnyAscii + RapidFuzz ratio`, `40.0%` у `RapidFuzz WRatio` и `63.1%` у `JaroWinkler`) и **`4.0%`** (`ROC-AUC = 0.917`) на `Wikidata test hard negatives` (против `27.8%`, `28.0%` и `93.5%`).
-   - **Контроль с транслитерацией по типам сущностей:** на том же срезе `RU→EN` `rufuzzy v0.1.0` опережает `AnyAscii + RapidFuzz ratio` на всех шести категориях — бренды `92.9%` vs `85.9%`, торговые марки `89.4%` vs `85.4%`, предприятия `78.2%` vs `75.2%`, бизнес `76.7%` vs `63.1%`, автопроизводители `66.7%` vs `59.3%`, города `96.5%` vs `92.9%`. Публиковать срезы по типу сущности и обе конфигурации `RapidFuzz`.
-   - **Оставшийся критерий Gate 1 (`v0.2.0`):** скорость индексного поиска Top-5 по `50 000–200 000` сущностям (`< 0.5–1.5 мс` p50 на запрос в одном потоке и `> 5 000–20 000` запр/с в батче, при памяти индекса `< 50–80 МБ` на 100k–200k сущностей).
+   - **Фактические показатели конкурентов (изолированные процессы `--worker`, Python 3.12, Linux x86_64):**
+     - **Кросс-языковой `RU→EN Recall@5`:** **`0.0%`** на `tests/golden/` и **`0.0%–2.8%`** на `Wikidata CC0` у 11 конфигураций без транслитерации (`RapidFuzz WRatio`: `0.7%`, `RapidFuzz DamerauLevenshtein`: `2.2%`, `RuMetaphone 2002`: `0.0%`, `3-граммы (Python)`: `1.1%`, `sklearn TF-IDF`: `1.0%`), и **`87.6%`** у сильного ориентира **`AnyAscii + RapidFuzz ratio`**.
+     - **Ложные срабатывания (`FPR@0.80`) на трудных отрицательных парах:** на `tests/golden/` — `AnyAscii + RapidFuzz ratio` `35.4%`, `RapidFuzz WRatio` / `thefuzz` `40.0%` (`67%` на ловушках моделей/чисел), `JaroWinkler` / `jellyfish` `63.1%`; на `Wikidata test` (400 пар) — `AnyAscii + RapidFuzz ratio` `27.8%`, `RapidFuzz WRatio` `28.0%`.
+     - **Задержка поиска Top-5 на `200 000` организаций (`Yandex Geo Reviews`):** `AnyAscii + RapidFuzz ratio` `p50 = 62.3 мс` (`15.5/с`, `79.6 МБ`), `RapidFuzz WRatio` `p50 = 592.1 мс` (`1.6/с`), `RapidFuzz WRatio cdist (32 cores)` среднее `50.1 мс` (`20/с`, пик `313.9 МБ` RAM), `sklearn TF-IDF` `16.0 мс` (`222.2 МБ` RAM), `3-граммы (Python)` `10.2 мс` (`103.4 МБ` RAM).
+2. **Критерий качества и скорости `rufuzzy` (качество `v0.1.0` / `v0.1.1` ✅ ВЫПОЛНЕНО; индекс `200k` → инженерная гипотеза на `v0.2.0`):**
+   - **Фактический замер качества `v0.1.1` (`Wikidata CC0 test`, `1 748` Q-ID + `tests/golden/golden_pairs.tsv` 325 пар):**
+     - **Кросс-языковой `RU→EN Recall@5`:** **`100.0%`** на `tests/golden/` (`R@1 = 96.5%`, `MRR@10 = 0.983`) и **`91.6%`** (`R@1 = 83.9%`, `MRR@10 = 0.873`) на независимом **`Wikidata CC0 test`** против **`87.6%`** у `AnyAscii + RapidFuzz ratio` (`+4.0 п.п.`) и `≤ 2.8%` без транслитерации.
+     - **Ложные срабатывания (`FPR@0.80`):** **`0.0%`** на `tests/golden/` (`ROC-AUC = 0.999`) и **`4.0%`** (`ROC-AUC = 0.916`) на `Wikidata test` (против `27.8%` у `AnyAscii + RapidFuzz ratio`).
+     - **Преимущество на всех 6 срезах `Wikidata test`:** бренды `92.9%` vs `85.9%`, торговые марки `89.4%` vs `85.4%`, предприятия `78.6%` vs `75.2%`, бизнес `76.7%` vs `63.1%`, автопроизводители `66.7%` vs `59.3%`, города `95.9%` vs `92.9%`. На русских алиасах `RU→RU` триграммы (`65.6%`) пока чуть выше `rufuzzy` (`64.3%`) — в `v0.2.0` отдельно проверить вклад триграммного и фонетического каналов.
+   - **Целевая инженерная гипотеза на `v0.2.0` (проверяется прототипом до заморозки формата):** индексный поиск Top-5 по `50 000–200 000` сущностям с падением `Recall@5` ≤ `1 п.п.` относительно полного перебора `MatchTopK`, `p50 < 1.5 мс` в одном потоке и `RSS < 80 МБ` на 200k (бюджет ~400 Б/сущность без хранения массивов `Prepared` с `map`), с проверкой выдачи, единым источником RSS и фиксированным набором запросов.
 
 ---
 
 ## 4. Этапы развития (`v0.1.0` → `v1.0.0`)
 
-### Этап 0 — Инициализация и ресёрч ✅ (2026-11-29)
+### Этап 0 — Инициализация и исследование ✅ (2026-11-29)
 - Создан репозиторий, лицензия MIT, `go.mod`, контракт версий `version.go`, `CHANGELOG.md`, `ROADMAP.md`.
 - Завершено стартовое исследование рынка, конкурентов, русской фонетики и выбора языка: [docs/research/2026-11-29-landscape-and-architecture.md](docs/research/2026-11-29-landscape-and-architecture.md).
 
-### Этап 1 — `v0.1.0`: Базовое Go-ядро, русская фонетика и Gate 1 бенчмарк ✅ (готово к публикации 2026-11-29)
-- ✅ **Нормализация сущностей (`normalize.go`):** регистр, `ё→е`, диакритика/умлауты, ремонт омоглифов с защитой ГОСТ-индексов (`IIа`/`Iб`), очистка юрсуффиксов (`ООО`, `ОАО`, `ЗАО`, `ПАО`, `АО`, `ИП`, `ГК`, `ТД`, `Ltd`, `LLC`, `Inc`, `GmbH`, `AG`, `Co`, ...), доменов и извлечение числовых/модельных токенов (с сохранением модельных модификаторов вроде `iPhone SE`).
+### Этап 1 — `v0.1.0` / `v0.1.1`: Базовое Go-ядро, русская фонетика и контрольный бенчмарк ✅ (опубликован `v0.1.0` 2026-11-29, патч `v0.1.1` 2026-11-30)
+- ✅ **Нормализация сущностей (`normalize.go`):** профили `EntityNormalizeOptions()` и `ProductNormalizeOptions()`, ремонт омоглифов с защитой ГОСТ-индексов (`IIа`/`Iб`), диакритика/умлауты, очистка корпоративных ОПФ (с защитой товарных единиц `5 kg ≠ 5`, `ПК Альфа ≠ Альфа` и модификаторов `iPhone SE`), доменов и извлечение числовых/модельных токенов.
 - ✅ **Фонетика (`phonetic_ru.go`, `phonetic_cross.go`):**
-  - `RuMetaphone` / `RuMetaphoneWithOptions` — улучшенный пословный Русский Metaphone (оглушение, безударная редукция, стяжение дублей, аффрикаты `тс/дс→ц`, `сч/зч→щ`, `дш/тш→ч`);
-  - `CrossScriptKey` / `CrossScriptKeys` / `CrossScriptSimilarity` — мультиключевой EN↔RU фонетический проектор без хардкода брендов и 1-к-1 сопоставление многословных токенов с весом длины.
+  - `RuMetaphone` / `RuMetaphoneWithOptions` — пословный Русский Metaphone (проверка длины суффиксов строго в рунах);
+  - `CrossScriptKey` / `CrossScriptKeys` / `CrossScriptKeysWithOptions` / `CrossScriptSimilarity` — мультиключевой проектор `EN↔RU` без хардкода брендов, 1-к-1 сопоставление многословных токенов и корректная работа со сторонними не-ASCII письменностями.
 - ✅ **Строковые метрики и гибридный скорер (`metrics.go`, `score.go`):**
-  - битовый Myers `uint64` `Levenshtein`, `OSADistance`, истинный `DamerauLevenshtein`, симметричный `WeightedDamerau` (фонетика + удвоения + ЙЦУКЕН/QWERTY), `JaroWinkler`, `TrigramJaccard`, `TokenSortRatio`, `TokenSetRatio`;
-  - `Prepare`, `Score`, `ScorePrepared`, `MatchTopK` с объяснимым `ScoreBreakdown` и защитой числовых моделей и коротких корней.
-- ✅ **Контрольные тесты, примеры, Colab-тетрадка и замеры качества (`tests/`, `examples/`, `benchmarks/`):**
-  - `TestGoldenPairsQualityGate` (`325` пар), `examples/01..04` + `examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb` + `tests/test_examples.py` в CI.
-  - Пройдена **контрольная проверка качества** на независимом `Wikidata CC0 test`: `91.9%` `RU→EN R@5` против `87.6%` у `AnyAscii + RapidFuzz ratio` и `≤ 2.8%` у 11 конфигураций без транслитерации, `FPR@0.80 = 0.0%` (golden) / `4.0%` (Wikidata), преимущество по всем 6 типам сущностей.
+  - Myers `uint64` `Levenshtein`, `OSADistance` (линейная память для строк ДП после обрезки общих префиксов и суффиксов), истинный `DamerauLevenshtein`, проверенный `WeightedDamerau`, `JaroWinkler`, `TrigramJaccard`, `TokenSortRatio`, `TokenSetRatio`;
+  - `Prepare`, `Score`, `ScorePrepared` (одинаковый результат со свежим `Score` при переключении профилей в обе стороны, конкурентное чтение проверено под `-race`), `MatchTopK`, `ProductMatchOptions`, защита числовых моделей, связанных пар «число + каноническая единица» (`5 kg == 5 кг`, `5 kg 10 g ≠ 10 kg 5 g`) и коротких корней в обоих алфавитах (`Омск ≠ Томск`, `Дайсон ≠ Tyson`).
+- ✅ **Тесты, примеры, Colab-тетрадка, витрина и CI:** `tests/golden/golden_pairs.tsv` (`325` пар), `examples/01..04`, `examples/notebooks/01_rufuzzy_vs_rapidfuzz.ipynb`, акварельная обложка `assets/cover.jpg`, Light/Dark SVG, вычитка русской прозы через `aliceai-llm`, `tools/release_check.py` (с проверкой секретов и `.env*`) и GitHub Actions CI с `permissions: contents: read` и SHA-пиннингом.
 
-### Этап 2 — `v0.2.0`: Индексный поиск Top-K, байтовые арены и гибридный скоринг
-- **Инвертированный триграммный + фонетический индекс (`index.go`, `arena.go`):**
-  - Плоские байтовые арены (`[]byte` + `uint32` офсеты и компактные постинг-листы без GC-указателей, по архитектуре `rulemma v0.4`).
-  - Отсечение сверхчастых n-грамм и адаптивный `candidate_cap` (стабильная задержка p99).
-  - Гибридный реранкер: комбинированный score `(edit_sim, phonetic_sim, trigram_sim, token_set)` с объяснимой разбивкой компонентов (`MatchResult.Breakdown`) и детерминированным разрешением ничьих.
-- **Сериализация индекса (`Save` / `Load`, `IndexSchemaVersion=1`):** загрузка предсобранного индекса справочника за миллисекунды.
-- **Проверка индекса:** сравнить полноту отбора кандидатов с исчерпывающим `MatchTopK` на одних запросах. Измерить p50/p99 одиночных запросов, запросы/с в пакете, RSS процесса, размер арены, время построения и `LoadMemory` отдельно. Сопоставить с нативным Go и PostgreSQL `pg_trgm` на тех же справочниках. Проверить сохранение порядка после Save/Load, несовместимые версии схемы и правил.
-- **Потоковый CLI (`cmd/rufuzzy`):** команды `phonetic`, `distance`, `match` (поиск Top-K по TSV/CSV справочнику в горутинах).
+### Этап 2 — `v0.2.0`: Индексный поиск Top-K, байтовые арены, `Save`/`Load` и CLI
+- **Шаг 2.1 — Прототип отбора кандидатов и сопоставимый замер масштабирования:**
+  - Зафиксировать единый список запросов с ожидаемыми ID, проверять непустую и точную выдачу в том же прогоне, использовать один источник RSS и хранить дату каждого блока замеров.
+  - Сравнить на `10k / 50k / 200k` полный перебор, триграммный отбор, фонетический отбор (включая близкие ключи/фонетические 3-граммы) и их объединение для `RU→EN`, `EN→RU`, `RU→RU` и отрицательных кросс-языковых пар — замерить потерю `Recall@5` против `MatchTopK`, `p50/p99`, аллокации и пиковый RSS.
+- **Шаг 2.2 — Плоский инвертированный индекс на байтовых аренах (`arena.go`, `index.go`):**
+  - Плоские `[]byte` арены + `uint32` смещения и плоские `[]uint32` постинг-листы без GC-указателей (реранкинг напрямую по арене, без хранения массивов `Prepared` с `map`).
+  - Отсечение сверхчастых n-грамм (DF cap) и адаптивный `CandidateCap` для стабильного `p99`, детерминированное разрешение ничьих по возрастанию ID.
+- **Шаг 2.3 — Бинарная сериализация (`Save` / `Load` / `LoadMemory`, `IndexSchemaVersion=1`):**
+  - Заголовок с магическими байтами, `IndexSchemaVersion`, `PhoneticRulesVersion`, профилем нормализации, границами секций и контрольной суммой SHA-256; полная проверка границ и смещений **до выделения памяти**; атомарная запись (`Save`); отдельные замеры чтения с диска, валидации и первого запроса; тесты идентичности порядка выдачи и несовместимых версий.
+- **Шаг 2.4 — Потоковый CLI (`cmd/rufuzzy`) и сравнение с Go / PostgreSQL:**
+  - Команды `version`, `phonetic`, `distance`, `score`, `index`, `match` (потоковый TSV/CSV/stdin в пуле воркеров с сохранением порядка вывода, ограниченной очередью и предсказуемой памятью `O(workers)`).
+  - Сравнение с нативными Go-библиотеками (пара `ns/op` + полный поиск) и настоящим PostgreSQL `pg_trgm` (с сохранением SQL, типа индекса, плана `EXPLAIN ANALYZE` и размера индекса).
 
 ### Этап 3 — `v0.3.0`: C-ABI, Python-биндинги (`ctypes`) и браузерный WASM
-- **Стабильный C-ABI (`capi/`, `ABIVersion=1`):** создание/освобождение хендла индекса, пакетный `rufuzzy_batch_match`, фонетические ключи, строковые метрики.
-- **Python-пакет (`python/rufuzzy/`):** 0 внешних pip-зависимостей, работа с batch-списками без оверхеда на каждую строку, готовые примеры связки `rulemma + rufuzzy`.
-- **WebAssembly (`cmd/rufuzzy-wasm`):** компактный `.wasm` (< 1.5 МБ gzip) для клиентского нечёткого поиска и сравнения прайсов в браузере (онлайн-демо на `rulemma.ru/tools/`).
+- **Стабильный C-ABI (`capi/`, `ABIVersion=1`):** до фиксации контракта специфицировать владение буферами, кодировку UTF-8/длины, время жизни хендла, конкурентные `match` и `free`, коды ошибок, capability-флаги для будущих append-only функций и формат пакетного результата (`rufuzzy_batch_match`).
+- **Python-пакет (`python/rufuzzy/`):** 0 внешних pip-зависимостей, пакетные вызовы без оверхеда на каждую строку, явный контракт для `fork()` (`spawn` / `fork-before-load`, ошибка на `fork-after-load` по `_LOADED_PID`), примеры связки `rulemma + rufuzzy`.
+- **WebAssembly (`cmd/rufuzzy-wasm`):** целевой ориентир `< 1.5 МБ gzip` (проверяется замером реальной сборки стандартного Go + загрузчик, время старта, первый запрос и память индекса в браузере; `TinyGo` — только отдельным экспериментом с проверкой идентичности выдачи).
 
 ### Этап 4 — `v0.5.0`: Настройка и публикация в PyPI (`pip`) и `conda-forge` (`conda` / `mamba` / `pixi`)
 
@@ -104,40 +106,35 @@
 1. **Подготовка пакета и переносимости:**
    - `MANIFEST.in` + проверка `sdist` (`python -m build --sdist` и сборка из `.tar.gz` в чистом окружении): включить Go-исходники (`*.go`, `capi/`, `go.mod`), `LICENSE` и документацию.
    - `setup.py`: собирать `librufuzzy.so` / `librufuzzy.dylib` / `rufuzzy.dll` напрямую в `self.build_lib / "rufuzzy"` (не засоряя дерево исходников) с флагами `-ldflags="-s -w"` (стрип символов, −25–30% размера бинарника).
-   - **Windows-совместимость (`win_amd64`):** сборка `rufuzzy.dll` через CGO + MinGW-w64 в GitHub Actions, освобождение строк строго через `rufuzzy_free_str()` (без `ctypes.CDLL(None)`), `os.add_dll_directory` и UTF-8 пути; в Python-обёртке — проверка `_LOADED_PID` для `os.fork()`-безопасности.
-   - `pyproject.toml` и витрина PyPI: `license = "MIT"`, `build-system.requires = ["setuptools>=77"]`, `Operating System :: Microsoft :: Windows`, проверка описания через `twine check` (абсолютные `raw.githubusercontent.com/...` URL для `assets/cover.jpg` и SVG либо отдельный PyPI-README, т.к. относительные ссылки на PyPI не рендерятся).
+   - **Windows-совместимость (`win_amd64`):** сборка `rufuzzy.dll` через CGO + MinGW-w64 в GitHub Actions, освобождение строк строго через `rufuzzy_free_str()` (без `ctypes.CDLL(None)`), `os.add_dll_directory`, UTF-8 пути и тест запуска DLL на чистой Windows без установленного MinGW; в Python-обёртке — проверка `_LOADED_PID` (обнаружение `fork-after-load` + тест `spawn`).
+   - `pyproject.toml` и витрина PyPI: `license = "MIT"`, `build-system.requires = ["setuptools>=77"]`, `Operating System :: Microsoft :: Windows`, проверка описания через `twine check` (абсолютные `raw.githubusercontent.com/...` URL для `assets/cover.jpg` и SVG либо отдельный PyPI-README).
 2. **Публикация в PyPI (`pip install rufuzzy`):**
-   - **Однократная настройка владельца:** аккаунты с 2FA и **Pending Publishers (OIDC Trusted Publishing)** на `test.pypi.org` (`testpypi`) и `pypi.org` (`pypi`) для `DimaKorshikov/rufuzzy` + `.github/workflows/release-pypi.yml`, а также окружения `pypi` и `testpypi` в GitHub Settings → Environments (ручные API-токены не используются).
-   - **GitHub Actions (`.github/workflows/release-pypi.yml`):** благодаря `ctypes` и тегу **`py3-none-<plat>`** один wheel на платформу покрывает все Python `3.9–3.14` → **5 wheels + 1 sdist**:
-     - Linux `manylinux_2_28_x86_64` и `manylinux_2_28_aarch64` (сборка в `manylinux`-контейнере + `auditwheel repair`, т.к. сырой `linux_x86_64` PyPI отклоняет);
-     - macOS `macosx_11_0_arm64` (Apple Silicon) и `macosx_10_15_x86_64` (Intel);
-     - Windows `win_amd64`;
-     - исходный `sdist` (`rufuzzy-X.Y.Z.tar.gz`).
-   - **Приёмка до продового PyPI:** каждый wheel устанавливается и проверяется smoke-тестом на чистом раннере **без Go** из `/tmp`; сначала пробный прогон на **TestPyPI** (`pip install -i https://test.pypi.org/simple/ rufuzzy`), затем автопубликация по тегу `vX.Y.Z` через `pypa/gh-action-pypi-publish` + прикрепление wheels к GitHub Release.
+   - **Однократная настройка владельца:** аккаунты с 2FA и **Pending Publishers (OIDC Trusted Publishing)** на `test.pypi.org` (`testpypi`) и `pypi.org` (`pypi`) для `DimaKorshikov/rufuzzy` + `.github/workflows/release-pypi.yml`, а также окружения `pypi` и `testpypi` в GitHub Settings → Environments (OIDC-права выдаются только отдельной задаче публикации).
+   - **GitHub Actions (`.github/workflows/release-pypi.yml`):** 5 wheels `py3-none-<plat>` (`manylinux_2_28_x86_64`/`aarch64` с `auditwheel repair`, `macosx_11_0_arm64`, `macosx_10_15_x86_64`, `win_amd64`) + `sdist`.
+   - **Приёмка до продового PyPI:** собирается один комплект артефактов, проверяется на крайних поддерживаемых версиях Python без Go из `/tmp` и прогоняется через **TestPyPI**, после чего ровно этот же комплект публикуется на PyPI и прикрепляется к GitHub Release.
 3. **Публикация в `conda-forge` (`conda install -c conda-forge rufuzzy`):**
-   - **Предпосылка:** опубликованный тег `v0.5.0` на GitHub (или `sdist` на PyPI) и проверенная сборка на Linux/macOS/Windows; отдельный аккаунт на `anaconda.org` не требуется — всё ведётся через GitHub.
-   - **Рецепт (`recipe.yaml` v1 + `build.sh` / `bld.bat`):** компиляторы `${{ compiler('c') }}`, `${{ stdlib('c') }}` и **`${{ compiler('go-cgo') }}`** (не `go-nocgo`, т.к. нужен `-buildmode=c-shared`), `host`/`run: python >=3.9` (не `noarch`, т.к. пакет содержит нативную библиотеку), лицензия `MIT`, `extra.recipe-maintainers: [DimaKorshikov]`, smoke-тест импорта и `CrossScriptKeys`/`MatchTopK`. Нулевые внешние зависимости Go и Python ускоряют ревью `conda-forge`.
-   - **Подача и автосопровождение:** форк `conda-forge/staged-recipes` → PR с `recipes/rufuzzy/` → зелёный CI `conda-forge` (`linux-64`, `linux-aarch64`, `osx-64`, `osx-arm64`, `win-64`) → создание `conda-forge/rufuzzy-feedstock`. После этого бот `regro-cf-autotick-bot` автоматически открывает PR на каждый новый релиз на GitHub/PyPI.
-   - **Пост-релиз:** добавить бейджи PyPI и `conda-forge` + команды `pip install rufuzzy` / `conda install -c conda-forge rufuzzy` в `README.md` и релизный бриф для `rulemma.ru`.
+   - **Предпосылка:** опубликованный тег `v0.5.0` и предварительно проверенная сборка `go-cgo` на Windows в чистом окружении; сроки внешнего ревью PR в `conda-forge/staged-recipes` не блокируют выпуск собственного тега.
+   - **Рецепт (`recipe.yaml` v1 + `build.sh` / `bld.bat`):** `${{ compiler('c') }}`, `${{ stdlib('c') }}`, `${{ compiler('go-cgo') }}`, `host`/`run: python >=3.9` (не `noarch`), `license: MIT`, `extra.recipe-maintainers: [DimaKorshikov]`, smoke-тест импорта и `CrossScriptKeys`/`MatchTopK`, дальнейшие обновления через `regro-cf-autotick-bot`.
+   - **Пост-релиз:** добавить бейджи PyPI и `conda-forge` + команды установки в `README.md` и релизный бриф для `rulemma.ru`.
 
-### Этап 5 — `v0.6.0` → `v0.7.0`: Мультиязычные тонкие биндинги поверх WASM и C-ABI + dogfooding на `rulemma.ru`
-Ядро Go + `C-ABI v1` + `WASM` остаётся единственным источником правды («без зоопарка»); тонкие обёртки переиспользуют готовые бинарники GitHub Releases (`.so`/`.dylib`/`.dll` и `.wasm`), а перед публикацией каждого биндинга прогоняется воспроизводимый бенчмарк против прямых конкурентов целевой экосистемы (см. Раздел 5 ниже):
+### Этап 5 — `v0.6.0` → `v0.7.0`: Мультиязычные тонкие биндинги поверх WASM и C-ABI + проверка в собственном сервисе `rulemma.ru`
+Ядро Go + `C-ABI v1` + `WASM` остаётся единственным источником правды; тонкие обёртки переиспользуют предсобранные бинарники GitHub Releases (`.so`/`.dylib`/`.dll` и `.wasm`), а каждый канал запускается по спросу и измеренному преимуществу:
 - **Волна 1 (`v0.6.0`):**
-  1. **TypeScript / JavaScript (`npm install rufuzzy`, предлагаемое имя)** на базе WASM с полными `.d.ts` типами (приёмка по средам: браузер и Node.js первыми, Bun, Deno и Edge после проверки загрузки WASM в каждом рантайме).
-     - Первым пользователем npm-пакета станет браузерная витрина fuzzy-match на rulemma.ru. При появлении демо подключить пакет внутри Web Worker. Проверить выдачу на тех же примерах, загрузку в Astro/Vite, первый ответ и повторное открытие из кеша в Chromium, Firefox и Safari. После этого удалить дублирующую загрузку WASM конкретного инструмента. Отраслевые алиасы остаются на сервере.
-     - **Опция Pyodide / JupyterLite (`v0.6.x`, после выпуска WASM и `npm`-пакета):** вместо несовместимого с Go нативного `wasm32-emscripten` (PEP 783) добавить лёгкий Python-адаптер (`sys.platform == "emscripten"` → вызов готового `rufuzzy.wasm` через JS-мост Pyodide `import js`), чтобы пакет устанавливался через `micropip` и работал в браузерных тетрадках без сервера.
-  2. **PHP 8.x (`Packagist / Composer`):** `PHP FFI` к `librufuzzy.so` + лёгкий HTTP SDK к `rulemma.ru/v1/*` для shared-хостинга без `FFI` (Битрикс, Laravel, Symfony, WooCommerce).
-- **Волна 2 (`v0.7.0`):** серверный **Node.js / Bun / Deno native FFI** (`koffi` / `bun:ffi` / `Deno.dlopen`), **C# / .NET 8–10 (`NuGet`, `P/Invoke` `[LibraryImport]` + Native AOT)** и **Java / Kotlin (`Maven Central`, Panama FFM `java.lang.foreign` Java 22+/25 LTS)** с off-heap байтовыми аренами Go без нагрузки на JVM GC.
-- **Волна 3 (по запросу):** `Rust` (`crates.io`: `rufuzzy-sys`), `C/C++` (`librufuzzy.h` — запланирован вместе с C-ABI, в т.ч. под **PostgreSQL / ClickHouse UDF**), плагин для **Elasticsearch / OpenSearch**; прочие языки (1С, Ruby, Swift, Dart/Flutter) закрываются через единый HTTP API / Docker.
+  1. **TypeScript / JavaScript (`npm install rufuzzy`, предлагаемое имя)** на базе WASM с полными `.d.ts` типами (браузер и Node.js первыми, Bun/Deno/Edge после проверки загрузки WASM).
+     - Первым потребителем станет браузерная витрина `fuzzy-match` на `rulemma.ru` внутри Web Worker (проверка Astro/Vite, выдачи, холодного старта и повторного открытия из кеша в Chromium, Firefox и Safari; отраслевые алиасы остаются на сервере).
+     - **Опция Pyodide / JupyterLite (`v0.6.x`, после выпуска WASM и `npm`-пакета):** вместо несовместимого с Go нативного `wasm32-emscripten` (PEP 783) подготовить чистый Python-адаптер (`sys.platform == "emscripten"` → вызов `rufuzzy.wasm` через `import js`) с явным контрактом артефакта под `micropip`, доставкой согласованной пары JS/WASM, асинхронной инициализацией и приёмкой в чистой браузерной тетрадке (тот же Top-K, что в Go).
+  2. **PHP 8.x (`Packagist / Composer`):** `PHP FFI` к `librufuzzy.so` + отдельный явно выбираемый HTTP SDK к `rulemma.ru/v1/*` для shared-хостинга без `FFI` (с явным предупреждением, что HTTP передаёт названия во внешний сервис).
+- **Волна 2 (`v0.7.0`, по результатам замеров WASM и спросу):** серверный **Node.js / Bun / Deno native FFI** (`koffi` / `bun:ffi` / `Deno.dlopen`), **C# / .NET 8–10 (`NuGet`, `P/Invoke` `[LibraryImport]` + Native AOT)** и **Java / Kotlin (`Maven Central`, Panama FFM `java.lang.foreign` Java 22+/25 LTS)** с тестами владения памятью, освобождения хендлов и полной RSS процесса.
+- **Волна 3 (строго по запросу потребителя):** `Rust` (`crates.io`: `rufuzzy-sys`), `C/C++` (`librufuzzy.h` — база для **PostgreSQL / ClickHouse UDF**), плагин для **Elasticsearch / OpenSearch**; прочие языки (1С, Ruby, Swift, Dart/Flutter) — через единый HTTP API / Docker.
 
 ### Этап 6 — `v1.0.0`: Заморозка контракта после боевой обкатки
-- Проверка на реальных каталогах (десятки и сотни тысяч брендов/организаций), сбор фидбэка из PyPI/`conda-forge`/`npm`/Composer и `/tools/fuzzy-match/`, фиксация финальных порогов скоринга и фиксация поддерживаемых версий Go API, C-ABI, формата индекса и правил фонетики.
+- Проверка на реальных каталогах (десятки и сотни тысяч брендов/организаций), сбор фидбэка из PyPI/`conda-forge`/`npm`/Composer и `/tools/fuzzy-match/`, фиксация финальных порогов скоринга и поддерживаемых версий Go API, C-ABI, формата индекса и правил фонетики.
 
 ---
 
 ## 5. Карта конкурентов во всех языках (обязательная матрица сравнений)
 
-Перед стартом `v0.1.0` (Gate 0 ✅) и перед публикацией **каждого нового языкового биндинга** (`npm`, `Composer`, `NuGet`, `Maven`, `crates.io`) прогоняется воспроизводимый сравнительный бенчмарк против прямых конкурентов целевой экосистемы на единых открытых эталонах (`tests/golden/golden_pairs.tsv`, `Wikidata CC0`, `Yandex Geo Reviews MIT`):
+Перед публикацией **каждого нового языкового биндинга** (`Go`, `Python`, `npm`, `Composer`, `NuGet`, `Maven`, `crates.io`) прогоняется воспроизводимый сравнительный бенчмарк против прямых конкурентов целевой экосистемы на единых открытых эталонах (`tests/golden/golden_pairs.tsv`, `Wikidata CC0`, `Yandex Geo Reviews MIT`):
 
 | Среда и этап | Конкуренты для прогона | Что проверить |
 |---|---|---|

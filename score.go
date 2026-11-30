@@ -7,8 +7,12 @@ import (
 )
 
 // MatchOptions configures hybrid fuzzy + phonetic scoring and safety guards.
+// The zero value enables basic surface metrics only (phonetic channels, cross-script projection,
+// and model/short-entity guards are disabled, and Normalize uses NormalizeOptions{} — lowercasing
+// and 'ё'->'е' folding). Use DefaultMatchOptions() for brands/organizations or
+// ProductMatchOptions() for product titles and SKUs.
 type MatchOptions struct {
-	// Normalize controls text normalization (defaults to EntityNormalizeOptions).
+	// Normalize controls text normalization (use EntityNormalizeOptions() or ProductNormalizeOptions()).
 	Normalize NormalizeOptions
 	// Weights controls WeightedDamerau edit costs.
 	Weights WeightOptions
@@ -19,8 +23,9 @@ type MatchOptions struct {
 	// GuardNumbers penalizes pairs whose numeric/model tokens or version modifiers conflict
 	// (e.g. "iPhone 14" vs "iPhone 15", "RTX 4060" vs "RTX 4070", "Pro" vs "Pro Max").
 	GuardNumbers bool
-	// GuardShortEntities prevents short distinct roots (<= 5-7 runes, e.g. "Омск" vs "Томск",
-	// "Bosch" vs "Boss", "тверь" vs "дверь", "Dyson" vs "Tyson") from crossing high match thresholds.
+	// GuardShortEntities prevents short distinct roots (<= 7 runes, e.g. "Омск" vs "Томск",
+	// "Bosch" vs "Boss", "тверь" vs "дверь", "Dyson" vs "Tyson", "Дайсон" vs "Tyson")
+	// from crossing high match thresholds.
 	GuardShortEntities bool
 	// MinScore filters out results below this threshold in MatchTopK.
 	MinScore float64
@@ -36,6 +41,14 @@ func DefaultMatchOptions() MatchOptions {
 		GuardNumbers:       true,
 		GuardShortEntities: true,
 	}
+}
+
+// ProductMatchOptions returns options tuned for product titles, SKUs, and specifications
+// (preserves legal-looking tokens such as "kg", "ag", "co" that can represent units or codes).
+func ProductMatchOptions() MatchOptions {
+	opts := DefaultMatchOptions()
+	opts.Normalize = ProductNormalizeOptions()
+	return opts
 }
 
 // ScoreBreakdown exposes individual components contributing to ScoreResult.Score.
@@ -68,6 +81,9 @@ type MatchResult struct {
 
 // Prepared holds precomputed normalized forms, phonetic keys, trigrams, and guard tokens
 // so repeated scoring against a fixed corpus avoids redundant parsing and key generation.
+//
+// Prepared values are safe for concurrent read-only use across goroutines provided callers
+// do not mutate the exported slice or map fields after creation.
 type Prepared struct {
 	Raw          string
 	Norm         string
@@ -77,6 +93,7 @@ type Prepared struct {
 	CrossKeys    []string
 	Trigrams     map[string]struct{}
 	NumTokens    []string
+	UnitTokens   []string
 	ModTokens    []string
 	RoleTokens   []string
 	HasPrepDlya  bool
@@ -87,19 +104,26 @@ type Prepared struct {
 	FirstRune    rune
 	SecondRune   rune
 	PhonCons     string
+
+	prepared bool
+	prepOpts MatchOptions
 }
 
 // Prepare precomputes all signals required by ScorePrepared for a single entity string.
 func Prepare(s string, opts MatchOptions) Prepared {
-	norm := NormalizeEntity(s, opts.Normalize)
+	rawTokens := Tokenize(s, opts.Normalize)
+	tokens := expandAttachedQuantityTokens(rawTokens)
+	norm := strings.Join(tokens, " ")
 	p := Prepared{
-		Raw:  s,
-		Norm: norm,
+		Raw:      s,
+		Norm:     norm,
+		prepared: true,
+		prepOpts: opts,
 	}
 	if norm == "" {
 		return p
 	}
-	p.Tokens = strings.Fields(norm)
+	p.Tokens = tokens
 	sorted := make([]string, len(p.Tokens))
 	copy(sorted, p.Tokens)
 	sort.Strings(sorted)
@@ -124,15 +148,32 @@ func Prepare(s string, opts MatchOptions) Prepared {
 		p.RuMeta = RuMetaphone(norm)
 	}
 	if opts.EnableCrossScript {
-		p.CrossKeys = CrossScriptKeys(s)
+		p.CrossKeys = CrossScriptKeysWithOptions(s, opts.Normalize)
 	}
 	p.Trigrams = extractPaddedTrigrams(norm)
 
 	if opts.GuardNumbers {
-		p.NumTokens = ExtractNumericTokens(s)
+		p.NumTokens = extractNumericTokensForGuard(s)
+		p.UnitTokens = extractQuantityUnits(p.Tokens)
 		p.ModTokens = extractModifiers(p.Tokens)
 		p.RoleTokens = extractRoles(p.Tokens)
 		p.HasPrepDlya = containsToken(p.Tokens, "для")
+	}
+	return p
+}
+
+func ensurePrepared(p Prepared, opts MatchOptions) Prepared {
+	if !p.prepared {
+		if p.Raw != "" {
+			return Prepare(p.Raw, opts)
+		}
+		return p
+	}
+	if p.prepOpts.Normalize != opts.Normalize ||
+		(opts.EnablePhonetic && !p.prepOpts.EnablePhonetic) ||
+		(opts.EnableCrossScript && !p.prepOpts.EnableCrossScript) ||
+		(opts.GuardNumbers && !p.prepOpts.GuardNumbers) {
+		return Prepare(p.Raw, opts)
 	}
 	return p
 }
@@ -142,14 +183,49 @@ var modelModifiers = map[string]struct{}{
 	"lite": {}, "se": {}, "air": {}, "super": {}, "xl": {}, "xxl": {},
 }
 
+// productCategoryTokens denote standalone product/device types that alter entity identity
+// even when present on only one side (e.g. "ПК Альфа" vs "Альфа", "чехол Samsung" vs "Samsung").
+var productCategoryTokens = map[string]struct{}{
+	"чехол": {}, "смартфон": {}, "телефон": {}, "кабель": {}, "зарядка": {}, "стекло": {},
+	"аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {}, "насадка": {}, "шланг": {},
+	"пк": {}, "ноутбук": {}, "монитор": {}, "принтер": {},
+}
+
 // distinctRoleTokens are high-signal category/division nouns that distinguish different entities
 // sharing the same brand or company stem (e.g. "чехол Samsung" vs "смартфон Samsung",
 // "Альфа-Банк" vs "Альфа-Страхование", "Яндекс Такси" vs "Яндекс Еда").
 var distinctRoleTokens = map[string]struct{}{
 	"чехол": {}, "смартфон": {}, "телефон": {}, "кабель": {}, "зарядка": {}, "стекло": {},
 	"аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {}, "насадка": {}, "шланг": {},
+	"пк": {}, "ноутбук": {}, "монитор": {}, "принтер": {},
 	"банк": {}, "страхование": {}, "нефть": {}, "такси": {}, "еда": {}, "маркет": {}, "экспресс": {},
 	"атом": {}, "флот": {}, "сити": {}, "река": {},
+}
+
+// canonicalMeasurementUnits maps SI/IT measurement unit tokens (Cyrillic and Latin)
+// to a shared canonical key so equivalent specs ("5 kg" vs "5 кг", "16 gb" vs "16 гб")
+// match without penalty, while mismatched or swapped specs ("5 kg" vs "5", "5 kg 10 g" vs "10 kg 5 g")
+// are penalized.
+var canonicalMeasurementUnits = map[string]string{
+	"кг": "kg", "kg": "kg",
+	"г": "g", "гр": "g", "g": "g",
+	"мг": "mg", "mg": "mg",
+	"л": "l", "l": "l",
+	"мл": "ml", "ml": "ml",
+	"мм": "mm", "mm": "mm",
+	"см": "cm", "cm": "cm",
+	"м": "m", "m": "m",
+	"вт": "w", "w": "w",
+	"квт": "kw", "kw": "kw",
+	"в": "v", "v": "v",
+	"а": "a", "a": "a",
+	"мач": "mah", "mah": "mah",
+	"гб": "gb", "gb": "gb",
+	"мб": "mb", "mb": "mb",
+	"тб": "tb", "tb": "tb",
+	"гц": "hz", "hz": "hz",
+	"мгц": "mhz", "mhz": "mhz",
+	"ггц": "ghz", "ghz": "ghz",
 }
 
 // Score computes the hybrid similarity between query and target with explainable breakdown.
@@ -158,21 +234,26 @@ func Score(query, target string, opts MatchOptions) ScoreResult {
 }
 
 // ScorePrepared computes hybrid similarity between two precomputed Prepared entities.
+// If pa or pb were prepared with incompatible MatchOptions (e.g. a required signal was disabled
+// during Prepare), ScorePrepared transparently recomputes a local copy without mutating inputs.
 func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
-	if opts.Weights.TranspositionCost <= 0 {
-		opts.Weights = DefaultWeightOptions()
-	}
+	opts.Weights = sanitizeWeightOptions(opts.Weights)
+	pa = ensurePrepared(pa, opts)
+	pb = ensurePrepared(pb, opts)
 	if pa.Norm == "" || pb.Norm == "" {
 		return ScoreResult{}
 	}
 	if pa.Norm == pb.Norm {
-		return ScoreResult{
-			Score: 1.0,
-			Breakdown: ScoreBreakdown{
-				Edit: 1.0, JaroWinkler: 1.0, Trigram: 1.0, TokenSort: 1.0, TokenSet: 1.0,
-				Phonetic: 1.0, CrossScript: 1.0,
-			},
+		bd := ScoreBreakdown{
+			Edit: 1.0, JaroWinkler: 1.0, Trigram: 1.0, TokenSort: 1.0, TokenSet: 1.0,
 		}
+		if opts.EnablePhonetic && pa.RuMeta != "" && pb.RuMeta != "" {
+			bd.Phonetic = 1.0
+		}
+		if opts.EnableCrossScript && len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
+			bd.CrossScript = 1.0
+		}
+		return ScoreResult{Score: 1.0, Breakdown: bd}
 	}
 
 	crossPair := (pa.HasCyr && !pa.HasLat && pb.HasLat && !pb.HasCyr) ||
@@ -189,6 +270,12 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		if opts.GuardNumbers {
 			if pen := preparedNumericAndRolePenalty(pa, pb); pen > 0 {
 				bd.NumericPenalty = pen
+				score *= (1.0 - pen)
+			}
+		}
+		if opts.GuardShortEntities {
+			if pen := preparedCrossShortEntityPenalty(pa, pb); pen > 0 {
+				bd.ShortPenalty = pen
 				score *= (1.0 - pen)
 			}
 		}
@@ -223,7 +310,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 
 	surface := math.Max(bd.Edit, bd.TokenSort)
 	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
-		if !preparedConflictingRole(pa, pb) {
+		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb)) {
 			surface = 0.35*surface + 0.65*bd.TokenSet
 		}
 	}
@@ -339,6 +426,9 @@ func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
 	} else if (len(pa.NumTokens) > 0) != (len(pb.NumTokens) > 0) {
 		pen = math.Max(pen, 0.25)
 	}
+	if (len(pa.UnitTokens) > 0 || len(pb.UnitTokens) > 0) && !sameStringSet(pa.UnitTokens, pb.UnitTokens) {
+		pen = math.Max(pen, 0.35)
+	}
 	if (len(pa.ModTokens) > 0 || len(pb.ModTokens) > 0) && !sameStringSet(pa.ModTokens, pb.ModTokens) {
 		pen = math.Max(pen, 0.35)
 	}
@@ -346,6 +436,21 @@ func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
 		pen = math.Max(pen, 0.42)
 	}
 	return pen
+}
+
+func hasAsymmetricProductCategory(pa, pb Prepared) bool {
+	var ca, cb []string
+	for _, r := range pa.RoleTokens {
+		if _, ok := productCategoryTokens[r]; ok {
+			ca = append(ca, r)
+		}
+	}
+	for _, r := range pb.RoleTokens {
+		if _, ok := productCategoryTokens[r]; ok {
+			cb = append(cb, r)
+		}
+	}
+	return (len(ca) > 0 || len(cb) > 0) && !sameStringSet(ca, cb)
 }
 
 func preparedConflictingRole(pa, pb Prepared) bool {
@@ -370,6 +475,119 @@ func extractRoles(toks []string) []string {
 				out = append(out, role)
 				break
 			}
+		}
+	}
+	return out
+}
+
+// extractNumericTokensForGuard extracts numeric/model tokens like ExtractNumericTokens,
+// but strips recognized measurement-unit suffixes before homoglyph folding (e.g. "5кг" / "5kg" -> "5",
+// "5см" / "5cm" -> "5", "16гб" / "16gb" -> "16") because the unit identity is already bound
+// in UnitTokens ("5:kg", "5:cm", "16:gb"). Model codes like "s23", "k5", "ddr4", "205/55"
+// are kept verbatim.
+func extractNumericTokensForGuard(s string) []string {
+	toks := Tokenize(s, DefaultNormalizeOptions())
+	var nums []string
+	for _, tok := range toks {
+		if !tokenHasDigit(tok) {
+			continue
+		}
+		if num, _, ok := splitAttachedQuantityUnit(tok); ok {
+			nums = append(nums, num)
+			continue
+		}
+		rs := []rune(tok)
+		for i, r := range rs {
+			if rep, ok := cyrToLatHomoglyph[r]; ok {
+				rs[i] = rep
+			}
+		}
+		nums = append(nums, string(rs))
+	}
+	return nums
+}
+
+// expandAttachedQuantityTokens separates unambiguous multi-character measurement units from
+// attached leading numbers ("5kg" -> "5", "kg"; "16гб" -> "16", "гб") inside Prepared so
+// equivalent quantity notations score identically without changing Normalize/Tokenize output.
+func expandAttachedQuantityTokens(toks []string) []string {
+	if len(toks) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(toks))
+	for _, tok := range toks {
+		if num, unit, ok := splitAttachedMultiCharUnit(tok); ok {
+			out = append(out, num, unit)
+		} else {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+func isPureQuantityNumber(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	hasDigit := false
+	for _, r := range tok {
+		if r >= '0' && r <= '9' {
+			hasDigit = true
+		} else if r != '.' && r != '/' {
+			return false
+		}
+	}
+	return hasDigit
+}
+
+func splitAttachedQuantityUnit(tok string) (num, canonUnit string, ok bool) {
+	i := 0
+	hasDigit := false
+	for i < len(tok) {
+		ch := tok[i]
+		if ch >= '0' && ch <= '9' {
+			hasDigit = true
+			i++
+		} else if (ch == '.' || ch == '/') && hasDigit {
+			i++
+		} else {
+			break
+		}
+	}
+	if !hasDigit || i == len(tok) {
+		return "", "", false
+	}
+	suffix := tok[i:]
+	if u, exists := canonicalMeasurementUnits[suffix]; exists {
+		return tok[:i], u, true
+	}
+	return "", "", false
+}
+
+// extractQuantityUnits binds each numeric value to its immediately following (or attached)
+// canonical measurement unit (e.g. "5 kg" / "5 кг" / "5кг" -> "5:kg"). Standalone Russian
+// preposition/conjunction letters ("в", "а") are only treated as units when attached to a
+// number ("220в") or not followed by a Cyrillic word ("блок питания 12 в" vs "дом 5 в москве").
+func extractQuantityUnits(toks []string) []string {
+	var out []string
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if num, u, ok := splitAttachedQuantityUnit(t); ok {
+			out = append(out, num+":"+u)
+			continue
+		}
+		if i+1 < len(toks) && isPureQuantityNumber(t) {
+			next := toks[i+1]
+			u, ok := canonicalMeasurementUnits[next]
+			if !ok {
+				continue
+			}
+			// Guard Russian single-letter preposition/conjunction "в"/"а" followed by a Cyrillic word.
+			if (next == "в" || next == "а") && i+2 < len(toks) && HasCyrillic(toks[i+2]) {
+				continue
+			}
+			out = append(out, t+":"+u)
+			i++
 		}
 	}
 	return out
@@ -417,6 +635,17 @@ func sameStringSet(a, b []string) bool {
 	return true
 }
 
+func isVoicedInitialContext(r rune) bool {
+	if isCyrVowel(r) || isLatVowel(r) {
+		return true
+	}
+	switch r {
+	case 'в', 'л', 'м', 'н', 'р', 'v', 'l', 'm', 'n', 'r', 'w':
+		return true
+	}
+	return false
+}
+
 func isWordInitialObstruentSwap(pa, pb Prepared) bool {
 	// Word-initial voiced/voiceless consonants do NOT devoice before a vowel or sonorant
 	// ("тверь" != "дверь", "дайсон" != "тайсон", "Dyson" != "Tyson", "гора" != "кора"),
@@ -427,18 +656,50 @@ func isWordInitialObstruentSwap(pa, pb Prepared) bool {
 	if isCyrVowel(pb.FirstRune) || isLatVowel(pb.FirstRune) {
 		return false
 	}
-	// Check if second rune is a vowel or sonorant (в/л/м/н/р/y/l/m/n/r)
-	isVoicedContext := func(r rune) bool {
-		if isCyrVowel(r) || isLatVowel(r) {
-			return true
-		}
-		switch r {
-		case 'в', 'л', 'м', 'н', 'р', 'v', 'l', 'm', 'n', 'r', 'w':
-			return true
-		}
-		return false
+	return isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune)
+}
+
+func initialObstruentClass(r rune) (class byte, voiced bool, ok bool) {
+	switch r {
+	case 'д', 'd':
+		return 'T', true, true
+	case 'т', 't':
+		return 'T', false, true
+	case 'б', 'b':
+		return 'P', true, true
+	case 'п', 'p':
+		return 'P', false, true
+	case 'г', 'g':
+		return 'K', true, true
+	case 'к', 'k', 'q':
+		return 'K', false, true
+	case 'з', 'z':
+		return 'S', true, true
+	case 'с', 's':
+		return 'S', false, true
 	}
-	return isVoicedContext(pa.SecondRune) && isVoicedContext(pb.SecondRune)
+	return 0, false, false
+}
+
+// preparedCrossShortEntityPenalty guards short single-word EN<->RU pairs against false
+// collapses when initial obstruent voicing clearly conflicts before a vowel/sonorant
+// (e.g. "Дайсон" vs "Tyson", "Dyson" vs "Тайсон").
+func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
+	if !pa.SingleWord || !pb.SingleWord {
+		return 0.0
+	}
+	if max(pa.RuneLen, pb.RuneLen) > 7 {
+		return 0.0
+	}
+	ca, va, oka := initialObstruentClass(pa.FirstRune)
+	cb, vb, okb := initialObstruentClass(pb.FirstRune)
+	if !oka || !okb || ca != cb || va == vb {
+		return 0.0
+	}
+	if isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
+		return 0.25
+	}
+	return 0.0
 }
 
 func preparedShortEntityPenalty(pa, pb Prepared, phoneticSim float64) float64 {

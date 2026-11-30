@@ -7,6 +7,9 @@ import (
 )
 
 // WeightOptions configures edit costs for WeightedDamerau.
+// Each field must be finite and positive in (0, 1]; any zero, negative, or non-finite field
+// falls back independently to DefaultWeightOptions() so partial overrides stay well-behaved
+// and WeightedDamerau always returns a similarity in [0, 1].
 type WeightOptions struct {
 	TranspositionCost float64 // adjacent swap cost (default 0.55)
 	PhoneticSubCost   float64 // acoustically similar pair substitution cost (default 0.35)
@@ -21,6 +24,26 @@ func DefaultWeightOptions() WeightOptions {
 		PhoneticSubCost:   0.35,
 		KeyboardSubCost:   0.60,
 		DoubleCharCost:    0.40,
+	}
+}
+
+func sanitizeWeightCost(v, def float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return def
+	}
+	if v > 1.0 {
+		return 1.0
+	}
+	return v
+}
+
+func sanitizeWeightOptions(opts WeightOptions) WeightOptions {
+	def := DefaultWeightOptions()
+	return WeightOptions{
+		TranspositionCost: sanitizeWeightCost(opts.TranspositionCost, def.TranspositionCost),
+		PhoneticSubCost:   sanitizeWeightCost(opts.PhoneticSubCost, def.PhoneticSubCost),
+		KeyboardSubCost:   sanitizeWeightCost(opts.KeyboardSubCost, def.KeyboardSubCost),
+		DoubleCharCost:    sanitizeWeightCost(opts.DoubleCharCost, def.DoubleCharCost),
 	}
 }
 
@@ -136,18 +159,40 @@ func LevenshteinSimilarity(a, b string) float64 {
 	return 1.0 - float64(Levenshtein(a, b))/float64(maxLen)
 }
 
+func trimCommonAffix(ra, rb []rune) ([]rune, []rune) {
+	start := 0
+	limit := min(len(ra), len(rb))
+	for start < limit && ra[start] == rb[start] {
+		start++
+	}
+	ra = ra[start:]
+	rb = rb[start:]
+	endA, endB := len(ra), len(rb)
+	for endA > 0 && endB > 0 && ra[endA-1] == rb[endB-1] {
+		endA--
+		endB--
+	}
+	return ra[:endA], rb[:endB]
+}
+
 // OSADistance returns Optimal String Alignment distance (restricted Damerau-Levenshtein).
+// DP rows use O(min(na, nb)) space after trimming common affixes; total temporary space
+// including rune decoding is O(len(a) + len(b)).
 func OSADistance(a, b string) int {
 	if a == b {
 		return 0
 	}
-	ra, rb := []rune(a), []rune(b)
+	ra, rb := trimCommonAffix([]rune(a), []rune(b))
 	na, nb := len(ra), len(rb)
 	if na == 0 {
 		return nb
 	}
 	if nb == 0 {
 		return na
+	}
+	if na < nb {
+		ra, rb = rb, ra
+		na, nb = nb, na
 	}
 	prev2 := make([]int, nb+1)
 	prev1 := make([]int, nb+1)
@@ -176,11 +221,14 @@ func OSADistance(a, b string) int {
 }
 
 // DamerauLevenshtein returns the true (unrestricted) Damerau-Levenshtein distance in runes.
+// Common prefixes and suffixes are trimmed before building the Lowrance-Wagner DP table so
+// long strings with localized edits stay compact without altering mathematical exactness.
+// Use OSADistance when bounded linear DP memory is required on arbitrary long inputs.
 func DamerauLevenshtein(a, b string) int {
 	if a == b {
 		return 0
 	}
-	ra, rb := []rune(a), []rune(b)
+	ra, rb := trimCommonAffix([]rune(a), []rune(b))
 	na, nb := len(ra), len(rb)
 	if na == 0 {
 		return nb
@@ -314,8 +362,10 @@ func WeightedDamerau(a, b string, opts WeightOptions) float64 {
 	if na == 0 || nb == 0 {
 		return 0.0
 	}
-	if opts.TranspositionCost <= 0 {
-		opts = DefaultWeightOptions()
+	opts = sanitizeWeightOptions(opts)
+	if na < nb {
+		ra, rb = rb, ra
+		na, nb = nb, na
 	}
 
 	prev2 := make([]float64, nb+1)
@@ -378,6 +428,9 @@ func WeightedDamerau(a, b string, opts WeightOptions) float64 {
 	sim := 1.0 - prev1[nb]/maxLen
 	if sim < 0 {
 		return 0.0
+	}
+	if sim > 1 {
+		return 1.0
 	}
 	return sim
 }

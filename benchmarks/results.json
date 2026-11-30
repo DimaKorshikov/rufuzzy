@@ -1,12 +1,14 @@
 {
-  "stage": "Качество Go-ядра 0.1.0 (масштабирование индекса запланировано в v0.2.0)",
+  "stage": "Качество Go-ядра 0.1.1 (масштабирование индекса запланировано в v0.2.0)",
   "input_sha256": {
     "golden_pairs.tsv": "ea445e39d951a2d63c8f48317a8722293d6d0d6d5858bbdd0daaf4a26fab11d3",
     "wikidata_test_pairs.tsv": "63aedf4e39459a571a9f5c88acebaf0c7d814b5ec706af9a5f4b8098a7be9969",
     "wikidata_test_hard_negatives.tsv": "b8dfc20d9997eceb70601e318bf48a0602ecf2c0b2a87e510c2b25416d1a4c97",
     "yandex_geo_orgs_200k.txt": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1"
   },
-  "date": "2026-11-29",
+  "date": "2026-11-30",
+  "quality_date": "2026-11-30",
+  "scaling_date": "2026-11-29",
   "env": {
     "platform": "Linux x86_64",
     "cpu_count": 32,
@@ -62,14 +64,14 @@
       },
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 3.433,
+        "build_ms": 6.581,
         "slices": {
           "cross_script": {
             "n": 120,
-            "recall_at_1": 96.7,
+            "recall_at_1": 97.5,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.982
+            "mrr": 0.988
           },
           "exact_typo_ru": {
             "n": 50,
@@ -95,16 +97,16 @@
         },
         "overall": {
           "n": 260,
-          "recall_at_1": 96.2,
+          "recall_at_1": 96.5,
           "recall_at_5": 100,
           "recall_at_10": 100,
-          "mrr": 0.98
+          "mrr": 0.983
         }
       },
       "indexed": false,
       "key": "rufuzzy_v01",
       "license": "MIT",
-      "model": "rufuzzy 0.1.0 (Go stdlib)",
+      "model": "rufuzzy 0.1.1 (Go stdlib)",
       "type": "Фонетика EN↔RU + взвешенный Damerau + защита моделей (Go, MIT)",
       "wikidata_test": {
         "cross_by_kind": {
@@ -117,10 +119,10 @@
           },
           "big_city": {
             "n": 1176,
-            "recall_at_1": 88.9,
-            "recall_at_5": 96.5,
-            "recall_at_10": 98,
-            "mrr": 0.923
+            "recall_at_1": 89,
+            "recall_at_5": 95.9,
+            "recall_at_10": 97.6,
+            "mrr": 0.921
           },
           "brand": {
             "n": 85,
@@ -139,9 +141,9 @@
           "enterprise": {
             "n": 206,
             "recall_at_1": 67.5,
-            "recall_at_5": 78.2,
+            "recall_at_5": 78.6,
             "recall_at_10": 81.1,
-            "mrr": 0.717
+            "mrr": 0.718
           },
           "trademark": {
             "n": 151,
@@ -153,23 +155,23 @@
         },
         "cross_en_ru": {
           "corpus_size": 1735,
-          "mrr": 0.874,
+          "mrr": 0.873,
           "n": 1748,
           "recall_at_1": 83.9,
-          "recall_at_10": 93.6,
-          "recall_at_5": 91.9
+          "recall_at_10": 93.4,
+          "recall_at_5": 91.6
         },
         "pairwise": {
           "pos_n": 400,
           "neg_n": 400,
-          "roc_auc": 0.9174,
+          "roc_auc": 0.9165,
           "fpr_at_080": 4,
           "fpr_at_070": 27.3,
           "best": {
-            "f1": 89.4,
+            "f1": 89.3,
             "threshold": 0.79,
             "precision": 93.7,
-            "recall": 85.5,
+            "recall": 85.3,
             "fpr": 5.8
           }
         },
@@ -192,7 +194,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 2.48,
+        "build_ms": 3.33,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -247,7 +249,7 @@
         "fpr_080_short_confusable": 21.1,
         "fpr_080_numeric_and_role": 55.6
       },
-      "peak_rss_mb": 29.8,
+      "peak_rss_mb": 29.5,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -334,7 +336,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 0.04,
+        "build_ms": 0.06,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -389,7 +391,7 @@
         "fpr_080_short_confusable": 21.1,
         "fpr_080_numeric_and_role": 66.7
       },
-      "peak_rss_mb": 29.2,
+      "peak_rss_mb": 29.0,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -476,7 +478,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 0.03,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -618,7 +620,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 0.03,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -957,7 +959,7 @@
         "fpr_080_short_confusable": 21.1,
         "fpr_080_numeric_and_role": 55.6
       },
-      "peak_rss_mb": 28.2,
+      "peak_rss_mb": 28.0,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1044,7 +1046,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 0.04,
+        "build_ms": 0.08,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -1099,7 +1101,7 @@
         "fpr_080_short_confusable": 21.1,
         "fpr_080_numeric_and_role": 66.7
       },
-      "peak_rss_mb": 30.2,
+      "peak_rss_mb": 30.0,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1241,7 +1243,7 @@
         "fpr_080_short_confusable": 21.1,
         "fpr_080_numeric_and_role": 55.6
       },
-      "peak_rss_mb": 27.8,
+      "peak_rss_mb": 27.2,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1328,7 +1330,7 @@
       "indexed": false,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 0.05,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -1383,7 +1385,7 @@
         "fpr_080_short_confusable": 52.6,
         "fpr_080_numeric_and_role": 77.8
       },
-      "peak_rss_mb": 27.8,
+      "peak_rss_mb": 27.2,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1470,7 +1472,7 @@
       "indexed": true,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 1.11,
+        "build_ms": 1.17,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -1525,7 +1527,7 @@
         "fpr_080_short_confusable": 10.5,
         "fpr_080_numeric_and_role": 14.8
       },
-      "peak_rss_mb": 28.0,
+      "peak_rss_mb": 28.2,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1612,7 +1614,7 @@
       "indexed": true,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 2.05,
+        "build_ms": 2.13,
         "slices": {
           "cross_script": {
             "n": 120,
@@ -1667,7 +1669,7 @@
         "fpr_080_short_confusable": 0.0,
         "fpr_080_numeric_and_role": 0.0
       },
-      "peak_rss_mb": 27.8,
+      "peak_rss_mb": 27.2,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1679,7 +1681,7 @@
         },
         "ru_alias": {
           "n": 681,
-          "recall_at_1": 58.6,
+          "recall_at_1": 58.4,
           "recall_at_5": 65.8,
           "recall_at_10": 67.3,
           "mrr": 0.612,
@@ -1754,7 +1756,7 @@
       "indexed": true,
       "golden_retrieval": {
         "corpus_size": 319,
-        "build_ms": 5.16,
+        "build_ms": 6.53,
         "slices": {
           "cross_script": {
             "n": 120,

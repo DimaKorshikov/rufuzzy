@@ -6,6 +6,8 @@ import (
 )
 
 // NormalizeOptions configures entity normalization prior to phonetic encoding or scoring.
+// The zero value performs lowercasing and 'ё'->'е' folding only, without fixing homoglyphs,
+// folding diacritics, or stripping legal/domain suffixes.
 type NormalizeOptions struct {
 	// KeepYo preserves Cyrillic 'ё' instead of folding it to 'е'.
 	KeepYo bool
@@ -15,7 +17,8 @@ type NormalizeOptions struct {
 	// FoldDiacritics folds Latin diacritics and umlauts (ä->a, ö->o, ü->u, é->e, ß->ss, etc.).
 	FoldDiacritics bool
 	// StripLegalSuffixes removes common RU/EN/DE/FR organizational legal forms
-	// (ООО, АО, ПАО, ИП, ГК, ТД, Ltd, LLC, Inc, GmbH, AG, Co, etc.).
+	// (ООО, АО, ПАО, ИП, ГК, ТД, Ltd, LLC, Inc, GmbH, etc., plus trailing 2-letter
+	// corporate forms such as AG/SA/KG when preceded by a non-numeric entity token).
 	StripLegalSuffixes bool
 	// StripDomainSuffixes removes trailing web domain suffixes (.ru, .ру, .com, .рф).
 	StripDomainSuffixes bool
@@ -29,7 +32,18 @@ func DefaultNormalizeOptions() NormalizeOptions {
 	}
 }
 
-// EntityNormalizeOptions returns normalization tuned for brands, organizations, and catalog entities.
+// ProductNormalizeOptions returns normalization tuned for product titles, SKUs, and model names
+// (preserves legal-looking tokens such as "kg", "ag", "co" that can denote units or specs).
+func ProductNormalizeOptions() NormalizeOptions {
+	return NormalizeOptions{
+		FixHomoglyphs:       true,
+		FoldDiacritics:      true,
+		StripLegalSuffixes:  false,
+		StripDomainSuffixes: true,
+	}
+}
+
+// EntityNormalizeOptions returns normalization tuned for brands and organizations.
 func EntityNormalizeOptions() NormalizeOptions {
 	return NormalizeOptions{
 		FixHomoglyphs:       true,
@@ -39,19 +53,27 @@ func EntityNormalizeOptions() NormalizeOptions {
 	}
 }
 
+// legalSuffixes contains unambiguous corporate legal forms stripped from any token position
+// when at least one other token remains.
 var legalSuffixes = map[string]struct{}{
-	// Russian organizational & corporate forms
+	// Russian organizational & corporate forms (excluding ambiguous tokens like "пк")
 	"ооо": {}, "оао": {}, "зао": {}, "пао": {}, "ао": {}, "ип": {},
 	"гк": {}, "тд": {}, "нк": {}, "гмк": {}, "стд": {}, "нпо": {},
 	"нии": {}, "фгуп": {}, "муп": {}, "ано": {}, "чп": {}, "тоо": {},
-	"кфх": {}, "снт": {}, "тсж": {}, "жск": {}, "пк": {}, "од": {},
+	"кфх": {}, "снт": {}, "тсж": {}, "жск": {},
 	// International corporate legal forms
 	"ltd": {}, "limited": {}, "llc": {}, "inc": {}, "incorporated": {},
-	"corp": {}, "corporation": {}, "gmbh": {}, "ag": {}, "co": {},
-	"company": {}, "kg": {}, "bv": {}, "nv": {}, "sa": {},
-	"sas": {}, "sarl": {}, "spa": {}, "srl": {}, "oy": {}, "oyj": {},
-	"ab": {}, "as": {}, "asa": {}, "plc": {}, "lp": {}, "llp": {},
-	"kgaa": {}, "ohg": {}, "ug": {}, "pte": {},
+	"corp": {}, "corporation": {}, "gmbh": {}, "company": {},
+	"sas": {}, "sarl": {}, "spa": {}, "srl": {}, "oyj": {},
+	"asa": {}, "plc": {}, "llp": {}, "kgaa": {}, "ohg": {}, "pte": {},
+}
+
+// trailingLegalSuffixes contains short 2-letter corporate forms that may collide with units
+// or ordinary words (e.g. "5 kg"). They are stripped only from the end of a multi-token name
+// when the preceding token contains no digits and at least one alphabetic token remains.
+var trailingLegalSuffixes = map[string]struct{}{
+	"ag": {}, "co": {}, "kg": {}, "bv": {}, "nv": {}, "sa": {},
+	"oy": {}, "ab": {}, "as": {}, "lp": {}, "ug": {}, "од": {},
 }
 
 var domainSuffixes = []string{".ру", ".ru", ".рф", ".com", ".net", ".org"}
@@ -316,6 +338,42 @@ func splitRawTokens(s string, stripDomains bool) []string {
 	return tokens
 }
 
+// multiCharMeasurementUnits lists unambiguous multi-character SI/IT unit suffixes that can
+// safely be separated from an attached leading number during tokenization ("5kg" -> "5 kg",
+// "16гб" -> "16 гб", "200мл" -> "200 мл") without affecting single-letter brand/model codes
+// such as "3M", "5G", or "A4".
+var multiCharMeasurementUnits = map[string]struct{}{
+	"кг": {}, "kg": {}, "гр": {}, "мг": {}, "mg": {},
+	"мл": {}, "ml": {}, "мм": {}, "mm": {}, "см": {}, "cm": {},
+	"вт": {}, "квт": {}, "kw": {}, "мач": {}, "mah": {},
+	"гб": {}, "gb": {}, "мб": {}, "mb": {}, "тб": {}, "tb": {},
+	"гц": {}, "hz": {}, "мгц": {}, "mhz": {}, "ггц": {}, "ghz": {},
+}
+
+func splitAttachedMultiCharUnit(tok string) (num, unit string, ok bool) {
+	i := 0
+	hasDigit := false
+	for i < len(tok) {
+		ch := tok[i]
+		if ch >= '0' && ch <= '9' {
+			hasDigit = true
+			i++
+		} else if (ch == '.' || ch == '/') && hasDigit {
+			i++
+		} else {
+			break
+		}
+	}
+	if !hasDigit || i == len(tok) {
+		return "", "", false
+	}
+	suffix := tok[i:]
+	if _, exists := multiCharMeasurementUnits[suffix]; exists {
+		return tok[:i], suffix, true
+	}
+	return "", "", false
+}
+
 // Tokenize normalizes s and returns its canonical tokens.
 func Tokenize(s string, opts NormalizeOptions) []string {
 	raw := splitRawTokens(s, opts.StripDomainSuffixes)
@@ -340,17 +398,82 @@ func Tokenize(s string, opts NormalizeOptions) []string {
 		}
 	}
 	if opts.StripLegalSuffixes && len(out) > 1 {
-		filtered := make([]string, 0, len(out))
-		for _, tok := range out {
+		out = stripLegalTokens(out)
+	}
+	return out
+}
+
+func tokenHasDigit(s string) bool {
+	for _, r := range s {
+		if unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenHasLetter(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripLegalTokens(toks []string) []string {
+	cur := make([]string, len(toks))
+	copy(cur, toks)
+
+	// 1. Iteratively strip trailing ambiguous 2-letter legal forms (e.g. "Bosch GmbH & Co. KG",
+	// "Siemens AG") only when preceded by a non-numeric token and an alphabetic token remains.
+	for len(cur) > 1 {
+		last := cur[len(cur)-1]
+		if _, isTrail := trailingLegalSuffixes[last]; !isTrail {
+			break
+		}
+		prev := cur[len(cur)-2]
+		if tokenHasDigit(prev) {
+			break
+		}
+		hasAlphaPrefix := false
+		for _, t := range cur[:len(cur)-1] {
+			if tokenHasLetter(t) {
+				hasAlphaPrefix = true
+				break
+			}
+		}
+		if !hasAlphaPrefix {
+			break
+		}
+		cur = cur[:len(cur)-1]
+	}
+
+	// 2. Strip unambiguous legal forms from any position, preserving at least one token.
+	if len(cur) > 1 {
+		filtered := make([]string, 0, len(cur))
+		for _, tok := range cur {
 			if _, isLegal := legalSuffixes[tok]; !isLegal {
 				filtered = append(filtered, tok)
 			}
 		}
 		if len(filtered) > 0 {
-			out = filtered
+			cur = filtered
 		}
 	}
-	return out
+
+	// 3. One final trailing pass for forms revealed after stripping middle tokens (e.g. "Co. Ltd.").
+	for len(cur) > 1 {
+		last := cur[len(cur)-1]
+		if _, isTrail := trailingLegalSuffixes[last]; !isTrail {
+			break
+		}
+		if tokenHasDigit(cur[len(cur)-2]) {
+			break
+		}
+		cur = cur[:len(cur)-1]
+	}
+	return cur
 }
 
 // Normalize applies DefaultNormalizeOptions and returns space-joined tokens.

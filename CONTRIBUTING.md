@@ -8,11 +8,11 @@
    - `label`: `1` (одна сущность) или `0` (разные сущности, `hard_negative`);
    - `slice`: один из `exact_typo_ru`, `phonetic_ru`, `cross_script`, `multi_word_orgs`, `hard_negative`.
 2. При добавлении правила фонетики добавляйте рядом и защитный контрпример (`label=0`), чтобы не раздувать ложные склейки на коротких брендах, топонимах и номерах моделей (`iPhone 14` vs `iPhone 15`).
-3. Прогоните проверки:
+3. Прогоните локальные тесты на новой паре:
    ```bash
-   make release-check
-   make test
+   go test -v -race ./...
    ```
+   *(Если меняется `tests/golden/golden_pairs.tsv`, `make release-check` намеренно остановится на проверке SHA-256 до обновления опубликованного бенчмарка командами ниже: `make bench && make charts && make release-check`.)*
 
 ## Воспроизведение бенчмарков с конкурентами
 

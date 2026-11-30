@@ -3,6 +3,7 @@ package rufuzzy
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Unified compact ASCII phonetic alphabet shared by Cyrillic and Latin projections:
@@ -24,19 +25,19 @@ func CrossScriptKey(s string) string {
 	return keys[0]
 }
 
-// CrossScriptKeys returns 1..N compact cross-script phonetic keys for s (multi-key projection).
+// CrossScriptKeys returns 1..N compact cross-script phonetic keys for s (multi-key projection)
+// using entity normalization (strips corporate legal suffixes and web domains).
 // Latin brands with ambiguous cross-language pronunciation (e.g. ch in Bosch/Kärcher/Chanel/Chery,
 // x in Xiaomi/Electrolux, silent h in Honor/Grohe/Stihl, silent French endings in Peugeot/Renault/Tissot)
 // produce a bounded set of alternative phonetic keys without hardcoding any brand names.
 func CrossScriptKeys(s string) []string {
-	// Keep raw diacritics before folding so umlauts (ä, ö, ü) and Slavic háčeks (š, č, ž)
-	// inform phonetic projection accurately.
-	opts := NormalizeOptions{
-		FixHomoglyphs:       true,
-		FoldDiacritics:      false,
-		StripLegalSuffixes:  true,
-		StripDomainSuffixes: true,
-	}
+	return CrossScriptKeysWithOptions(s, EntityNormalizeOptions())
+}
+
+// CrossScriptKeysWithOptions returns 1..N compact cross-script phonetic keys for s respecting
+// opts (while keeping raw diacritics prior to phonetic projection so umlauts and háčeks inform sound).
+func CrossScriptKeysWithOptions(s string, opts NormalizeOptions) []string {
+	opts.FoldDiacritics = false
 	toks := Tokenize(s, opts)
 	if len(toks) == 0 {
 		return nil
@@ -95,7 +96,8 @@ func crossTokenKeys(tok string) []string {
 	if hasLat && !hasCyr {
 		return crossLatinToken(tok)
 	}
-	// Pure digits or mixed alphanumeric token
+	// Pure digits, non-Latin/non-Cyrillic scripts (e.g. CJK), or symbols pass through verbatim
+	// as a literal token so non-ASCII scripts are never silently dropped.
 	if !hasCyr && !hasLat {
 		return []string{tok}
 	}
@@ -191,6 +193,10 @@ func crossCyrillicToken(tok string) []string {
 			addOpts("N")
 		case 'р':
 			addOpts("R")
+		default:
+			if unicode.IsLetter(r) {
+				addOpts(string(r))
+			}
 		}
 	}
 
@@ -512,6 +518,10 @@ func crossLatinToken(tok string) []string {
 			addOpts("N")
 		case 'r', 'ř', 'ŕ', 'ŗ':
 			addOpts("R")
+		default:
+			if unicode.IsLetter(r) {
+				addOpts(string(r))
+			}
 		}
 	}
 
@@ -531,7 +541,7 @@ func crossMixedToken(tok string) []string {
 			if len(ks) > 0 {
 				b.WriteString(ks[0])
 			}
-		} else if unicode.IsDigit(r) {
+		} else if unicode.IsDigit(r) || unicode.IsLetter(r) {
 			b.WriteRune(r)
 		}
 	}
@@ -597,17 +607,32 @@ func compressASCII(s string) string {
 	if len(s) == 0 {
 		return ""
 	}
-	b := make([]byte, 0, len(s))
-	var prev byte
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if i > 0 && ch == prev && (ch < '0' || ch > '9') {
+	if isASCIIString(s) {
+		b := make([]byte, 0, len(s))
+		var prev byte
+		for i := 0; i < len(s); i++ {
+			ch := s[i]
+			if i > 0 && ch == prev && (ch < '0' || ch > '9') {
+				continue
+			}
+			b = append(b, ch)
+			prev = ch
+		}
+		return string(b)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	var prev rune
+	first := true
+	for _, r := range s {
+		if !first && r == prev && !unicode.IsDigit(r) {
 			continue
 		}
-		b = append(b, ch)
-		prev = ch
+		b.WriteRune(r)
+		prev = r
+		first = false
 	}
-	return string(b)
+	return b.String()
 }
 
 func isCyrVowel(r rune) bool {
@@ -707,24 +732,31 @@ func crossScriptKeysSim(ka, kb []string) float64 {
 	return best
 }
 
+const maxPhoneticTokens = 48
+
 func phoneticTokenSetSim(ta, tb []string) float64 {
-	na, nb := len(ta), len(tb)
-	if na == 0 || nb == 0 {
+	if len(ta) == 0 || len(tb) == 0 {
 		return 0.0
 	}
-	// Greedy 1-to-1 maximum-similarity token matching weighted by token lengths with
-	// a proportional penalty for unmatched token length. Each token matches at most once,
-	// preventing a single-word candidate from inflating similarity against multi-word names.
+	// Count total rune mass across ALL tokens before bounding the greedy matching matrix,
+	// so differing trailing tokens beyond maxPhoneticTokens can never produce a false 1.0 match.
 	totalLen := 0
 	for _, x := range ta {
-		totalLen += len(x)
+		totalLen += utf8.RuneCountInString(x)
 	}
 	for _, y := range tb {
-		totalLen += len(y)
+		totalLen += utf8.RuneCountInString(y)
 	}
 	if totalLen == 0 {
 		return 0.0
 	}
+	if len(ta) > maxPhoneticTokens {
+		ta = ta[:maxPhoneticTokens]
+	}
+	if len(tb) > maxPhoneticTokens {
+		tb = tb[:maxPhoneticTokens]
+	}
+	na, nb := len(ta), len(tb)
 
 	var simsStack [64]float64
 	var sims []float64
@@ -771,7 +803,7 @@ func phoneticTokenSetSim(ta, tb []string) float64 {
 					continue
 				}
 				s := sims[row+j]
-				w := len(ta[i]) + len(tb[j])
+				w := utf8.RuneCountInString(ta[i]) + utf8.RuneCountInString(tb[j])
 				if s > bestSim || (s == bestSim && w > bestWeight) {
 					bestSim = s
 					bestWeight = w
@@ -833,6 +865,15 @@ func phonInsDelCost(ch byte) float64 {
 	return 1.0
 }
 
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 func weightedASCIIKeySim(a, b string) float64 {
 	na, nb := len(a), len(b)
 	if na == 0 && nb == 0 {
@@ -840,6 +881,14 @@ func weightedASCIIKeySim(a, b string) float64 {
 	}
 	if na == 0 || nb == 0 {
 		return 0.0
+	}
+	// Non-ASCII literal tokens (e.g. CJK) are compared by runes rather than raw UTF-8 bytes.
+	if !isASCIIString(a) || !isASCIIString(b) {
+		return DamerauSimilarity(a, b)
+	}
+	if na < nb {
+		a, b = b, a
+		na, nb = nb, na
 	}
 	prev := make([]float64, nb+1)
 	curr := make([]float64, nb+1)

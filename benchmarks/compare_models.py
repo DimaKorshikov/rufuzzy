@@ -933,10 +933,17 @@ def render_results_md(payload: dict) -> str:
     meta = payload.get("datasets", {})
     pw = payload["quality"][0]["golden_pairwise"]
     golden_n = pw["pos_n"] + pw["neg_n"]
+    ru_entry = next((m for m in payload["quality"] if m["key"] == "rufuzzy_v01"), None)
+    ru_ver_tag = "v" + ru_entry["model"].split()[1] if ru_entry and len(ru_entry.get("model", "").split()) >= 2 else "базовый ориентир"
+    q_date = payload.get("quality_date") or payload["date"]
+    s_date = payload.get("scaling_date") or payload["date"]
+    date_line = f"Дата замера: **{q_date}**"
+    if payload.get("scaling") and s_date != q_date:
+        date_line = f"Дата замера качества: **{q_date}** · Масштабирование конкурентов (перенесено без изменений): **{s_date}**"
     lines: list[str] = [
-        f"# Результаты сравнения `rufuzzy` с конкурентами ({'v0.1.0' if any(m['key'] == 'rufuzzy_v01' for m in payload['quality']) else 'базовый ориентир'})",
+        f"# Результаты сравнения `rufuzzy` с конкурентами ({ru_ver_tag})",
         "",
-        f"Дата замера: **{payload['date']}** · Стадия: **{payload['stage']}** · "
+        f"{date_line} · Стадия: **{payload['stage']}** · "
         f"ОС: `{env['platform']}` · CPU потоков: `{env['cpu_count']}` · Python `{env['versions'].get('python')}`.",
         "",
         "Версии конкурентов: "
@@ -1150,6 +1157,7 @@ def main() -> int:
         quality_rows.append(res)
 
     scaling_out: dict[str, list[dict]] = {}
+    scaling_date: str | None = None
     existing_json = BENCH_DIR / "results.json"
     if args.reuse_scaling and existing_json.exists() and not args.scale:
         previous = json.loads(existing_json.read_text(encoding="utf-8"))
@@ -1157,11 +1165,13 @@ def main() -> int:
         if previous.get("input_sha256", {}).get(catalog_name) != fingerprints[catalog_name]:
             raise ValueError("Geo catalog differs from the scaling snapshot. Run --scale.")
         scaling_out = previous["scaling"]
+        scaling_date = previous.get("scaling_date") or previous.get("date")
         for rows in scaling_out.values():
             for row in rows:
                 if row["key"] == "rapidfuzz_cdist_mc":
                     row.update(p50_ms=None, p99_ms=None)
     if args.scale:
+        scaling_date = date.today().isoformat()
         sizes = [int(x.strip()) for x in args.sizes.split(",") if x.strip()]
         for sz in sizes:
             print(f"\n[bench] === Part C: Top-5 scaling on {sz:,} real organizations ===", flush=True)
@@ -1195,10 +1205,13 @@ def main() -> int:
         if ru_row is not None
         else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
     )
+    today_str = date.today().isoformat()
     payload = {
         "stage": stage_str,
         "input_sha256": fingerprints,
-        "date": date.today().isoformat(),
+        "date": today_str,
+        "quality_date": today_str,
+        "scaling_date": scaling_date or today_str,
         "env": {
             "platform": f"{platform.system()} {platform.machine()}",
             "cpu_count": os.cpu_count() or 1,

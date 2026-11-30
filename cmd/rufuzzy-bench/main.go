@@ -353,6 +353,7 @@ func evalPairwise(pos, neg []pairRow, opts rufuzzy.MatchOptions, showFP bool) pa
 		}
 	}
 	best := bestF1{FPR: 100.0}
+	bestFrac := -1.0
 	for step := 5; step < 100; step += 2 {
 		thr := float64(step) / 100.0
 		tp, fp := 0, 0
@@ -371,7 +372,8 @@ func evalPairwise(pos, neg []pairRow, opts rufuzzy.MatchOptions, showFP bool) pa
 		if prec+rec > 0 {
 			f1 = 2 * prec * rec / (prec + rec)
 		}
-		if round1(100*f1) > best.F1 {
+		if f1 > bestFrac {
+			bestFrac = f1
 			best = bestF1{
 				F1:        round1(100 * f1),
 				Threshold: thr,

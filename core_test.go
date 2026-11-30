@@ -2,6 +2,8 @@ package rufuzzy
 
 import (
 	"math"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -245,5 +247,341 @@ func TestCrossScriptMultiWordOneToOneMatching(t *testing.T) {
 	// Model modifier SE remains protected against base model collapse.
 	if s := Score("iPhone SE", "iPhone", opts).Score; s >= 0.65 {
 		t.Errorf("Score(iPhone SE, iPhone) = %.3f, want < 0.65", s)
+	}
+}
+
+func TestAuditV011GuardsAndProfiles(t *testing.T) {
+	opts := DefaultMatchOptions()
+
+	// P1#1: unit "kg" after a number and ambiguous "ПК" must not be stripped into exact collapse.
+	if s := Score("5 kg", "5", opts).Score; s >= 0.65 {
+		t.Errorf("Score(5 kg, 5) = %.3f, want < 0.65", s)
+	}
+	if s := Score("10 kg", "10", opts).Score; s >= 0.65 {
+		t.Errorf("Score(10 kg, 10) = %.3f, want < 0.65", s)
+	}
+	if s := Score("ПК Альфа", "Альфа", opts).Score; s >= 0.80 {
+		t.Errorf("Score(ПК Альфа, Альфа) = %.3f, want < 0.80", s)
+	}
+	// Legitimate corporate trailing legal suffixes still strip cleanly.
+	if s := Score("Bosch GmbH & Co. KG", "Bosch", opts).Score; s != 1.0 {
+		t.Errorf("Score(Bosch GmbH & Co. KG, Bosch) = %.3f, want 1.000", s)
+	}
+	if s := Score("Siemens AG", "Siemens", opts).Score; s != 1.0 {
+		t.Errorf("Score(Siemens AG, Siemens) = %.3f, want 1.000", s)
+	}
+	// ProductMatchOptions preserves corporate-looking tokens verbatim.
+	pOpts := ProductMatchOptions()
+	if got := NormalizeEntity("Siemens AG 5 kg", pOpts.Normalize); got != "siemens ag 5 kg" {
+		t.Errorf("ProductNormalizeOptions(Siemens AG 5 kg) = %q, want %q", got, "siemens ag 5 kg")
+	}
+	// Canonical quantity+unit binding: equivalent units match, swapped quantities or missing units are penalized,
+	// and standalone Russian preposition "в" before a Cyrillic word is not mistaken for volts.
+	if s := Score("5 kg", "5 кг", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(5 kg, 5 кг) = %.3f, want >= 0.90", s)
+	}
+	if s := Score("5kg", "5 kg", pOpts).Score; s != 1.0 {
+		t.Errorf("Score(5kg, 5 kg) = %.3f, want 1.000", s)
+	}
+	if s := Score("смесь 5kg", "смесь 5 kg", pOpts).Score; s != 1.0 {
+		t.Errorf("Score(смесь 5kg, смесь 5 kg) = %.3f, want 1.000", s)
+	}
+	if s := Score("16gb", "16 гб", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(16gb, 16 гб) = %.3f, want >= 0.90", s)
+	}
+	if s := Score("5кг", "5 kg", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(5кг, 5 kg) = %.3f, want >= 0.90", s)
+	}
+	if got := NormalizeEntity("3M 5G", pOpts.Normalize); got != "3m 5g" {
+		t.Errorf("NormalizeEntity(3M 5G) = %q, want %q (single-letter brand/tech codes preserved)", got, "3m 5g")
+	}
+	if r := Score("5см", "5 cm", pOpts); r.Breakdown.NumericPenalty != 0 {
+		t.Errorf("Score(5см, 5 cm) NumericPenalty = %.3f, want 0", r.Breakdown.NumericPenalty)
+	}
+	if s := Score("кабель 5см", "кабель 5 см", pOpts).Score; s < 0.85 {
+		t.Errorf("Score(кабель 5см, кабель 5 см) = %.3f, want >= 0.85", s)
+	}
+	if s := Score("16гб", "16 gb", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(16гб, 16 gb) = %.3f, want >= 0.90", s)
+	}
+	if s := Score("220в", "220 v", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(220в, 220 v) = %.3f, want >= 0.90", s)
+	}
+	if s := Score("16 gb", "16 гб", pOpts).Score; s < 0.90 {
+		t.Errorf("Score(16 gb, 16 гб) = %.3f, want >= 0.90", s)
+	}
+	if s := Score("16gb", "16 mb", pOpts).Score; s >= 0.80 {
+		t.Errorf("Score(16gb, 16 mb) = %.3f, want < 0.80", s)
+	}
+	if s := Score("Samsung S23", "Samsung S24", pOpts).Score; s >= 0.80 {
+		t.Errorf("Score(Samsung S23, Samsung S24) = %.3f, want < 0.80", s)
+	}
+	if s := Score("5 kg 10 g", "10 kg 5 g", pOpts).Score; s >= 0.80 {
+		t.Errorf("Score(5 kg 10 g, 10 kg 5 g) = %.3f, want < 0.80", s)
+	}
+	if s := Score("блок питания 12 в", "блок питания 12", pOpts).Score; s >= 0.80 {
+		t.Errorf("Score(блок питания 12 в, блок питания 12) = %.3f, want < 0.80", s)
+	}
+	if pPrep := Prepare("дом 5 в москве", opts); len(pPrep.UnitTokens) != 0 {
+		t.Errorf("Prepare(дом 5 в москве).UnitTokens = %v, want empty (preposition 'в' is not volts)", pPrep.UnitTokens)
+	}
+	if rPrep := Score("дом 5 в москве", "дом 5 москва", opts); rPrep.Breakdown.NumericPenalty != 0 {
+		t.Errorf("Score(дом 5 в москве, дом 5 москва) NumericPenalty = %.3f, want 0", rPrep.Breakdown.NumericPenalty)
+	}
+
+	// P1#2: cross-script short-entity initial obstruent guard (Dyson vs Tyson in both directions).
+	for _, pair := range [][2]string{{"Дайсон", "Dyson"}, {"Dyson", "Дайсон"}} {
+		if s := Score(pair[0], pair[1], opts).Score; s < 0.95 {
+			t.Errorf("Score(%q, %q) = %.3f, want >= 0.95", pair[0], pair[1], s)
+		}
+	}
+	for _, pair := range [][2]string{
+		{"Дайсон", "Tyson"}, {"Tyson", "Дайсон"},
+		{"Dyson", "Тайсон"}, {"Тайсон", "Dyson"},
+	} {
+		if s := Score(pair[0], pair[1], opts).Score; s >= 0.80 {
+			t.Errorf("Score(%q, %q) = %.3f, want < 0.80", pair[0], pair[1], s)
+		}
+	}
+
+	// P2#1: DropAdjectiveEnding measures runes, not UTF-8 bytes.
+	adjOpts := PhoneticOptions{AggressiveDevoice: true, DropAdjectiveEnding: true}
+	if got := RuMetaphoneWithOptions("ский", adjOpts); got == "" {
+		t.Errorf("RuMetaphoneWithOptions(ский, DropAdjectiveEnding=true) must not strip 4-rune word to empty")
+	}
+	if got, plain := RuMetaphoneWithOptions("майский", adjOpts), RuMetaphone("майский"); got != plain {
+		t.Errorf("7-rune word майский should not drop -ский: got %q, want %q", got, plain)
+	}
+	if got, plain := RuMetaphoneWithOptions("московский", adjOpts), RuMetaphone("московский"); got == plain || got == "" {
+		t.Errorf("10-rune word московский should drop -ский: got %q, plain %q", got, plain)
+	}
+}
+
+func TestPreparedCompatibilityAndConcurrency(t *testing.T) {
+	defOpts := DefaultMatchOptions()
+	bareOpts := MatchOptions{}
+
+	// P1#3: Prepared with disabled guards/cross-script must match Score when evaluated with defOpts.
+	pa := Prepare("iPhone 14", bareOpts)
+	pb := Prepare("iPhone 15", bareOpts)
+	wantNum := Score("iPhone 14", "iPhone 15", defOpts)
+	gotNum := ScorePrepared(pa, pb, defOpts)
+	if math.Abs(gotNum.Score-wantNum.Score) > 1e-9 || gotNum.Breakdown.NumericPenalty != wantNum.Breakdown.NumericPenalty {
+		t.Errorf("ScorePrepared with mismatched Prepare opts = %+v, want %+v", gotNum, wantNum)
+	}
+
+	px := Prepare("ксяоми", bareOpts)
+	py := Prepare("Xiaomi", bareOpts)
+	wantCross := Score("ксяоми", "Xiaomi", defOpts)
+	gotCross := ScorePrepared(px, py, defOpts)
+	if math.Abs(gotCross.Score-wantCross.Score) > 1e-9 {
+		t.Errorf("ScorePrepared cross-script recompute = %.3f, want %.3f", gotCross.Score, wantCross.Score)
+	}
+
+	// Unprepared literal struct with Raw populated still works safely.
+	gotRaw := ScorePrepared(Prepared{Raw: "ксяоми"}, Prepared{Raw: "Xiaomi"}, defOpts)
+	if math.Abs(gotRaw.Score-wantCross.Score) > 1e-9 {
+		t.Errorf("ScorePrepared raw struct = %.3f, want %.3f", gotRaw.Score, wantCross.Score)
+	}
+
+	// Bidirectional profile switching: disabling GuardNumbers / EnablePhonetic / EnableCrossScript
+	// on previously prepared entities must produce the exact same ScoreResult as fresh Score().
+	noGuardOpts := defOpts
+	noGuardOpts.GuardNumbers = false
+	noPhonOpts := defOpts
+	noPhonOpts.EnablePhonetic = false
+	noCrossOpts := defOpts
+	noCrossOpts.EnableCrossScript = false
+	prodOpts := ProductMatchOptions()
+
+	profiles := []MatchOptions{defOpts, bareOpts, noGuardOpts, noPhonOpts, noCrossOpts, prodOpts}
+	switchPairs := [][2]string{
+		{"ПК Альфа", "Альфа"},
+		{"5 kg", "5"},
+		{"5 kg", "5 кг"},
+		{"ксяоми", "Xiaomi"},
+		{"iPhone 14", "iPhone 15"},
+		{"збербанк", "сбербанк"},
+	}
+	for _, pair := range switchPairs {
+		for _, prepOpt := range profiles {
+			pa := Prepare(pair[0], prepOpt)
+			pb := Prepare(pair[1], prepOpt)
+			for _, evalOpt := range profiles {
+				want := Score(pair[0], pair[1], evalOpt)
+				got := ScorePrepared(pa, pb, evalOpt)
+				if got != want {
+					t.Errorf("ScorePrepared(%q, %q) prep=%+v eval=%+v -> %+v, want %+v",
+						pair[0], pair[1], prepOpt, evalOpt, got, want)
+				}
+			}
+		}
+	}
+
+	// Real concurrent read stress test under -race with mixed evaluation profiles on shared Prepared values.
+	corpus := []string{"Xiaomi", "Grundfos", "Kärcher", "Bosch", "Boss", "iPhone 14", "iPhone 15", "Омск", "Томск", "ПК Альфа", "Альфа", "5 kg"}
+	prepped := make([]Prepared, len(corpus))
+	for i, c := range corpus {
+		prepped[i] = Prepare(c, defOpts)
+	}
+	queries := []string{"ксяоми", "грюндфос", "iPhone 14", "омск", "ПК Альфа", "5 кг", "Казахстанская фондовая биржа"}
+	preppedQ := make([]Prepared, len(queries))
+	for i, q := range queries {
+		preppedQ[i] = Prepare(q, defOpts)
+	}
+
+	var wg sync.WaitGroup
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for iter := 0; iter < 80; iter++ {
+				evalOpt := profiles[(id+iter)%len(profiles)]
+				pq := preppedQ[(id+iter)%len(preppedQ)]
+				for _, pc := range prepped {
+					r := ScorePrepared(pq, pc, evalOpt)
+					if r.Score < 0 || r.Score > 1 || math.IsNaN(r.Score) {
+						t.Errorf("invalid score %.4f", r.Score)
+					}
+				}
+				hits := MatchTopK(queries[(id+iter)%len(queries)], corpus, 3, evalOpt)
+				if len(hits) == 0 {
+					t.Errorf("empty MatchTopK")
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func TestZeroAndBoundaryOptions(t *testing.T) {
+	// P1#4: zero MatchOptions must not falsely report disabled phonetic channels on exact match.
+	rZero := Score("тест", "тест", MatchOptions{})
+	if rZero.Score != 1.0 || rZero.Breakdown.Phonetic != 0 || rZero.Breakdown.CrossScript != 0 {
+		t.Errorf("MatchOptions{} exact breakdown = %+v, want Phonetic=0 CrossScript=0", rZero)
+	}
+
+	// Negative / NaN / Inf weights stay sanitized and bounded in [0, 1].
+	badWeights := []WeightOptions{
+		{TranspositionCost: 1, PhoneticSubCost: -1},
+		{TranspositionCost: math.NaN(), PhoneticSubCost: math.Inf(1), KeyboardSubCost: math.Inf(-1), DoubleCharCost: -5},
+		{PhoneticSubCost: 0.2}, // partial override must not zero other costs
+	}
+	for _, w := range badWeights {
+		s := WeightedDamerau("а", "о", w)
+		if s < 0 || s > 1 || math.IsNaN(s) {
+			t.Errorf("WeightedDamerau out of [0,1] for %+v: %.4f", w, s)
+		}
+		if s2 := WeightedDamerau("аб", "ба", w); s2 >= 1.0 {
+			t.Errorf("transposition should not be free for %+v: %.4f", w, s2)
+		}
+	}
+}
+
+func TestEdgeCasesLongStringsAndMatchTopK(t *testing.T) {
+	opts := DefaultMatchOptions()
+
+	// P1#5: exact known distances around 63/64/65-rune Myers boundary and long strings.
+	for _, n := range []int{63, 64, 65, 300} {
+		a := strings.Repeat("а", n)
+		b := strings.Repeat("а", n-2) + "бв"
+		if got := Levenshtein(a, b); got != 2 {
+			t.Errorf("Levenshtein(len=%d) = %d, want 2", n, got)
+		}
+		if got := Levenshtein(a, a+"г"); got != 1 {
+			t.Errorf("Levenshtein(len=%d, +1) = %d, want 1", n, got)
+		}
+	}
+	// True DamerauLevenshtein preserves mathematical exactness on long strings (> 256 runes),
+	// whereas OSADistance returns restricted alignment distance (2 vs 3 on prefix + "CA"/"ABC").
+	longA := strings.Repeat("абвг", 250) // 1000 runes
+	longB := "бавг" + strings.Repeat("абвг", 249)
+	if got := DamerauLevenshtein(longA, longB); got != 1 {
+		t.Errorf("DamerauLevenshtein(1000 runes, 1 swap) = %d, want 1", got)
+	}
+	pref := strings.Repeat("x", 254)
+	if got := DamerauLevenshtein(pref+"CA", pref+"ABC"); got != 2 {
+		t.Errorf("DamerauLevenshtein(x*254+CA, x*254+ABC) = %d, want 2 (unrestricted)", got)
+	}
+	if got := OSADistance(pref+"CA", pref+"ABC"); got != 3 {
+		t.Errorf("OSADistance(x*254+CA, x*254+ABC) = %d, want 3 (restricted)", got)
+	}
+
+	// Differing 49th phonetic token beyond maxPhoneticTokens must never yield a false 1.0 score.
+	base48Lat := strings.TrimSpace(strings.Repeat("alpha ", 48))
+	base48Cyr := strings.TrimSpace(strings.Repeat("альфа ", 48))
+	if s := CrossScriptSimilarity(base48Lat+" omega", base48Lat+" delta"); s >= 1.0 {
+		t.Errorf("CrossScriptSimilarity(49 tokens differing tail) = %.6f, want < 1.0", s)
+	}
+	if s := Score(base48Cyr+" омега", base48Lat+" delta", opts).Score; s >= 1.0 {
+		t.Errorf("Score(49 cross-script tokens differing tail) = %.6f, want < 1.0", s)
+	}
+	if s := CrossScriptSimilarity(base48Cyr+" омега", base48Lat+" omega"); s != 1.0 {
+		t.Errorf("CrossScriptSimilarity(49 identical phonetic tokens) = %.6f, want 1.0", s)
+	}
+
+	// Empty, emoji-only, invalid UTF-8, and non-ASCII CJK scripts (standalone and mixed tokens).
+	if s := Score("", "", opts).Score; s != 0 {
+		t.Errorf("Score empty = %.3f, want 0", s)
+	}
+	if s := Score("🔥🚀", "🔥🚀", opts).Score; s != 0 {
+		t.Errorf("Score emoji-only = %.3f, want 0", s)
+	}
+	badUTF := string([]byte{0xff, 0xfe, 'a', 'b', 'c'})
+	if s := Score(badUTF, "abc", opts).Score; s < 0 || s > 1 || math.IsNaN(s) {
+		t.Errorf("invalid UTF-8 score = %.3f", s)
+	}
+	if s := CrossScriptSimilarity("東京", "東京"); s != 1.0 {
+		t.Errorf("CrossScriptSimilarity(東京, 東京) = %.3f, want 1.0", s)
+	}
+	if s := CrossScriptSimilarity("東京", "大阪"); s != 0.0 {
+		t.Errorf("CrossScriptSimilarity(東京, 大阪) = %.3f, want 0.0", s)
+	}
+	if s := CrossScriptSimilarity("A東京", "A大阪"); s >= 0.70 {
+		t.Errorf("CrossScriptSimilarity(A東京, A大阪) = %.3f, want < 0.70 (mixed CJK runes preserved)", s)
+	}
+
+	// Direct public MatchTopK edge cases: k<=0, k>N, duplicates, deterministic tie-breaking, MinScore.
+	corpus := []string{"Alpha", "Beta", "Alpha", "Gamma"}
+	if got := MatchTopK("Alpha", corpus, 0, opts); got != nil {
+		t.Errorf("MatchTopK(k=0) = %v, want nil", got)
+	}
+	if got := MatchTopK("Alpha", corpus, -2, opts); got != nil {
+		t.Errorf("MatchTopK(k=-2) = %v, want nil", got)
+	}
+	if got := MatchTopK("Alpha", nil, 5, opts); got != nil {
+		t.Errorf("MatchTopK(empty corpus) = %v, want nil", got)
+	}
+	hits := MatchTopK("Alpha", corpus, 10, opts)
+	if len(hits) < 2 || hits[0].Index != 0 || hits[1].Index != 2 || hits[0].Score != 1.0 || hits[1].Score != 1.0 {
+		t.Errorf("MatchTopK tie-break/duplicates = %+v", hits)
+	}
+	strict := opts
+	strict.MinScore = 1.0
+	strictHits := MatchTopK("Alpha", corpus, 10, strict)
+	if len(strictHits) != 2 {
+		t.Errorf("MatchTopK(MinScore=1.0) len=%d, want 2", len(strictHits))
+	}
+	if emptyHits := MatchTopK("🔥🔥🔥", corpus, 5, opts); len(emptyHits) != 0 {
+		t.Errorf("MatchTopK(emoji query) len=%d, want 0", len(emptyHits))
+	}
+
+	// Symmetry on multi-word pairs with repeated words and ties.
+	symPairs := [][2]string{
+		{"Банк Банк Англии", "Bank of England"},
+		{"Казахстанская фондовая биржа", "Kazakhstan Stock Exchange"},
+		{"ООО Рога и Копыта", "Копыта и Рога"},
+	}
+	w := DefaultWeightOptions()
+	for _, p := range symPairs {
+		if s1, s2 := Score(p[0], p[1], opts).Score, Score(p[1], p[0], opts).Score; math.Abs(s1-s2) > 1e-9 {
+			t.Errorf("Score asymmetry on %q vs %q: %.6f vs %.6f", p[0], p[1], s1, s2)
+		}
+		if s1, s2 := CrossScriptSimilarity(p[0], p[1]), CrossScriptSimilarity(p[1], p[0]); math.Abs(s1-s2) > 1e-9 {
+			t.Errorf("CrossScriptSimilarity asymmetry on %q vs %q: %.6f vs %.6f", p[0], p[1], s1, s2)
+		}
+		if s1, s2 := WeightedDamerau(p[0], p[1], w), WeightedDamerau(p[1], p[0], w); math.Abs(s1-s2) > 1e-9 {
+			t.Errorf("WeightedDamerau asymmetry on %q vs %q: %.6f vs %.6f", p[0], p[1], s1, s2)
+		}
 	}
 }

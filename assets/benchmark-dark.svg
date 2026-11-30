@@ -4,24 +4,24 @@
 <text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16.8" font-weight="700" fill="#E7E3DA">Качество поиска по названиям и задержка на 200 тыс. строк</text>
 <text x="28" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.1" fill="#969B97">Изолированные процессы · Golden (325 пар) + Wikidata CC0 (1748 test EN↔RU, 0 утечек Q-ID) + Yandex Geo Reviews MIT (200k)</text>
 <rect x="688" y="15" width="248" height="26" rx="13" fill="#192B22" stroke="#77B390" stroke-opacity="0.35"/>
-<text x="812" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#77B390">rufuzzy · Wikidata RU→EN 91.9%</text>
+<text x="812" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#77B390">rufuzzy · Wikidata RU→EN 91.6%</text>
 <text x="28" y="86" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">ИНСТРУМЕНТ</text>
 <text x="222" y="86" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">GOLDEN R@5 (4 среза)</text>
 <text x="468" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">EN↔RU</text>
-<text x="556" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">WIKIDATA</text>
-<text x="650" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">FPR@0.80</text>
+<text x="556" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">WD RU→EN</text>
+<text x="650" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">GOLDEN FPR</text>
 <text x="768" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k p50</text>
 <text x="884" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k RSS</text>
 <line x1="24" y1="96" x2="936" y2="96" stroke="#2F353B" stroke-width="1"/>
 <rect x="20" y="100" width="920" height="31" rx="8" fill="#332119"/>
-<text x="28" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#DF7E58">rufuzzy 0.1.0 (Go)</text>
+<text x="28" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#DF7E58">rufuzzy 0.1.1 (Go)</text>
 <rect x="222" y="108" width="172" height="17" rx="4" fill="#24292E"/>
 <rect x="222" y="108" width="172.0" height="17" rx="4" fill="#DF7E58"/>
 <text x="387.0" y="120" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#FFFFFF">100.0%</text>
 <rect x="437" y="106" width="62" height="21" rx="10.5" fill="#192B22"/>
 <text x="468" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">100.0%</text>
 <rect x="525" y="106" width="62" height="21" rx="10.5" fill="#192B22"/>
-<text x="556" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">91.9%</text>
+<text x="556" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">91.6%</text>
 <rect x="620" y="106" width="60" height="21" rx="10.5" fill="#192B22"/>
 <text x="650" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">0.0%</text>
 <text x="768" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#969B97">—</text>
@@ -165,6 +165,6 @@
 <text x="768" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">16.0 мс</text>
 <text x="884" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E07A68">222 МБ</text>
 <rect x="20" y="505" width="920" height="40" rx="10" fill="#192B22" stroke="#77B390" stroke-opacity="0.35"/>
-<text x="34" y="521" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700" fill="#77B390">Go-ядро · Golden R@5 = 100.0%, FPR@0.80 = 0.0%, ROC-AUC = 0.9993, Wikidata EN↔RU = 91.9%</text>
+<text x="34" y="521" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#77B390">Go-ядро · Golden R@5 = 100.0% (FPR@0.80 = 0.0%) · Wikidata RU→EN = 91.6% (FPR@0.80 = 4.0%)</text>
 <text x="34" y="537" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.3" fill="#E7E3DA">*Этап v0.2.0 добавит инвертированный индекс на байтовых аренах (цель Top-5 на 200k: &lt; 1.5 мс, &lt; 80 МБ RAM) + потоковый CLI.</text>
 </svg>

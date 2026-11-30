@@ -140,8 +140,8 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         (x_name, "start", "ИНСТРУМЕНТ"),
         (x_bar, "start", "GOLDEN R@5 (4 среза)"),
         (col_cross, "middle", "EN↔RU"),
-        (col_wd, "middle", "WIKIDATA"),
-        (col_fpr, "middle", "FPR@0.80"),
+        (col_wd, "middle", "WD RU→EN"),
+        (col_fpr, "middle", "GOLDEN FPR"),
         (col_lat, "middle", "200k p50"),
         (col_rss, "middle", "200k RSS"),
     ]
@@ -222,11 +222,14 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     out.append(f'<rect x="20" y="{by}" width="{W-40}" height="40" rx="10" fill="{t["green_soft"]}" stroke="{t["green"]}" stroke-opacity="0.35"/>')
     if has_rufuzzy:
         ru = q_by_key["rufuzzy_v01"]
-        ru_auc = float(ru["golden_pairwise"]["roc_auc"])
-        ru_wd = float((ru.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        ru_g = float(ru["golden_retrieval"]["overall"]["recall_at_5"])
+        ru_fpr = float(ru["golden_pairwise"]["fpr_at_080"])
+        ru_wd_blk = ru.get("wikidata_test") or {}
+        ru_wd = float(ru_wd_blk.get("cross_en_ru", {}).get("recall_at_5", 0.0))
+        ru_wd_fpr = float((ru_wd_blk.get("pairwise") or {}).get("fpr_at_080", 0.0))
         out.append(
-            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["green"]}">'
-            f'Go-ядро · Golden R@5 = {ru["golden_retrieval"]["overall"]["recall_at_5"]:.1f}%, FPR@0.80 = {ru["golden_pairwise"]["fpr_at_080"]:.1f}%, ROC-AUC = {ru_auc:.4f}, Wikidata EN↔RU = {ru_wd:.1f}%</text>'
+            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="11.0" font-weight="700" fill="{t["green"]}">'
+            f'Go-ядро · Golden R@5 = {ru_g:.1f}% (FPR@0.80 = {ru_fpr:.1f}%) · Wikidata RU→EN = {ru_wd:.1f}% (FPR@0.80 = {ru_wd_fpr:.1f}%)</text>'
         )
         out.append(
             f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.3" fill="{t["ink"]}">'

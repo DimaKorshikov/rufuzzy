@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -106,22 +107,34 @@ def check_changelog(version: str, errors: list[str]) -> None:
 
 def check_repo_hygiene(errors: list[str]) -> None:
     try:
-        out = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True)
-        files = [line.strip() for line in out.splitlines() if line.strip()]
-    except Exception:
+        out = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+        files = [os.fsdecode(entry) for entry in out.split(b"\x00") if entry]
+    except Exception as exc:
+        errors.append(f"git ls-files failed; repository hygiene cannot be verified: {exc}")
         return
 
     forbidden_prefixes = ("private/", "benchmarks/data/", "benchmarks/cache/", "bin/", "build/", "dist/")
     forbidden_names = {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
     forbidden_suffixes = (".so", ".dylib", ".dll", ".pyc", ".egg-info")
     path_leak_re = re.compile(r"(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\Users\\)")
+    secret_patterns = [
+        ("private key block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+        ("GitHub token", re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+        ("API live key", re.compile(r"\brlm_live_[A-Za-z0-9_-]{12,}\b")),
+        ("cloud key", re.compile(r"\b(?:AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35})\b")),
+    ]
 
     for rel in files:
         p = ROOT / rel
-        if rel.startswith(forbidden_prefixes) or p.name in forbidden_names or rel.endswith(forbidden_suffixes):
+        if (
+            rel.startswith(forbidden_prefixes)
+            or p.name in forbidden_names
+            or p.name.startswith(".env")
+            or rel.endswith(forbidden_suffixes)
+        ):
             errors.append(f"Forbidden file tracked in git: {rel}")
             continue
-        if rel == "tools/release_check.py" or rel.endswith((".gz", ".png", ".jpg", ".wasm")):
+        if rel.endswith((".gz", ".png", ".jpg", ".wasm")):
             continue
         if not p.is_file():
             continue
@@ -132,6 +145,9 @@ def check_repo_hygiene(errors: list[str]) -> None:
         m = path_leak_re.search(text)
         if m:
             errors.append(f"Local absolute path leak in {rel}: {m.group(0)!r}")
+        for label, pat in secret_patterns:
+            if pat.search(text):
+                errors.append(f"Potential secret ({label}) detected in tracked file: {rel}")
 
 
 def main() -> int:
