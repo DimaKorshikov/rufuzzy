@@ -2,7 +2,7 @@
 
 В папке собраны два формата проверяемых примеров:
 
-1. **Локальные примеры (`01..07`)** на чистом Go (`stdlib`, 0 зависимостей) и bash для потокового CLI — работают полностью офлайн и автоматически запускаются в CI (`make test-examples`).
+1. **Локальные примеры (`01..09`)** на чистом Go (`stdlib`, 0 зависимостей), Python (`ctypes`) и bash для потокового CLI — работают полностью офлайн и автоматически запускаются в CI (`make test-examples`).
 2. **Jupyter-тетрадки ([`notebooks/`](notebooks/README.md))** для Google Colab и локального Jupyter — интерактивное сравнение `rufuzzy` с `RapidFuzz` и разбор индексного поиска на 200 тыс. записей.
 
 ---
@@ -16,13 +16,15 @@
 
 ---
 
-## Локальные примеры (`01..07`, без сети)
+## Локальные примеры (`01..09`, без сети)
 
-Запуск любого Go-примера или сценария CLI из корня репозитория:
+Запуск любого Go-, Python- или CLI-примера из корня репозитория:
 
 ```bash
 go run ./examples/01_phonetic_ru_and_cross_script
+go run ./examples/09_registry_hot_reload
 bash examples/07_cli_tsv_matching/pipeline.sh
+make build-capi && PYTHONPATH=python python3 examples/08_python_ctypes_bindings/demo.py
 ```
 
 | Пример | Язык | Что показывает |
@@ -34,3 +36,5 @@ bash examples/07_cli_tsv_matching/pipeline.sh
 | [`05_index_top_k_and_breakdown`](05_index_top_k_and_breakdown/) | Go | Построение инвертированного индекса на байтовых аренах (`BuildIndex`), статистика памяти (`Stats`), поиск Top-K (`Search`) с разбором оценки и параллельный пакетный поиск (`SearchBatch`) |
 | [`06_index_save_load`](06_index_save_load/) | Go | Атомарное сохранение (`Save`) и потоковая загрузка (`LoadIndex`) бинарного индекса `.rfz` с проверкой SHA-256 и контролем идентичности выдачи |
 | [`07_cli_tsv_matching`](07_cli_tsv_matching/) | CLI / Bash | Сборка бинарного CLI `cmd/rufuzzy`, индексация TSV-справочника (`rufuzzy index`) и потоковый многопоточный поиск с сохранением порядка строк (`rufuzzy match`) |
+| [`08_python_ctypes_bindings`](08_python_ctypes_bindings/) | Python | Локальный `RuFuzzy` / `RuFuzzyIndex` через C-ABI (`ctypes`, `.rfz`, `search_batch`, проверка версий, профилей и компактных артикулов) |
+| [`09_registry_hot_reload`](09_registry_hot_reload/) | Go | Многоиндексный потокобезопасный `Registry`, атомарное обновление индекса `.rfz`, `SearchBatch` с `context.WithTimeout`, отпечатки `Fingerprint()` и статистика лимитов |

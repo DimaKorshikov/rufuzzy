@@ -905,9 +905,182 @@ def run_rufuzzy_go_scale(worker_key: str, catalog_size: int, n_queries: int) -> 
         return run_info
 
 
+def run_rufuzzy_python_scale_child(worker_key: str, idx_path: str, queries_path: str) -> dict:
+    """Clean Python subprocess: load .rfz via ctypes and measure latency/QPS/RSS without catalog copy."""
+    sys.path.insert(0, str(ROOT / "python"))
+    from rufuzzy import RuFuzzyIndex, version_info
+
+    ru_ver = str(version_info()["library_version"])
+
+    q_rows: list[tuple[int, str, str]] = []
+    for line in Path(queries_path).read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            q_rows.append((int(parts[0]), parts[1].lower(), parts[2]))
+
+    t_load0 = time.perf_counter()
+    idx = RuFuzzyIndex.load(idx_path)
+    load_ms = (time.perf_counter() - t_load0) * 1000.0
+    catalog_size = len(idx)
+    base_rss = current_rss_mb()
+
+    try:
+        if worker_key == "rufuzzy_py_batch":
+            queries = [q for _, _, q in q_rows]
+            # Warm-up
+            _ = idx.search_batch(queries[:2], top_k=5, workers=0)
+            t0 = time.perf_counter()
+            batch_hits = idx.search_batch(queries, top_k=5, workers=0)
+            dt_s = time.perf_counter() - t0
+            mean_ms = (dt_s * 1000.0) / max(1, len(queries))
+            non_empty = 0
+            hits5 = 0
+            for (exp_id, exp_low, _), hits in zip(q_rows, batch_hits):
+                if hits:
+                    non_empty += 1
+                    if any(h.index == exp_id or h.text.lower() == exp_low for h in hits):
+                        hits5 += 1
+            peak_rss = max(peak_rss_mb(), base_rss)
+            return {
+                "key": "rufuzzy_py_batch",
+                "model": f"rufuzzy {ru_ver} Python batch (all cores)",
+                "catalog_size": catalog_size,
+                "n_queries": len(q_rows),
+                "load_ms": round(load_ms, 1),
+                "base_rss_mb": base_rss,
+                "peak_rss_mb": peak_rss,
+                "p50_ms": None,
+                "p99_ms": None,
+                "mean_ms": round(mean_ms, 2),
+                "qps": round(len(q_rows) / max(1e-9, dt_s), 1),
+                "non_empty_pct": round(100.0 * non_empty / max(1, len(q_rows)), 1),
+                "top5_hit_pct": round(100.0 * hits5 / max(1, len(q_rows)), 1),
+            }
+
+        # Single-thread ctypes per-query search
+        _ = idx.search(q_rows[0][2], top_k=5)
+        lat_ms: list[float] = []
+        non_empty = 0
+        hits5 = 0
+        t_all0 = time.perf_counter()
+        for exp_id, exp_low, q in q_rows:
+            tq0 = time.perf_counter()
+            hits = idx.search(q, top_k=5)
+            lat_ms.append((time.perf_counter() - tq0) * 1000.0)
+            if hits:
+                non_empty += 1
+                if any(h.index == exp_id or h.text.lower() == exp_low for h in hits):
+                    hits5 += 1
+        dt_s = time.perf_counter() - t_all0
+        peak_rss = max(peak_rss_mb(), base_rss)
+        return {
+            "key": "rufuzzy_py_ctypes",
+            "model": f"rufuzzy {ru_ver} Python ctypes (1 поток)",
+            "catalog_size": catalog_size,
+            "n_queries": len(q_rows),
+            "load_ms": round(load_ms, 1),
+            "base_rss_mb": base_rss,
+            "peak_rss_mb": peak_rss,
+            "p50_ms": round(percentile(lat_ms, 50), 2),
+            "p99_ms": round(percentile(lat_ms, 99), 2),
+            "mean_ms": round(statistics.mean(lat_ms), 2),
+            "qps": round(len(q_rows) / max(1e-9, dt_s), 1),
+            "non_empty_pct": round(100.0 * non_empty / max(1, len(q_rows)), 1),
+            "top5_hit_pct": round(100.0 * hits5 / max(1, len(q_rows)), 1),
+        }
+    finally:
+        idx.close()
+
+
+def run_rufuzzy_python_scale(worker_key: str, catalog_size: int, n_queries: int) -> dict:
+    """Build .rfz in Go and measure clean-process Python ctypes LoadIndex + search."""
+    import shutil
+    import tempfile
+
+    go_bin = shutil.which("go") or str(Path.home() / ".local" / "bin" / "go")
+    if not Path(go_bin).exists():
+        raise RuntimeError("go binary not found for rufuzzy python scale worker")
+
+    sys_name = platform.system()
+    lib_name = "rufuzzy.dll" if sys_name == "Windows" else ("librufuzzy.dylib" if sys_name == "Darwin" else "librufuzzy.so")
+    lib_path = ROOT / "python" / "rufuzzy" / lib_name
+    go_sources = list(ROOT.glob("*.go")) + list((ROOT / "capi").glob("*.go"))
+    newest_src = max((p.stat().st_mtime for p in go_sources), default=0.0)
+    if not lib_path.is_file() or lib_path.stat().st_mtime < newest_src:
+        subprocess.run(
+            [go_bin, "build", "-trimpath", "-buildmode=c-shared", "-ldflags=-s -w", "-o", str(lib_path), "./capi"],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        hdr = lib_path.with_suffix(".h")
+        if hdr.exists():
+            hdr.unlink()
+
+    catalog = load_geo_catalog(catalog_size)
+    if not catalog:
+        raise RuntimeError("Yandex Geo Reviews catalog missing")
+    q_rows = build_scale_queries(catalog, n_queries)
+
+    with tempfile.TemporaryDirectory(prefix="rufuzzy-pyscale-") as tmpdir:
+        tmp = Path(tmpdir)
+        bin_path = tmp / "rufuzzy-bench"
+        idx_path = tmp / f"geo_{catalog_size}.rfz"
+        q_path = tmp / "queries.tsv"
+        q_path.write_text(
+            "\n".join(f"{exp_id}\t{exp_txt}\t{q}" for exp_id, exp_txt, q in q_rows) + "\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [go_bin, "build", "-o", str(bin_path), "./cmd/rufuzzy-bench"],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        build_proc = subprocess.run(
+            [
+                str(bin_path),
+                "-mode=scale-build",
+                f"-catalog={DATA_DIR / 'yandex_geo_orgs_200k.txt'}",
+                f"-catalog-size={catalog_size}",
+                f"-index-out={idx_path}",
+            ],
+            cwd=str(ROOT),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        build_info = json.loads(build_proc.stdout.strip().splitlines()[-1])
+
+        run_info = spawn_worker(
+            [
+                "--worker",
+                worker_key,
+                "--mode",
+                "py-scale-load",
+                "--index-in",
+                str(idx_path),
+                "--queries-in",
+                str(q_path),
+            ]
+        )
+        run_info["build_ms"] = build_info["build_ms"]
+        run_info["save_ms"] = build_info["save_ms"]
+        run_info["file_mb"] = build_info["file_mb"]
+        run_info["total_postings"] = build_info["total_postings"]
+        run_info["build_peak_rss_mb"] = build_info["build_peak_rss_mb"]
+        return run_info
+
+
 def run_scale_worker(worker_key: str, catalog_size: int, n_queries: int) -> dict:
     if worker_key in ("rufuzzy_v01", "rufuzzy_v02_batch"):
         return run_rufuzzy_go_scale(worker_key, catalog_size, n_queries)
+    if worker_key in ("rufuzzy_py_ctypes", "rufuzzy_py_batch"):
+        return run_rufuzzy_python_scale(worker_key, catalog_size, n_queries)
 
     catalog = load_geo_catalog(catalog_size)
     if not catalog:
@@ -1265,7 +1438,7 @@ def render_results_md(payload: dict) -> str:
     lines += [
         "---",
         "",
-        "Для пакетных режимов (`rufuzzy Index batch`, `RapidFuzz cdist`) сохранены пропускная способность и среднее время на запрос в пакете (`mean_ms` в JSON). "
+        "Для пакетных режимов (`rufuzzy Index batch`, `rufuzzy Python batch`, `RapidFuzz cdist`) сохранены пропускная способность и среднее время на запрос в пакете (`mean_ms` в JSON). "
         "Для остальных методов число запросов приведено в `n_queries`. У самых медленных Python-обёрток на 200k это 2–3 запроса из начала общего пула, поэтому `p99` для них нестабилен. "
         "`Base RSS` и `Peak RSS` измерены из одного источника (`/proc/self/status`: `VmRSS` / `VmHWM`) в изолированных подпроцессах.",
         "",
@@ -1298,6 +1471,8 @@ QUALITY_WORKERS = [
 SCALE_WORKERS = [
     "rufuzzy_v01",
     "rufuzzy_v02_batch",
+    "rufuzzy_py_ctypes",
+    "rufuzzy_py_batch",
     "rapidfuzz_anyascii_ratio",
     "rapidfuzz_wratio",
     "rapidfuzz_ratio",
@@ -1316,9 +1491,11 @@ SCALE_WORKERS = [
 def main() -> int:
     ap = argparse.ArgumentParser(description="rufuzzy reproducible competitor benchmark")
     ap.add_argument("--worker", help="Internal isolated worker key")
-    ap.add_argument("--mode", choices=["quality", "scale"], default="quality")
+    ap.add_argument("--mode", choices=["quality", "scale", "py-scale-load"], default="quality")
     ap.add_argument("--catalog-size", type=int, default=10_000)
     ap.add_argument("--n-queries", type=int, default=100)
+    ap.add_argument("--index-in", default="", help="Internal .rfz path for py-scale-load")
+    ap.add_argument("--queries-in", default="", help="Internal queries TSV path for py-scale-load")
     ap.add_argument("--scale", action="store_true", help="Also run 10k / 50k / 200k scaling benchmarks")
     ap.add_argument("--reuse-scaling", action="store_true", help="Reuse existing scaling block from results.json")
     ap.add_argument("--sizes", default="10000,50000,200000", help="Comma-separated scaling catalog sizes")
@@ -1327,6 +1504,8 @@ def main() -> int:
     if args.worker:
         if args.mode == "quality":
             res = run_quality_worker(args.worker)
+        elif args.mode == "py-scale-load":
+            res = run_rufuzzy_python_scale_child(args.worker, args.index_in, args.queries_in)
         else:
             res = run_scale_worker(args.worker, args.catalog_size, args.n_queries)
         print(json.dumps(res, ensure_ascii=False))
@@ -1405,13 +1584,21 @@ def main() -> int:
         any(r["key"] == "rufuzzy_v01" for r in rows)
         for rows in scaling_out.values()
     )
+    has_py_scale = any(
+        any(r["key"] == "rufuzzy_py_ctypes" for r in rows)
+        for rows in scaling_out.values()
+    )
     stage_str = (
-        f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
-        if has_ru_scale
+        f"Go-ядро, байтовый индекс и Python ctypes {ru_ver} (качество + масштабирование 10k/50k/200k)"
+        if has_ru_scale and has_py_scale
         else (
-            f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
-            if ru_row is not None
-            else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+            f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
+            if has_ru_scale
+            else (
+                f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
+                if ru_row is not None
+                else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+            )
         )
     )
     today_str = date.today().isoformat()

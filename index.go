@@ -1,6 +1,7 @@
 package rufuzzy
 
 import (
+	"context"
 	"math"
 	"runtime"
 	"sort"
@@ -70,6 +71,9 @@ type Index struct {
 	crossGramIdx postingTable
 
 	scratchPool sync.Pool
+
+	fpOnce sync.Once
+	fpHex  string
 }
 
 type scoredCand struct {
@@ -181,7 +185,7 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 		idx.rawArena = append(idx.rawArena, raw...)
 
 		rawTokens := Tokenize(raw, opts.Match.Normalize)
-		tokens := expandAttachedQuantityTokens(rawTokens)
+		tokens := compactModelCodeTokens(expandAttachedQuantityTokens(rawTokens))
 		norm := strings.Join(tokens, " ")
 		if uint64(len(norm)) > uint64(maxIndexArenaBytes)-uint64(len(idx.normArena)) {
 			panic("rufuzzy: normalized corpus text exceeds 2 GiB addressable index arena limit")
@@ -204,6 +208,18 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			normOff: normOff,
 			normLen: uint32(len(norm)),
 			flags:   packDocFlags(hasCyr, hasLat, singleWord, hasPrepDlya, hasDigit, hasGuard, runeLen),
+		}
+	}
+
+	// Shrink normArena when normalization heavily reduced size (e.g. whitespace-only inputs)
+	// so retained heap capacity stays close to live bytes.
+	if cap(idx.normArena) > len(idx.normArena)+4096 {
+		if len(idx.normArena) == 0 {
+			idx.normArena = nil
+		} else {
+			compact := make([]byte, len(idx.normArena))
+			copy(compact, idx.normArena)
+			idx.normArena = compact
 		}
 	}
 
@@ -366,6 +382,20 @@ func (idx *Index) Stats() IndexStats {
 		CrossGramKeys: len(idx.crossGramIdx.entries),
 		TotalPostings: totalPostings,
 	}
+}
+
+// retainedBytes64 computes the actual backing-array capacity retained by the index
+// strictly in int64 arithmetic (safe on 32-bit platforms and for Registry memory budgets).
+func (idx *Index) retainedBytes64() (arenaCap int64, postingCap int64) {
+	if idx == nil {
+		return 0, 0
+	}
+	arenaCap = int64(cap(idx.docs))*20 + int64(cap(idx.rawArena)) + int64(cap(idx.normArena))
+	postingCap = idx.trigramIdx.capByteSize64() +
+		idx.ruMetaIdx.capByteSize64() +
+		idx.crossKeyIdx.capByteSize64() +
+		idx.crossGramIdx.capByteSize64()
+	return arenaCap, postingCap
 }
 
 // prepareDocFromArena reconstructs a lightweight Prepared value directly from the immutable
@@ -591,8 +621,29 @@ func (idx *Index) Search(query string, k int) []MatchResult {
 // (for example, overriding MinScore or toggling guards per request without rebuilding the index).
 // Safe for concurrent calls.
 func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) []MatchResult {
+	res, _ := idx.searchInternal(nil, query, k, evalOpts)
+	return res
+}
+
+// SearchContext behaves like SearchWithOptions, honoring ctx cancellation/deadlines so HTTP API
+// handlers can abort long-running searches cleanly without leaking scratch buffers.
+func (idx *Index) SearchContext(ctx context.Context, query string, k int, evalOpts MatchOptions) ([]MatchResult, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return idx.searchInternal(ctx, query, k, evalOpts)
+}
+
+func (idx *Index) searchInternal(ctx context.Context, query string, k int, evalOpts MatchOptions) ([]MatchResult, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	if idx == nil || k <= 0 || len(idx.docs) == 0 {
-		return nil
+		return nil, nil
 	}
 	if k > len(idx.docs) {
 		k = len(idx.docs)
@@ -600,7 +651,7 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 	evalOpts.Weights = sanitizeWeightOptions(evalOpts.Weights)
 	pq := Prepare(query, evalOpts)
 	if pq.Norm == "" {
-		return nil
+		return nil, nil
 	}
 
 	qIdx := pq
@@ -646,6 +697,11 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 		})
 		scanRarestFirst(sc, lists, 6, 3000)
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 
 	// Channel 2: Russian Metaphone full & per-word exact keys.
 	if len(idx.ruMetaIdx.entries) > 0 && qIdx.RuMeta != "" {
@@ -666,6 +722,11 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 				}
 			}
 			scanRarestFirst(sc, lists, 4, 2000)
+		}
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 	}
 
@@ -695,6 +756,11 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 		)
 		scanRarestFirst(sc, wordLists, 4, 2000)
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 
 	// Channel 4: cross-script phonetic 3/4-grams (rarest-first with work budget).
 	if len(idx.crossGramIdx.entries) > 0 && len(qIdx.CrossKeys) > 0 {
@@ -712,7 +778,7 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 	}
 
 	if len(sc.touched) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	capN := effectiveCandidateCap(idx.opts.CandidateCap, k, len(idx.docs))
@@ -737,7 +803,12 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 	sc.cands = cands
 
 	results := make([]MatchResult, 0, min(len(cands), k))
-	for _, c := range cands {
+	for i, c := range cands {
+		if ctx != nil && i&7 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		docID := int(c.id)
 		pd := idx.prepareDocFromArena(docID, pq, evalOpts)
 		sr := ScorePrepared(pq, pd, evalOpts)
@@ -760,7 +831,7 @@ func (idx *Index) SearchWithOptions(query string, k int, evalOpts MatchOptions) 
 	if len(results) > k {
 		results = results[:k]
 	}
-	return results
+	return results, nil
 }
 
 func candBetter(a, b scoredCand) bool {
@@ -803,13 +874,32 @@ func candHeapDown(h []scoredCand, i int) {
 // SearchBatch executes Search across queries in parallel using up to workers goroutines
 // while preserving the exact input query order. If workers <= 0, runtime.GOMAXPROCS(0) is used.
 func (idx *Index) SearchBatch(queries []string, k int, workers int) [][]MatchResult {
+	if idx == nil {
+		if len(queries) == 0 {
+			return nil
+		}
+		return make([][]MatchResult, len(queries))
+	}
+	res, _ := idx.SearchBatchContext(context.Background(), queries, k, workers, idx.opts.Match)
+	return res
+}
+
+// SearchBatchContext executes SearchContext across queries in parallel using up to workers
+// goroutines while preserving input order and aborting promptly when ctx is canceled or times out.
+func (idx *Index) SearchBatchContext(ctx context.Context, queries []string, k, workers int, evalOpts MatchOptions) ([][]MatchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	n := len(queries)
 	if n == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make([][]MatchResult, n)
 	if idx == nil || k <= 0 || len(idx.docs) == 0 {
-		return out
+		return out, nil
 	}
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -822,12 +912,18 @@ func (idx *Index) SearchBatch(queries []string, k int, workers int) [][]MatchRes
 	}
 	if workers == 1 {
 		for i, q := range queries {
-			out[i] = idx.Search(q, k)
+			hits, err := idx.searchInternal(ctx, q, k, evalOpts)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = hits
 		}
-		return out
+		return out, nil
 	}
 
 	var wg sync.WaitGroup
+	var errOnce sync.Once
+	var firstErr error
 	chunk := (n + workers - 1) / workers
 	for w := 0; w < workers; w++ {
 		lo := w * chunk
@@ -839,10 +935,22 @@ func (idx *Index) SearchBatch(queries []string, k int, workers int) [][]MatchRes
 		go func(start, end int) {
 			defer wg.Done()
 			for i := start; i < end; i++ {
-				out[i] = idx.Search(queries[i], k)
+				if err := ctx.Err(); err != nil {
+					errOnce.Do(func() { firstErr = err })
+					return
+				}
+				hits, err := idx.searchInternal(ctx, queries[i], k, evalOpts)
+				if err != nil {
+					errOnce.Do(func() { firstErr = err })
+					return
+				}
+				out[i] = hits
 			}
 		}(lo, hi)
 	}
 	wg.Wait()
-	return out
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
 }

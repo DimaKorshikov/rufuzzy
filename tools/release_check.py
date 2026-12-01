@@ -50,10 +50,19 @@ def check_versions(errors: list[str]) -> tuple[str, int, int, int]:
 
     py_init_path = ROOT / "python" / "rufuzzy" / "__init__.py"
     if py_init_path.exists():
-        m_init = re.search(r'(?m)^__version__\s*=\s*"([^"]+)"', py_init_path.read_text(encoding="utf-8"))
+        py_init_txt = py_init_path.read_text(encoding="utf-8")
+        m_init = re.search(r'(?m)^__version__\s*=\s*"([^"]+)"', py_init_txt)
         init_ver = m_init.group(1) if m_init else ""
         if init_ver != go_ver:
             errors.append(f"Version mismatch: version.go={go_ver!r} != python/rufuzzy/__init__.py={init_ver!r}")
+        for py_const, go_val in (
+            ("EXPECTED_ABI_VERSION", go_abi),
+            ("EXPECTED_INDEX_SCHEMA_VERSION", go_idx),
+            ("EXPECTED_PHONETIC_RULES_VERSION", go_pho),
+        ):
+            m_c = re.search(rf"(?m)^{py_const}\s*=\s*(\d+)", py_init_txt)
+            if not m_c or int(m_c.group(1)) != go_val:
+                errors.append(f"Contract mismatch: version.go={go_val} != python/rufuzzy/__init__.py {py_const}")
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if go_ver not in readme:

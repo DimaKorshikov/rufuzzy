@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -133,26 +134,26 @@ type sectionDesc struct {
 	len uint64
 }
 
-// WriteTo serializes the index into a canonical, self-verifying binary stream (IndexSchemaVersion=1)
-// with a SHA-256 integrity checksum covering both header metadata and all arena/posting sections.
-func (idx *Index) WriteTo(w io.Writer) (int64, error) {
+func buildHeaderAndHash(idx *Index) ([indexHeaderSize]byte, [indexSectionCount * indexSectionRecSz]byte, error) {
+	var header [indexHeaderSize]byte
+	var secTable [indexSectionCount * indexSectionRecSz]byte
 	if idx == nil {
-		return 0, fmt.Errorf("%w: nil index", ErrInvalidIndex)
+		return header, secTable, fmt.Errorf("%w: nil index", ErrInvalidIndex)
 	}
 	if uint64(len(idx.docs)) > uint64(maxIndexArenaBytes/20) {
-		return 0, fmt.Errorf("%w: document count exceeds addressable limit", ErrInvalidIndex)
+		return header, secTable, fmt.Errorf("%w: document count exceeds addressable limit", ErrInvalidIndex)
 	}
 	if uint64(len(idx.rawArena)) > maxIndexArenaBytes || uint64(len(idx.normArena)) > maxIndexArenaBytes {
-		return 0, fmt.Errorf("%w: arena exceeds addressable limit", ErrInvalidIndex)
+		return header, secTable, fmt.Errorf("%w: arena exceeds addressable limit", ErrInvalidIndex)
 	}
 	for _, pt := range []*postingTable{&idx.trigramIdx, &idx.ruMetaIdx, &idx.crossKeyIdx, &idx.crossGramIdx} {
 		if uint64(len(pt.entries)) > uint64(maxIndexArenaBytes/16) || uint64(len(pt.postings)) > uint64(maxIndexArenaBytes/4) {
-			return 0, fmt.Errorf("%w: posting table exceeds addressable limit", ErrInvalidIndex)
+			return header, secTable, fmt.Errorf("%w: posting table exceeds addressable limit", ErrInvalidIndex)
 		}
 	}
 	if idx.opts.CandidateCap < 0 || uint64(idx.opts.CandidateCap) > math.MaxInt32 ||
 		idx.opts.MaxPostingDF < 0 || uint64(idx.opts.MaxPostingDF) > math.MaxInt32 {
-		return 0, fmt.Errorf("%w: index options out of 32-bit range", ErrInvalidIndex)
+		return header, secTable, fmt.Errorf("%w: index options out of 32-bit range", ErrInvalidIndex)
 	}
 
 	sectionLens := [indexSectionCount]uint64{
@@ -174,12 +175,11 @@ func (idx *Index) WriteTo(w io.Writer) (int64, error) {
 	for i := 0; i < indexSectionCount; i++ {
 		sections[i] = sectionDesc{off: curOff, len: sectionLens[i]}
 		if sectionLens[i] > math.MaxUint64-curOff {
-			return 0, fmt.Errorf("%w: index byte size overflow", ErrInvalidIndex)
+			return header, secTable, fmt.Errorf("%w: index byte size overflow", ErrInvalidIndex)
 		}
 		curOff += sectionLens[i]
 	}
 
-	var header [indexHeaderSize]byte
 	copy(header[0:8], indexFileMagic[:])
 	binary.LittleEndian.PutUint32(header[8:12], uint32(IndexSchemaVersion))
 	binary.LittleEndian.PutUint32(header[12:16], uint32(PhoneticRulesVersion))
@@ -200,24 +200,50 @@ func (idx *Index) WriteTo(w io.Writer) (int64, error) {
 	binary.LittleEndian.PutUint64(header[64:72], math.Float64bits(minScore))
 	// Bytes [72:96] stay zero (reserved).
 
-	var secTable [indexSectionCount * indexSectionRecSz]byte
 	for i, s := range sections {
 		base := i * indexSectionRecSz
 		binary.LittleEndian.PutUint64(secTable[base:base+8], s.off)
 		binary.LittleEndian.PutUint64(secTable[base+8:base+16], s.len)
 	}
 
-	// Pass 1: stream SHA-256 over header[0:96] + section table + all sections without copying
-	// the full index into a second contiguous buffer.
 	h := sha256.New()
 	_, _ = h.Write(header[:indexHeaderHashOff])
 	_, _ = h.Write(secTable[:])
 	if _, err := writeAllSections(h, idx); err != nil {
-		return 0, err
+		return header, secTable, err
 	}
 	copy(header[indexHeaderHashOff:indexHeaderSize], h.Sum(nil))
+	return header, secTable, nil
+}
 
-	// Pass 2: emit header, section table, and all sections to w.
+// Fingerprint returns the deterministic 64-character hex SHA-256 checksum of the index's
+// canonical binary representation (header, schema/rules versions, options, arenas, and postings).
+// For indexes loaded from .rfz files, Fingerprint is O(1) and matches the file checksum bit-for-bit.
+func (idx *Index) Fingerprint() string {
+	if idx == nil {
+		return ""
+	}
+	idx.fpOnce.Do(func() {
+		if idx.fpHex != "" {
+			return
+		}
+		hdr, _, err := buildHeaderAndHash(idx)
+		if err != nil {
+			return
+		}
+		idx.fpHex = hex.EncodeToString(hdr[indexHeaderHashOff:indexHeaderSize])
+	})
+	return idx.fpHex
+}
+
+// WriteTo serializes the index into a canonical, self-verifying binary stream (IndexSchemaVersion=1)
+// with a SHA-256 integrity checksum covering both header metadata and all arena/posting sections.
+func (idx *Index) WriteTo(w io.Writer) (int64, error) {
+	header, secTable, err := buildHeaderAndHash(idx)
+	if err != nil {
+		return 0, err
+	}
+
 	var total int64
 	n1, err := w.Write(header[:])
 	total += int64(n1)
@@ -500,6 +526,8 @@ func LoadIndexFile(f *os.File) (*Index, error) {
 		return nil, fmt.Errorf("%w: index file modified during load (SHA-256 mismatch)", ErrCorruptedIndex)
 	}
 
+	idx.fpHex = hex.EncodeToString(meta.expectedHash[:])
+	idx.fpOnce.Do(func() {})
 	idx.initScratchPool()
 	return idx, nil
 }
@@ -847,6 +875,8 @@ func LoadIndexMemory(data []byte) (*Index, error) {
 	idx.crossKeyIdx = decodePostingSection(data[sections[7].off:sections[7].off+sections[7].len], data[sections[8].off:sections[8].off+sections[8].len])
 	idx.crossGramIdx = decodePostingSection(data[sections[9].off:sections[9].off+sections[9].len], data[sections[10].off:sections[10].off+sections[10].len])
 
+	idx.fpHex = hex.EncodeToString(meta.expectedHash[:])
+	idx.fpOnce.Do(func() {})
 	idx.initScratchPool()
 	return idx, nil
 }

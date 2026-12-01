@@ -93,6 +93,10 @@ func (t *postingTable) byteSize() int {
 	return len(t.entries)*16 + len(t.postings)*4
 }
 
+func (t *postingTable) capByteSize64() int64 {
+	return int64(cap(t.entries))*16 + int64(cap(t.postings))*4
+}
+
 // fnv64Tagged computes a 64-bit FNV-1a hash prefixed with a domain tag byte.
 func fnv64Tagged(tag byte, s string) uint64 {
 	const (

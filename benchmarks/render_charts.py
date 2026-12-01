@@ -288,17 +288,28 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         ru_wd_fpr = float((ru_wd_blk.get("pairwise") or {}).get("fpr_at_080", 0.0))
         ru_s200 = s200_by_key["rufuzzy_v01"]
         ru_b200 = s200_by_key.get("rufuzzy_v02_batch")
+        ru_py = s200_by_key.get("rufuzzy_py_ctypes")
+        ru_py_b = s200_by_key.get("rufuzzy_py_batch")
         batch_part = f" · пакет (все ядра): {ru_b200['qps']:.0f} запр/с" if ru_b200 else ""
         out.append(
-            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="10.8" font-weight="700" fill="{t["green"]}">'
-            f'Index (200k, 1 поток, LoadIndex): p50 = {ru_s200["p50_ms"]:.2f} мс · {ru_s200["qps"]:.0f} запр/с · '
-            f'пик RSS {ru_s200["peak_rss_mb"]:.1f} МБ (база {ru_s200["base_rss_mb"]:.1f} МБ){batch_part}</text>'
+            f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="10.6" font-weight="700" fill="{t["green"]}">'
+            f'Go Index (200k, LoadIndex): p50 = {ru_s200["p50_ms"]:.2f} мс · {ru_s200["qps"]:.0f} запр/с · '
+            f'пик {ru_s200["peak_rss_mb"]:.1f} МБ (база {ru_s200["base_rss_mb"]:.1f} МБ){batch_part}</text>'
         )
-        out.append(
-            f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.2" fill="{t["ink"]}">'
-            f'Полный перебор MatchTopK (малые каталоги): Golden R@5 = {ru_g:.1f}% (FPR = {ru_fpr:.1f}%) · '
-            f'Wikidata RU→EN = {ru_wd:.1f}% (FPR = {ru_wd_fpr:.1f}%)</text>'
-        )
+        if ru_py:
+            py_batch_part = f" · пакет {ru_py_b['qps']:.0f} запр/с" if ru_py_b else ""
+            out.append(
+                f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.0" fill="{t["ink"]}">'
+                f'Python ctypes (200k): p50 = {ru_py["p50_ms"]:.2f} мс · {ru_py["qps"]:.0f} запр/с · '
+                f'пик {ru_py["peak_rss_mb"]:.1f} МБ{py_batch_part} · '
+                f'MatchTopK: Golden {ru_g:.1f}% · WD {ru_wd:.1f}% (FPR {ru_wd_fpr:.1f}%)</text>'
+            )
+        else:
+            out.append(
+                f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.2" fill="{t["ink"]}">'
+                f'Полный перебор MatchTopK (малые каталоги): Golden R@5 = {ru_g:.1f}% (FPR = {ru_fpr:.1f}%) · '
+                f'Wikidata RU→EN = {ru_wd:.1f}% (FPR = {ru_wd_fpr:.1f}%)</text>'
+            )
     elif has_rufuzzy and ru_entry is not None:
         ru_g = float(ru_entry["golden_retrieval"]["overall"]["recall_at_5"])
         ru_fpr = float(ru_entry["golden_pairwise"]["fpr_at_080"])
@@ -333,10 +344,10 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
         "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.2.0</text>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.3.0</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>',
-        f'<rect x="720" y="15" width="216" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
-        f'<text x="828" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.2" font-weight="700" fill="{t["blue"]}">Go stdlib · Save/Load + CLI</text>',
+        f'<rect x="692" y="15" width="244" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
+        f'<text x="814" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.0" font-weight="700" fill="{t["blue"]}">Go stdlib · C-ABI v1 · Python + CLI</text>',
     ]
 
     boxes = [
@@ -385,8 +396,8 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["green"],
             t["green"],
             "3. КАНАЛЫ ЗАПУСКА",
-            "Go, CLI и планы v0.3+",
-            ["• Go-пакет (0 зависимостей)", "• Потоковый CLI (TSV/CSV)", "• Save/Load .rfz (48 МБ файл)", "• v0.3: Python ctypes wheels", "• v0.3: браузер и Node WASM", "• v0.5: PyPI и conda-forge"],
+            "Go, Python и CLI",
+            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", "• Save/Load .rfz (SHA-256)", "• v0.4: браузер и Node WASM", "• v0.5: PyPI и conda-forge"],
         ),
     ]
 

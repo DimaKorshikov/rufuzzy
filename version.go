@@ -2,9 +2,9 @@ package rufuzzy
 
 const (
 	// Version is the semantic version of the rufuzzy library.
-	Version = "0.2.0"
+	Version = "0.3.0"
 
-	// ABIVersion is the reserved C-ABI contract version for future capi/librufuzzy bindings (v0.3.0+).
+	// ABIVersion is the C-ABI contract version exported by capi/librufuzzy (append-only).
 	// It is only incremented on breaking C-ABI changes.
 	ABIVersion = 1
 
@@ -12,6 +12,25 @@ const (
 	IndexSchemaVersion = 1
 
 	// PhoneticRulesVersion tracks backward-incompatible changes in canonical phonetic keys
-	// (Russian Metaphone, legal-form stripping, and cross-script EN↔RU phonetic projection).
-	PhoneticRulesVersion = 2
+	// (Russian Metaphone, legal-form stripping, model code compaction, and cross-script projection).
+	PhoneticRulesVersion = 3
 )
+
+// EngineVersionInfo captures all four version contracts in a JSON-serializable struct
+// suitable for HTTP API /v1/info endpoints and client compatibility checks.
+type EngineVersionInfo struct {
+	Version              string `json:"version"`
+	ABIVersion           int    `json:"abi_version"`
+	IndexSchemaVersion   int    `json:"index_schema_version"`
+	PhoneticRulesVersion int    `json:"phonetic_rules_version"`
+}
+
+// GetVersionInfo returns the active version contract snapshot of the engine.
+func GetVersionInfo() EngineVersionInfo {
+	return EngineVersionInfo{
+		Version:              Version,
+		ABIVersion:           ABIVersion,
+		IndexSchemaVersion:   IndexSchemaVersion,
+		PhoneticRulesVersion: PhoneticRulesVersion,
+	}
+}

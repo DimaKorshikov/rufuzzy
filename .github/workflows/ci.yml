@@ -30,10 +30,72 @@ jobs:
       - name: Verify versions, docs, benchmarks & repo hygiene
         run: python3 tools/release_check.py
 
-      - name: Run Go vet & tests with race detector
+      - name: Run Go vet, 32-bit cross-compile check & race tests
         run: |
           go vet ./...
+          GOARCH=386 go build ./...
+          GOARCH=386 go test -c -o /dev/null .
+          GOARCH=386 go test -c -o /dev/null ./cmd/rufuzzy
           go test -v -race ./...
 
-      - name: Run Go examples & validate Jupyter notebooks
+      - name: Build C-ABI shared library (librufuzzy.so)
+        run: make build-capi
+
+      - name: Run Go/Python examples, C-ABI bindings & notebook tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Build sdist & platform wheel (setuptools only) and verify trimpath/smoke
+        run: |
+          python3 -m venv /tmp/rufuzzy-wheel-venv
+          /tmp/rufuzzy-wheel-venv/bin/pip install --upgrade pip "setuptools>=77"
+          /tmp/rufuzzy-wheel-venv/bin/python - <<'PY'
+          import os, subprocess, sys, tarfile, zipfile
+          from pathlib import Path
+          from setuptools import build_meta
+
+          repo_root = Path.cwd().resolve()
+          sdist_dir = Path("/tmp/rufuzzy-sdist")
+          sdist_src = Path("/tmp/rufuzzy-sdist-src")
+          wheel_dir = Path("/tmp/rufuzzy-dist")
+          sdist_dir.mkdir(parents=True, exist_ok=True)
+          sdist_src.mkdir(parents=True, exist_ok=True)
+          wheel_dir.mkdir(parents=True, exist_ok=True)
+
+          # 1. Build clean sdist (contains no prebuilt .so)
+          sdist_name = build_meta.build_sdist(str(sdist_dir))
+          sdist_path = sdist_dir / sdist_name
+          with tarfile.open(sdist_path, "r:gz") as tf:
+              names = tf.getnames()
+              assert not any(n.endswith((".so", ".dylib", ".dll")) for n in names), f"Binary leaked into sdist: {names}"
+              tf.extractall(sdist_src, filter="data")
+
+          unpacked = next(p for p in sdist_src.iterdir() if p.is_dir())
+
+          # 2. Build wheel strictly from clean sdist with declared setuptools backend (no `wheel` package)
+          os.chdir(unpacked)
+          wheel_name = build_meta.build_wheel(str(wheel_dir))
+          assert not wheel_name.endswith("-any.whl"), f"Expected platform-specific wheel tag, got {wheel_name}"
+          assert "-py3-none-" in wheel_name, f"Unexpected wheel tag: {wheel_name}"
+          wheel_path = wheel_dir / wheel_name
+
+          # 3. Verify bundled librufuzzy.so is placed in platlib and has no host path leaks (-trimpath)
+          with zipfile.ZipFile(wheel_path) as zf:
+              members = zf.namelist()
+              so_members = [m for m in members if m.endswith("/librufuzzy.so") or m == "librufuzzy.so"]
+              assert so_members == ["rufuzzy/librufuzzy.so"], f"Unexpected librufuzzy.so layout in wheel: {so_members} (all={members})"
+              so_bytes = zf.read(so_members[0])
+              for forbidden in (str(repo_root).encode(), str(unpacked).encode(), b"/home/", b"/Users/"):
+                  assert forbidden not in so_bytes, f"Path leak {forbidden!r} inside wheel librufuzzy.so"
+          print("SDIST->WHEEL VERIFIED:", wheel_name)
+          PY
+          /tmp/rufuzzy-wheel-venv/bin/pip install /tmp/rufuzzy-dist/rufuzzy-*.whl
+          (cd /tmp && /tmp/rufuzzy-wheel-venv/bin/python -c '
+          import rufuzzy
+          info = rufuzzy.check_version(min_version="0.3.0", expected_abi=1, expected_rules=3)
+          assert rufuzzy.RuFuzzy(profile="product").score("P-6000", "P6000").score == 1.0
+          assert rufuzzy.RuFuzzy(profile="product").score("220V P-6000", "220V P6000").score == 1.0
+          with rufuzzy.RuFuzzyIndex.build(["Xiaomi", "Grundfos"]) as idx:
+              hits = idx.search("ксяоми", top_k=1)
+              assert hits and hits[0].text == "Xiaomi"
+          print("WHEEL SMOKE OK:", info["library_version"], "abi=", info["abi_version"])
+          ')

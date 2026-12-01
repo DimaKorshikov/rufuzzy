@@ -1,8 +1,8 @@
 # Дорожная карта `rufuzzy`
 
-> **Статус:** `v0.1.0` и `v0.1.1` опубликованы на GitHub (CI зелёный); выполнен этап `v0.2.0` (байтовый индекс, `Save`/`Load`, потоковый CLI, 200k `1.16 мс` / пик `72.4 МБ` RSS), следующий этап — `v0.3.0` (C-ABI / Python / WASM)
+> **Статус:** опубликованы `v0.1.0`, `v0.1.1`, `v0.2.0`; выполнен этап `v0.3.0` (`Registry` с горячим обновлением, `C-ABI v1`, локальный Python `ctypes`, правила артикулов v3; 200k в Python `1.51 мс` / `2 822 запр/с` в пакете), следующий этап — `v0.4.0` (WebAssembly)
 > **Контур:** открытый open-source проект (MIT), сателлит экосистемы [rulemma](https://github.com/DimaKorshikov/rulemma)
-> **Стек:** Go `stdlib` (0 зависимостей) + индекс на байтовых аренах и CLI (`v0.2.0` ✅) → C-ABI / Python / WASM (`v0.3.0`)
+> **Стек:** Go `stdlib` (0 зависимостей) + байтовый индекс, CLI, `Registry`, `C-ABI v1` и Python `ctypes` (`v0.3.0` ✅) → WASM (`v0.4.0`) → PyPI/`conda-forge` (`v0.5.0`)
 
 ---
 
@@ -32,9 +32,9 @@
 | Контракт | Константа | Правила инкремента |
 |---|---|---|
 | **Версия библиотеки** | `Version` (`MAJOR.MINOR.PATCH`) | До `v1.0.0`: `0.X.0` — крупный этап (новый индекс/алгоритм/платформа), `0.X.Y` — багфиксы, настройка весов без слома API, оптимизации. С `v1.0.0`: `MAJOR` — только breaking API, `MINOR` — совместимые фичи, `PATCH` — фиксы |
-| **C-ABI контракт** | `ABIVersion = 1` *(резерв до v0.3.0)* | Строго append-only. Новые экспортируемые функции `rufuzzy_*` добавляются рядом со старыми; сигнатуры и структуры не меняются. При загрузке `.so/.dylib/.dll` обёртки проверяют `rufuzzy_abi_version()` и наличие нужных символов/capability-флагов |
+| **C-ABI контракт** | `ABIVersion = 1` *(активна с v0.3.0)* | Строго append-only. Новые экспортируемые функции `rufuzzy_*` добавляются рядом со старыми; сигнатуры и структуры не меняются. При загрузке `.so/.dylib/.dll` обёртки проверяют `rufuzzy_abi_version()` и capability-флаги |
 | **Схема сериализации индекса** | `IndexSchemaVersion = 1` *(активна с v0.2.0)* | Бинарный формат `.rfz` (`RFZIDX`, с контрольной суммой SHA-256, таблицей 11 секций, версией правил и профилем нормализации) проверяет `IndexSchemaVersion` и все смещения до выделения памяти и выдаёт понятную ошибку несовместимости |
-| **Версия фонетических ключей** | `PhoneticRulesVersion = 2` | Инкрементируется при любом изменении правил `RuMetaphone`, снятия юрформ или `CrossScriptKeys`, которое меняет канонический ключ на стабильных словах — чтобы потребители, хранящие фонетические ключи в БД/индексах, точно знали, когда нужен перерасчёт |
+| **Версия фонетических ключей** | `PhoneticRulesVersion = 3` | Инкрементируется при любом изменении правил `RuMetaphone`, снятия юрформ, склейки артикулов или `CrossScriptKeys`, которое меняет канонический ключ на стабильных словах — чтобы потребители, хранящие фонетические ключи в БД/индексах, точно знали, когда нужен перерасчёт |
 
 **Единая синхронизация релизов:**
 - Все версионные файлы (`version.go`, `pyproject.toml`, `python/rufuzzy/__init__.py`, `CHANGELOG.md`, `README.md`) проверяются единым скриптом `make release-check`.
@@ -96,10 +96,26 @@
   - Подкоманды `version`, `phonetic`, `distance`, `score`, `index`, `match` (потоковый TSV/строгий RFC 4180 CSV/stdin в пуле воркеров с сохранением порядка строк, ограниченным окном активных заданий `O(workers)`, отменой чтения при ошибке записи и защитой входных файлов через `os.SameFile`), 3 новых примера `examples/05..07` и вторая тетрадка `examples/notebooks/02_index_200k_and_cli.ipynb`.
   - Сравнение с настоящим `PostgreSQL 17.10 pg_trgm` (`GIN %` `p50 = 8.98 мс`, `p99 = 140.69 мс`, `53.4 запр/с`, `13.6 МБ`; `GiST KNN` `p50 = 54.46 мс`, `13.1 запр/с`, `23.6 МБ`, с сохранением SQL, дайджеста образа и `EXPLAIN (ANALYZE, BUFFERS)`) и нативными Go-библиотеками (`benchmarks/go_competitors/`: `agnivade/levenshtein` `183.64 мс` / `4.2 запр/с`, `lithammer/fuzzysearch` `940.87 мс` / `44% hit`, `sahilm/fuzzy` `479.61 мс` / `44% hit`).
 
-### Этап 3 — `v0.3.0`: C-ABI, Python-биндинги (`ctypes`) и браузерный WASM
-- **Стабильный C-ABI (`capi/`, `ABIVersion=1`):** до фиксации контракта специфицировать владение буферами, кодировку UTF-8/длины, время жизни хендла, конкурентные `match` и `free`, коды ошибок, capability-флаги для будущих append-only функций и формат пакетного результата (`rufuzzy_batch_match`).
-- **Python-пакет (`python/rufuzzy/`):** 0 внешних pip-зависимостей, пакетные вызовы без оверхеда на каждую строку, явный контракт для `fork()` (`spawn` / `fork-before-load`, ошибка на `fork-after-load` по `_LOADED_PID`), примеры связки `rulemma + rufuzzy`.
+### Этап 3 — `v0.3.0`: Многоиндексный `Registry`, стабильный `C-ABI v1`, Python `ctypes` и правила v3 ✅ (2026-12-01)
+- ✅ **Многоиндексный Go-контур (`registry.go`, `index.go`, `index_io.go`, `version.go`):**
+  - Потокобезопасный `Registry` с атомарным обновлением на лету (`Register`, `BuildAndRegister`, `LoadAndRegister`, `Get`, `Delete`, `List`, `Stats`, `Search`, `SearchBatch`, `Close`), строгой валидацией имён справочников и защитными лимитами (`MaxIndexes`, `MaxTotalArenaBytes`, `MaxQueryRunes`, `MaxBatchSize`, `MaxTopK`).
+  - `(*Index).Fingerprint()` (64-hex SHA-256 канонического `.rfz`), `SearchContext` / `SearchBatchContext` с отменой по `context.Context` и `GetVersionInfo()`.
+- ✅ **Правила v3 (`PhoneticRulesVersion = 3`, `score.go`, `index.go`):**
+  - Эквивалентность компактных буквенно-цифровых артикулов (`P-6000 == P 6000 == P6000`, `BM-2300W == BM2300W`, `МБ-23 == МБ23`, `WH-1000X == WH 1000X`) с сохранением защит номеров моделей (`P-6000 ≠ P-7000`) и единиц измерения (`блок 220 ≠ блок 220в`, `фен 2000w ≠ фен 2000`).
+  - Уточнён штраф предлога «для»: аксессуарные и безглавные фразы (`чехол для Samsung vs Samsung`, `для iPhone 15 vs iPhone 15`) по-прежнему отсекаются, а фразы с общим главным словом (`подарки для женщин ↔ подарки женщинам`) больше не получают ложный штраф.
+- ✅ **Стабильный `C-ABI v1` (`capi/capi.go`, 18 экспортируемых символов `rufuzzy_*`):**
+  - Самодостаточные UTF-8 JSON-конверты с защитой от паник (`withRecover`) без глобальных гонок на `last_error`, явное освобождение строк `rufuzzy_free_str()` (безопасно для Windows CRT), потокобезопасный реестр `int64`-хендлов и capability-маска.
+- ✅ **Официальный Python-пакет (`python/rufuzzy/`, 0 внешних pip-зависимостей, `pyproject.toml`, `setup.py`, `MANIFEST.in`):**
+  - Локальные потокобезопасные классы `RuFuzzy` и `RuFuzzyIndex` поверх `librufuzzy` (`ctypes`), типизированные структуры результатов, проверка версий `check_version()`, защита `fork-after-load` по `_LOADED_PID` → `RuFuzzyForkError` и сборка чистого wheel (`1.1 МБ`).
+  - **Фактические замеры Python на `200 000` организациях (`Yandex Geo Reviews MIT`, чистый подпроцесс после `LoadIndex`):** `rufuzzy 0.3.0 Python ctypes (1 поток)` — **`p50 = 1.51 мс`**, `485.0 запр/с`, `Top-5 hit = 98%`, `Base/Peak RSS = 77.6 / 102.5 МБ`; `rufuzzy 0.3.0 Python batch (all cores)` — **`2 822.1 запр/с`**, `Peak RSS = 119.2 МБ` (против `23.0 запр/с` и `322.7 МБ` у `RapidFuzz WRatio cdist`).
+  - Проверяемые примеры `examples/08_python_ctypes_bindings/demo.py` и `examples/09_registry_hot_reload/main.go`, полный набор тестов `tests/test_python_bindings.py` и сборка/smoke-тест wheel в чистом `venv` в GitHub Actions CI.
+
+### Этап 3.5 — `v0.4.0`: Выверенный контрольный корпус тестов и WebAssembly (`cmd/rufuzzy-wasm`)
+- **Построчный аудит и расширение контрольного корпуса тестов:**
+  - Провести построчную ревизию текущего набора `tests/golden/golden_pairs.tsv` и открытых тестовых срезов (выявить и исправить спорные/ошибочные метки, чтобы калибровка правил и контроль регрессий никогда не опирались на шумные данные).
+  - Собрать и версионировать сбалансированный многоотраслевой регрессионный корпус (бренды EN↔RU, организации с ОПФ, компактные артикулы/модели, единицы измерения, устная фонетика и трудные отрицательные пары с разбиением по типу ошибок) с контролем SHA-256 и честным сравнением с конкурентами.
 - **WebAssembly (`cmd/rufuzzy-wasm`):** целевой ориентир `< 1.5 МБ gzip` (проверяется замером реальной сборки стандартного Go + загрузчик, время старта, первый запрос и память индекса в браузере; `TinyGo` — только отдельным экспериментом с проверкой идентичности выдачи).
+- **Дополнительная тетрадка:** локальная связка `rulemma + rufuzzy` в Python.
 
 ### Этап 4 — `v0.5.0`: Настройка и публикация в PyPI (`pip`) и `conda-forge` (`conda` / `mamba` / `pixi`)
 
@@ -125,9 +141,9 @@
   1. **TypeScript / JavaScript (`npm install rufuzzy`, предлагаемое имя)** на базе WASM с полными `.d.ts` типами (браузер и Node.js первыми, Bun/Deno/Edge после проверки загрузки WASM).
      - Первым потребителем станет браузерная витрина `fuzzy-match` на `rulemma.ru` внутри Web Worker (проверка Astro/Vite, выдачи, холодного старта и повторного открытия из кеша в Chromium, Firefox и Safari; отраслевые алиасы остаются на сервере).
      - **Опция Pyodide / JupyterLite (`v0.6.x`, после выпуска WASM и `npm`-пакета):** вместо несовместимого с Go нативного `wasm32-emscripten` (PEP 783) подготовить чистый Python-адаптер (`sys.platform == "emscripten"` → вызов `rufuzzy.wasm` через `import js`) с явным контрактом артефакта под `micropip`, доставкой согласованной пары JS/WASM, асинхронной инициализацией и приёмкой в чистой браузерной тетрадке (тот же Top-K, что в Go).
-  2. **PHP 8.x (`Packagist / Composer`):** `PHP FFI` к `librufuzzy.so` + отдельный явно выбираемый HTTP SDK к `rulemma.ru/v1/*` для shared-хостинга без `FFI` (с явным предупреждением, что HTTP передаёт названия во внешний сервис).
+  2. **PHP 8.x (`Packagist / Composer`):** тонкая обёртка через `PHP FFI` к `librufuzzy.so`.
 - **Волна 2 (`v0.7.0`, по результатам замеров WASM и спросу):** серверный **Node.js / Bun / Deno native FFI** (`koffi` / `bun:ffi` / `Deno.dlopen`), **C# / .NET 8–10 (`NuGet`, `P/Invoke` `[LibraryImport]` + Native AOT)** и **Java / Kotlin (`Maven Central`, Panama FFM `java.lang.foreign` Java 22+/25 LTS)** с тестами владения памятью, освобождения хендлов и полной RSS процесса.
-- **Волна 3 (строго по запросу потребителя):** `Rust` (`crates.io`: `rufuzzy-sys`), `C/C++` (`librufuzzy.h` — база для **PostgreSQL / ClickHouse UDF**), плагин для **Elasticsearch / OpenSearch**; прочие языки (1С, Ruby, Swift, Dart/Flutter) — через единый HTTP API / Docker.
+- **Волна 3 (строго по запросу потребителя):** `Rust` (`crates.io`: `rufuzzy-sys`), `C/C++` (`librufuzzy.h` — база для **PostgreSQL / ClickHouse UDF**), плагин для **Elasticsearch / OpenSearch**.
 
 ### Этап 6 — `v1.0.0`: Заморозка контракта после боевой обкатки
 - Проверка на реальных каталогах (десятки и сотни тысяч брендов/организаций), сбор фидбэка из PyPI/`conda-forge`/`npm`/Composer и `/tools/fuzzy-match/`, фиксация финальных порогов скоринга и поддерживаемых версий Go API, C-ABI, формата индекса и правил фонетики.
@@ -140,20 +156,19 @@
 
 | Среда и этап | Конкуренты для прогона | Что проверить |
 |---|---|---|
-| Python, качество сейчас, ctypes в v0.3 | RapidFuzz (включая ratio с AnyAscii), thefuzz, difflib, jellyfish, scikit-learn TF-IDF, русский Metaphone и триграммный индекс | Качество по типу сущности, FPR и полнота при одном пороге, одиночный вызов и пакет. [AnyAscii](https://github.com/anyascii/anyascii) |
+| Python, качество и ctypes ✅ v0.3 | RapidFuzz (включая ratio с AnyAscii), thefuzz, difflib, jellyfish, scikit-learn TF-IDF, русский Metaphone и триграммный индекс | Качество по типу сущности, FPR и полнота при одном пороге, одиночный вызов (`1.51 мс`) и пакет (`2 822 запр/с` на 200k). [AnyAscii](https://github.com/anyascii/anyascii) |
 | Go, до выпуска индекса v0.2 | agnivade/levenshtein, lithammer/fuzzysearch, sahilm/fuzzy, hbollon/go-edlib, schollz/closestmatch, adrg/strutil, Bleve | Стоимость пары в ns/op и allocs/op. Для поисковых библиотек отдельно Top-5, память и сборка индекса. [fuzzysearch](https://github.com/lithammer/fuzzysearch) |
 | JS/TS, npm v0.6, первая волна | Fuse.js, fuzzysort, MiniSearch, FlexSearch, uFuzzy, fastest-levenshtein, fast-fuzzy, talisman, natural | Одинаковый каталог в браузере и Node.js, размер загрузки, первый ответ в Worker и задержка после прогрева. [Fuse.js](https://www.fusejs.io/) |
-| PHP, Composer v0.6 | Встроенные levenshtein, similar_text, metaphone, TNTSearch, реализации fuzzywuzzy и фонетические кодеры | Проверить кириллицу и байтовое расстояние. Старое ограничение длины levenshtein снято в PHP 8.0. Отдельно измерить FFI и HTTP. [PHP](https://www.php.net/manual/en/function.levenshtein.php) · [TNTSearch](https://github.com/teamtnt/tntsearch) |
+| PHP, Composer v0.6 | Встроенные levenshtein, similar_text, metaphone, TNTSearch, реализации fuzzywuzzy и фонетические кодеры | Проверить кириллицу и байтовое расстояние. Старое ограничение длины levenshtein снято в PHP 8.0. Измерить `PHP FFI` поверх `librufuzzy`. [PHP](https://www.php.net/manual/en/function.levenshtein.php) · [TNTSearch](https://github.com/teamtnt/tntsearch) |
 | C#/.NET, NuGet v0.7 | FuzzySharp, Raffinert.FuzzySharp, Fastenshtein, Quickenshtein, SimMetrics.Net, Lucene.Net | Сопоставить пакетный вызов через P/Invoke с управляемым кодом и полную память процесса. [FuzzySharp](https://github.com/Raffinert/FuzzySharp) |
 | Java/Kotlin, Maven v0.7 | Apache Commons Text, Commons Codec, me.xdrop:fuzzywuzzy, intuit/fuzzy-matcher, Lucene FuzzyQuery | Пара и поиск по индексу, прогрев JVM и расходы на границе FFM. [Commons Text](https://commons.apache.org/proper/commons-text/) |
 | Rust, по спросу | rapidfuzz, strsim, nucleo-matcher, fuzzy-matcher, rphonetic, fst, Tantivy | Сравнить качество, время вызова через FFI, стоимость нативного индекса. [strsim](https://docs.rs/strsim/) |
 | C/C++, после C-ABI | rapidfuzz-cpp для поиска и Edlib для расстояния | Зафиксировать представление Unicode. Отдельно показать расходы на преобразование и на C-ABI. [RapidFuzz C++](https://github.com/rapidfuzz/rapidfuzz-cpp) · [Edlib](https://github.com/Martinsos/edlib) |
 | SQL и поисковые серверы | PostgreSQL pg_trgm (GiST/GIN) и fuzzystrmatch, ClickHouse ngramDistanceUTF8/editDistanceUTF8, Elasticsearch/OpenSearch с fuzzy и фонетическим анализатором | Записать схему и план запроса, настройки анализатора, размеры индексов и сетевую задержку. В fuzzystrmatch поддержка UTF-8 зависит от функции. [PostgreSQL](https://www.postgresql.org/docs/current/fuzzystrmatch.html) |
-| Клиенты HTTP, по спросу | Ruby fuzzy_match, Swift Fuse, Dart fuzzywuzzy, полнотекстовый поиск 1С | Сравнить с типичным локальным поиском клиента. Сетевое время учитывать отдельно. [Ruby](https://github.com/seamusabshere/fuzzy_match) · [Swift](https://github.com/krisk/fuse-swift) · [Dart](https://pub.dev/documentation/fuzzywuzzy/latest/index.html) · [1С](https://v8.1c.ru/upload/static/instrukciya-po-ehkspluatacii-v8.pdf) |
 
 ## 6. Цикл разработки и публикации
 
-1. Для нового правила разобрать обратную связь, добавить пару с ожидаемым совпадением и близкий контрпример. Калибровать веса и порог на dev. Для следующей итерации добавить обратное направление EN→RU, срезы по отраслям и одноимённые сущности с разными ID. Для порога публиковать одновременно полноту и FPR, для поиска — Recall@1/5/10 и MRR@10.
+1. Для нового правила разобрать обратную связь, добавить пару с ожидаемым совпадением и близкий контрпример. Все эталонные тестовые наборы проходить построчной вычиткой (исключая шум и ошибочные метки до калибровки). Калибровать веса и порог на dev, а итоговую проверку держать на независимом выверенном срезе. Для следующей итерации добавить обратное направление EN→RU, срезы по отраслям и одноимённые сущности с разными ID. Для порога публиковать одновременно полноту и FPR, для поиска — Recall@1/5/10 и MRR@10.
 2. Перед изменением правил фиксировать версии библиотек и контрольные суммы корпуса. Сверять README, таблицы и SVG с одним JSON. Перед фиксацией публичных результатов сохранить версионированный срез разрешённых открытых тестов, чтобы читатель мог повторить конкретный замер при изменении выдачи Wikidata. При изменении сохранённых ключей указать примеры до и после в CHANGELOG и необходимость переиндексации.
-3. Каждый новый сценарий показать на запускаемом примере. Для индекса добавить тетрадку с построением, сохранением и загрузкой, для Python — установку wheel в чистое окружение. При появлении HTTP-маршрута добавить пример без вывода ключа. В CI выполнять локальные ячейки и тестировать вывод.
-4. После подтверждённой публикации записать тег, коммит, успешный запуск CI и обновить обе дорожные карты. К анонсу приложить проверяемый пример, сравнение с сильным конкурентом, ограничение измерения и ссылки на публичные артефакты.
+3. Каждый новый сценарий показать на запускаемом примере. Для индекса добавить тетрадку с построением, сохранением и загрузкой, для Python — установку wheel из чистого `sdist` в изолированное окружение. В CI выполнять локальные ячейки и тестировать вывод.
+4. После подтверждённой публикации записать тег, коммит, успешный запуск CI и обновить дорожную карту. К релизному брифу приложить проверяемый пример, сравнение с сильным конкурентом, ограничение измерения и ссылки на публичные артефакты.

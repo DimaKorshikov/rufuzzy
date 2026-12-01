@@ -19,7 +19,7 @@ class TestPublicExamples(unittest.TestCase):
         if not Path(go_bin).exists():
             self.skipTest("go binary not available")
         go_dirs = sorted({p.parent for p in EXAMPLES_DIR.glob("[0-9][0-9]_*/main.go")})
-        self.assertGreaterEqual(len(go_dirs), 6)
+        self.assertGreaterEqual(len(go_dirs), 7)
         for d in go_dirs:
             with self.subTest(example=d.name):
                 proc = subprocess.run(
@@ -54,6 +54,25 @@ class TestPublicExamples(unittest.TestCase):
         self.assertIn("Xiaomi", proc.stdout)
         self.assertIn("Grundfos", proc.stdout)
         self.assertIn("ООО «ТехноМир»", proc.stdout)
+
+    def test_python_example_runs(self) -> None:
+        script = EXAMPLES_DIR / "08_python_ctypes_bindings" / "demo.py"
+        self.assertTrue(script.is_file(), f"Missing {script}")
+        proc = subprocess.run(
+            [sys.executable, str(script)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Python example failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+        self.assertNotIn("[DIFF]", proc.stdout)
+        self.assertIn("Nike P-6000", proc.stdout)
+        self.assertIn("Байтовый индекс .rfz", proc.stdout)
 
     def test_jupyter_notebooks_valid(self) -> None:
         nb_dir = EXAMPLES_DIR / "notebooks"

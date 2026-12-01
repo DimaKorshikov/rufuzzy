@@ -112,7 +112,7 @@ type Prepared struct {
 // Prepare precomputes all signals required by ScorePrepared for a single entity string.
 func Prepare(s string, opts MatchOptions) Prepared {
 	rawTokens := Tokenize(s, opts.Normalize)
-	tokens := expandAttachedQuantityTokens(rawTokens)
+	tokens := compactModelCodeTokens(expandAttachedQuantityTokens(rawTokens))
 	norm := strings.Join(tokens, " ")
 	p := Prepared{
 		Raw:      s,
@@ -585,7 +585,65 @@ func preparedConflictingRole(pa, pb Prepared) bool {
 		return true
 	}
 	if pa.HasPrepDlya != pb.HasPrepDlya {
-		return true
+		withDlya, other := pa, pb
+		if !withDlya.HasPrepDlya {
+			withDlya, other = pb, pa
+		}
+		// Asymmetric "для" indicates an accessory/compatibility mismatch when:
+		// 1) the "для"-side contains a product/role noun ("чехол для Samsung" vs "Samsung"),
+		// 2) the phrase starts with "для" ("для iPhone" vs "iPhone"), or
+		// 3) none of the head tokens before "для" match any token on the other side
+		//    ("держалка для iPhone" vs "iPhone"), whereas synonymous dative phrases share
+		//    the head noun ("подарки для женщин" vs "подарки женщинам").
+		if len(withDlya.RoleTokens) > 0 || len(other.RoleTokens) > 0 {
+			return true
+		}
+		toks := withDlya.Tokens
+		if len(toks) == 0 && withDlya.Norm != "" {
+			toks = strings.Fields(withDlya.Norm)
+		}
+		if len(toks) == 0 || toks[0] == "для" {
+			return true
+		}
+		otherToks := other.Tokens
+		if len(otherToks) == 0 && other.Norm != "" {
+			otherToks = strings.Fields(other.Norm)
+		}
+		if !sharesHeadBeforeDlya(toks, otherToks) {
+			return true
+		}
+	}
+	return false
+}
+
+func sharesHeadBeforeDlya(dlyaToks, otherToks []string) bool {
+	for _, t := range dlyaToks {
+		if t == "для" {
+			break
+		}
+		tr := []rune(t)
+		if len(tr) < 3 {
+			continue
+		}
+		for _, o := range otherToks {
+			if t == o {
+				return true
+			}
+			or := []rune(o)
+			if len(or) >= 3 && min(len(tr), len(or)) >= 4 {
+				prefix := min(4, min(len(tr), len(or)))
+				match := true
+				for i := 0; i < prefix; i++ {
+					if tr[i] != or[i] {
+						match = false
+						break
+					}
+				}
+				if match {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -608,12 +666,13 @@ func extractRoles(toks []string) []string {
 }
 
 // extractNumericTokensForGuard extracts numeric/model tokens like ExtractNumericTokens,
-// but strips recognized measurement-unit suffixes before homoglyph folding (e.g. "5кг" / "5kg" -> "5",
+// applying the same compact model-code joining ("P-6000" / "P 6000" -> "p6000", "BM-2300W" -> "bm2300w")
+// and stripping recognized measurement-unit suffixes before homoglyph folding (e.g. "5кг" / "5kg" -> "5",
 // "5см" / "5cm" -> "5", "16гб" / "16gb" -> "16") because the unit identity is already bound
 // in UnitTokens ("5:kg", "5:cm", "16:gb"). Model codes like "s23", "k5", "ddr4", "205/55"
 // are kept verbatim.
 func extractNumericTokensForGuard(s string) []string {
-	toks := Tokenize(s, DefaultNormalizeOptions())
+	toks := compactModelCodeTokens(expandAttachedQuantityTokens(Tokenize(s, DefaultNormalizeOptions())))
 	var nums []string
 	for _, tok := range toks {
 		if !tokenHasDigit(tok) {
@@ -632,6 +691,126 @@ func extractNumericTokensForGuard(s string) []string {
 		nums = append(nums, string(rs))
 	}
 	return nums
+}
+
+// nonModelCodePrefixes lists 1–2 letter prepositions, conjunctions, particles, and common
+// words that must never be glued onto a following number as an alphanumeric SKU prefix.
+var nonModelCodePrefixes = map[string]struct{}{
+	// Russian function words & particles
+	"в": {}, "во": {}, "на": {}, "по": {}, "от": {}, "до": {}, "за": {}, "из": {},
+	"у": {}, "к": {}, "ко": {}, "с": {}, "со": {}, "о": {}, "об": {}, "и": {}, "а": {},
+	"но": {}, "не": {}, "ни": {}, "же": {}, "бы": {}, "ли": {}, "то": {}, "да": {},
+	"ну": {}, "отд": {}, "шт": {}, "г": {}, "ул": {}, "д": {}, "кв": {},
+	// English function words & common 2-letter tokens
+	"in": {}, "on": {}, "at": {}, "to": {}, "of": {}, "by": {}, "or": {}, "no": {},
+	"us": {}, "uk": {}, "ru": {}, "go": {}, "is": {}, "be": {}, "an": {}, "as": {},
+	"up": {}, "if": {}, "my": {}, "we": {}, "he": {}, "it": {}, "do": {}, "so": {},
+}
+
+func isModelCodePrefix(tok string) (ok bool, isCyr bool) {
+	rCount := 0
+	hasLat := false
+	hasCyr := false
+	for _, r := range tok {
+		if r >= 'a' && r <= 'z' {
+			hasLat = true
+		} else if r >= 'а' && r <= 'я' {
+			hasCyr = true
+		} else {
+			return false, false
+		}
+		rCount++
+		if rCount > 2 {
+			return false, false
+		}
+	}
+	if rCount == 0 || (hasLat && hasCyr) {
+		return false, false
+	}
+	if _, stop := nonModelCodePrefixes[tok]; stop {
+		return false, false
+	}
+	if _, mod := modelModifiers[tok]; mod {
+		return false, false
+	}
+	if _, cat := productCategoryTokens[tok]; cat {
+		return false, false
+	}
+	if _, leg := legalSuffixes[tok]; leg {
+		return false, false
+	}
+	return true, hasCyr
+}
+
+func isModelCodeNumericTail(tok string, prefixIsCyr bool) bool {
+	if len(tok) == 0 || tok[0] < '0' || tok[0] > '9' {
+		return false
+	}
+	// Never compact fractions/decimals or tokens with punctuation ("1.5", "205/55").
+	// Allow trailing digits plus an optional 1–2 letter suffix in the same script as the prefix
+	// (e.g. "6000", "2300w", "1000x", "650m", "23", "23м"), excluding multi-char units.
+	i := 0
+	for i < len(tok) && tok[i] >= '0' && tok[i] <= '9' {
+		i++
+	}
+	if i == len(tok) {
+		return true
+	}
+	suffix := tok[i:]
+	if _, _, isMultiUnit := splitAttachedMultiCharUnit(tok); isMultiUnit {
+		return false
+	}
+	sufRunes := 0
+	for _, r := range suffix {
+		if prefixIsCyr {
+			if r < 'а' || r > 'я' {
+				return false
+			}
+		} else {
+			if r < 'a' || r > 'z' {
+				return false
+			}
+		}
+		sufRunes++
+		if sufRunes > 2 {
+			return false
+		}
+	}
+	return sufRunes > 0
+}
+
+// compactModelCodeTokens merges adjacent short alphabetic SKU prefixes with their following
+// numeric/alphanumeric code ("P-6000" / "P 6000" -> "p6000", "BM-2300W" -> "bm2300w",
+// "МБ-23" -> "мб23", "WH-1000X" -> "wh1000x", "B 650M" -> "b650m") without affecting
+// measurement quantities ("16 мб 23", "m 5 kg") or longer brand/model words ("iPhone 14").
+func compactModelCodeTokens(toks []string) []string {
+	if len(toks) < 2 {
+		return toks
+	}
+	out := make([]string, 0, len(toks))
+	for i := 0; i < len(toks); i++ {
+		if i+1 < len(toks) {
+			if okPrefix, prefixIsCyr := isModelCodePrefix(toks[i]); okPrefix {
+				// Do not merge if the prefix itself acts as a measurement unit for a preceding pure number
+				// ("16 мб 23", "5 кг 10") or if the following number is followed by a unit ("x 5 kg").
+				// Preceding non-unit quantities like "220V P-6000" still merge "P-6000" -> "p6000".
+				prevActsAsQuantityUnit := i > 0 && isPureQuantityNumber(toks[i-1]) && isUnitToken(toks[i])
+				nextFollowedByUnit := i+2 < len(toks) && isPureQuantityNumber(toks[i+1]) && isUnitToken(toks[i+2])
+				if !prevActsAsQuantityUnit && !nextFollowedByUnit && isModelCodeNumericTail(toks[i+1], prefixIsCyr) {
+					out = append(out, toks[i]+toks[i+1])
+					i++
+					continue
+				}
+			}
+		}
+		out = append(out, toks[i])
+	}
+	return out
+}
+
+func isUnitToken(tok string) bool {
+	_, ok := canonicalMeasurementUnits[tok]
+	return ok
 }
 
 // expandAttachedQuantityTokens separates unambiguous multi-character measurement units from

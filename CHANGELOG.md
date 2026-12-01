@@ -5,6 +5,50 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+Многоиндексный потокобезопасный реестр `Registry` с горячим обновлением `.rfz` и отменой по контексту, стабильный `C-ABI v1` (`capi/`), локальный Python-пакет с нулём внешних зависимостей (`python/rufuzzy/` поверх `ctypes`) и обновление правил для компактных артикулов и предлога «для» (`PhoneticRulesVersion = 3`).
+
+### Добавлено
+
+- **Многоиндексный Go-контур (`registry.go`, `registry_test.go`, `index.go`, `index_io.go`, `version.go`):**
+  - Потокобезопасный реестр именованных индексов `Registry` (`NewRegistry`, `DefaultRegistryOptions`, `Register`, `BuildAndRegister`, `LoadAndRegister`, `Get`, `Delete`, `List`, `Stats`, `Search`, `SearchBatch`, `Close`) с атомарным обновлением на лету (сборка/загрузка и расчёт хеша выполняются вне блокировки), строгой валидацией имён (`ValidateIndexName`: `[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}`, без `..`) и защитными лимитами (`MaxIndexes = 256`, `MaxTotalArenaBytes = 2 GiB`, `MaxQueryRunes = 512`, `MaxBatchSize = 50 000`, `MaxTopK = 100`, конечный `MinScore`).
+  - `(*Index).Fingerprint() string` — детерминированный 64-символьный SHA-256 канонического `.rfz` (совпадает до и после `Save`/`LoadIndex`, O(1) после загрузки).
+  - `(*Index).SearchContext` и `(*Index).SearchBatchContext` с проверкой отмены `context.Context` между каналами отбора и на шаге точного ранжирования с гарантированной очисткой буферов `sync.Pool`.
+  - `EngineVersionInfo` и `GetVersionInfo()` для машинной интроспекции версий библиотеки, `C-ABI`, схемы индекса и правил фонетики.
+- **Стабильный `C-ABI v1` (`capi/capi.go`, `Makefile: build-capi`):**
+  - 18 экспортируемых символов `rufuzzy_*` (`ABIVersion = 1`, capability-маска `127`): версии/возможности, `normalize`, `phonetic`, `score`, многопоточный `score_batch`, а также потокобезопасный реестр `int64`-хендлов индекса (`build`, `load`, `save`, `stats`, `search`, `search_batch`, `free`).
+  - Самодостаточные UTF-8 JSON-конверты (`{"ok":true|false,...}`) с перехватом паник (`withRecover`) без гонок на глобальной ошибке и явное освобождение строк `rufuzzy_free_str()` (безопасно для Windows CRT).
+- **Официальный Python-пакет (`python/rufuzzy/`, 0 pip-зависимостей, `pyproject.toml`, `setup.py`, `MANIFEST.in`):**
+  - `RuFuzzy` и `RuFuzzyIndex` поверх `C-ABI v1` (`ctypes`) с типизированными структурами (`ScoreResult`, `ScoreBreakdown`, `MatchResult`, `PhoneticResult`, `IndexMeta`), проверкой версий `version_info()` / `check_version()`, потокобезопасными вызовами, защитой от `fork-after-load` по `_LOADED_PID` (`RuFuzzyForkError`) и сборкой чистого wheel (`1.1 МБ`) без засорения дерева исходников.
+- **Примеры, тесты и CI:**
+  - Новые запускаемые примеры `examples/08_python_ctypes_bindings/demo.py` и `examples/09_registry_hot_reload/main.go`, интеграционные тесты `tests/test_python_bindings.py` (потоки, `spawn`/`fork`, профили, `save`/`load`, порченые файлы) и расширение GitHub Actions CI (`GOARCH=386`, сборка `librufuzzy.so`, сборка и smoke-тест Python wheel в чистом `venv`).
+
+### Изменено
+
+- **Боевые правила нормализации и защит (`PhoneticRulesVersion`: 2 → 3, `score.go`, `index.go`):**
+  - `compactModelCodeTokens` (применяется согласованно в `Prepare`, `extractNumericTokensForGuard` и `BuildIndex` после `expandAttachedQuantityTokens`): склеивает 1–2-буквенный буквенный префикс (исключая предлоги, модификаторы, ОПФ и категории) с цифровым/буквенно-цифровым хвостом того же алфавита (`P-6000 == P 6000 == P6000`, `BM-2300W == BM2300W`, `МБ-23 == МБ23`, `WH-1000X == WH 1000X`), сохраняя защиту номеров моделей (`P-6000 ≠ P-7000`) и единиц измерения (`блок 220 ≠ блок 220в`, `фен 2000w ≠ фен 2000`).
+  - Уточнён штраф асимметричного предлога «для» (`preparedConflictingRole` + `sharesHeadBeforeDlya`): аксессуарные и безглавные фразы (`чехол для Samsung vs Samsung`, `для iPhone 15 vs iPhone 15`) по-прежнему получают штраф, но фразы с общим главным словом до «для» (`подарки для женщин ↔ подарки женщинам`) больше не отсекаются ложно.
+  - Индексы `.rfz`, собранные в `v0.2.0` (`PhoneticRulesVersion = 2`), необходимо пересобрать (`LoadIndex` вернёт явную ошибку `ErrIncompatiblePhoneticRules`).
+
+### Изменения пограничных пар (`PhoneticRulesVersion`: 2 → 3)
+
+| Пара (профиль `product`) | Поведение в v0.2.0 (`rules=2`) | Поведение в v0.3.0 (`rules=3`) | Причина |
+|---|---|---|---|
+| `P-6000` vs `P6000` / `P 6000` | отсекалось штрафом `0.45` (`< 0.50`) | `1.000` | Компактный буквенно-цифровой артикул |
+| `BM-2300W` vs `BM2300W` | отсекалось штрафом `0.45` (`< 0.50`) | `1.000` | Компактный артикул с суффиксом-буквой |
+| `МБ-23` vs `МБ23` | отсекалось штрафом `0.45` (`< 0.50`) | `1.000` | Кириллический артикул |
+| `подарки для женщин` vs `подарки женщинам` | штраф `0.42` (`~0.41`) | `0.699` | Общее главное слово до «для» (не аксессуар) |
+| `P-6000` vs `P-7000` | `0.289` (отсечено) | `0.289` (отсечено) | Защита номеров моделей сохранена |
+| `чехол для Samsung` vs `Samsung` | `0.451` (отсечено) | `0.451` (отсечено) | Защита аксессуара сохранена |
+
+### Фактические замеры `v0.3.0` (`200 000` организаций Yandex Geo Reviews MIT + Wikidata CC0)
+
+- **`rufuzzy 0.3.0 Index` (Go, 1 поток, `LoadIndex` `.rfz` `48.0 МБ` за `88 мс`):** `p50 = 1.09 мс`, `p99 = 8.49 мс`, `611.3 запр/с`, `Top-5 hit = 98%`, `Base RSS = 50.4 МБ` / `Peak RSS = 73.9 МБ`; пакет `SearchBatch` (32 ядра) — **`3 914.7 запр/с`**, `Peak RSS = 90.8 МБ`.
+- **`rufuzzy 0.3.0 Python ctypes` (1 поток, `LoadIndex` за `89 мс`):** `p50 = 1.51 мс`, `p99 = 8.93 мс`, `485.0 запр/с`, `Top-5 hit = 98%`, `Base RSS = 77.6 МБ` / `Peak RSS = 102.5 МБ` (в 306× быстрее одиночного `RapidFuzz WRatio` `462.08 мс` и в 6× быстрее `AnyAscii + RapidFuzz ratio` `9.25 мс`).
+- **`rufuzzy 0.3.0 Python batch` (32 ядра):** `0.35 мс / запрос`, **`2 822.1 запр/с`**, `Peak RSS = 119.2 МБ` (в 122× быстрее и в 2.7× экономнее по памяти, чем `RapidFuzz WRatio cdist`: `23.0 запр/с`, `Peak RSS = 322.7 МБ`).
+- **Качество (`Wikidata test` + `tests/golden/`):** `MatchTopK` — `91.6%` `Wikidata RU→EN R@5` (`FPR = 4.0%`), `100.0%` `golden` (`FPR = 0.0%`); `Index.Search` — `90.7%` `RU→EN` (`R@1 = 84.6%`), `90.3%` `EN→RU`, `65.5%` `RU→RU` (`+1.6 п.п.`), `98.8%` `golden`.
+
 ## [0.2.0] - 2026-11-30
 
 Плоский инвертированный индекс на байтовых аренах без GC-указателей, самопроверяемый бинарный формат `.rfz` (`Save` / `LoadIndex` / `LoadIndexMemory`, `IndexSchemaVersion = 1`), потоковый CLI (`cmd/rufuzzy`) и полный замер на `200 000` организаций против `RapidFuzz`, `PostgreSQL 17.10 pg_trgm` и Go-библиотек.
@@ -95,7 +139,8 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.1.0

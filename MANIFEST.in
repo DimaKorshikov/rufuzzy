@@ -1,0 +1,12 @@
+include LICENSE README.md CHANGELOG.md go.mod pyproject.toml setup.py
+include *.go
+recursive-include capi *.go
+recursive-include python/rufuzzy *.py
+global-exclude *.so *.dylib *.dll *.h *.pyc __pycache__
+prune tmp
+prune private
+prune benchmarks/data
+prune benchmarks/cache
+prune bin
+prune build
+prune dist
