@@ -77,7 +77,7 @@ class TestPublicExamples(unittest.TestCase):
     def test_jupyter_notebooks_valid(self) -> None:
         nb_dir = EXAMPLES_DIR / "notebooks"
         notebooks = sorted(nb_dir.glob("[0-9][0-9]_*.ipynb"))
-        self.assertGreaterEqual(len(notebooks), 2)
+        self.assertGreaterEqual(len(notebooks), 3)
 
         secret_re = re.compile(r"rlm_live_[A-Za-z0-9_-]{12,}")
         path_leak_re = re.compile(r"(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\Users\\)")
@@ -125,6 +125,18 @@ class TestPublicExamples(unittest.TestCase):
                               capture_output=True, text=True, check=True)
         self.assertIn("Top-5 hit", proc.stdout)
         self.assertIn("[OK]", proc.stdout)
+        self.assertNotIn("[DIFF]", proc.stdout)
+
+    def test_rulemma_rufuzzy_notebook_runs_from_checkout(self) -> None:
+        path = EXAMPLES_DIR / "notebooks" / "03_rulemma_and_rufuzzy.ipynb"
+        cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+        code = "\n\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+        proc = subprocess.run([sys.executable, "-c", code], cwd=path.parent,
+                              capture_output=True, text=True, check=True)
+        self.assertIn("[OK]", proc.stdout)
+        self.assertIn("[EXACT ]", proc.stdout)
+        self.assertIn("[FUZZY ]", proc.stdout)
+        self.assertIn("DeWalt DWE560K", proc.stdout)
         self.assertNotIn("[DIFF]", proc.stdout)
 
 

@@ -203,9 +203,11 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     col_rss = 884
     hy = 86
 
+    n_pos_slices = len(((ru_entry or {}).get("golden_retrieval") or {}).get("slices") or {}) or 5
+    slices_word = "среза" if 2 <= (n_pos_slices % 10) <= 4 and not (12 <= (n_pos_slices % 100) <= 14) else "срезов"
     headers = [
         (x_name, "start", "ИНСТРУМЕНТ"),
-        (x_bar, "start", "GOLDEN R@5 (4 среза)"),
+        (x_bar, "start", f"GOLDEN R@5 ({n_pos_slices} {slices_word})"),
         (col_cross, "middle", "EN↔RU"),
         (col_wd, "middle", "WD RU→EN"),
         (col_fpr, "middle", "GOLDEN FPR"),
@@ -338,16 +340,17 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
+def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = None) -> str:
     W, H = 960, 316
+    wasm_gz = (results or {}).get("wasm", {}).get("gzip_mib", 0.99)
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
         "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.3.0</text>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.4.0</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>',
-        f'<rect x="692" y="15" width="244" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
-        f'<text x="814" y="32" text-anchor="middle" font-family="{FONT}" font-size="11.0" font-weight="700" fill="{t["blue"]}">Go stdlib · C-ABI v1 · Python + CLI</text>',
+        f'<rect x="668" y="15" width="268" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
+        f'<text x="802" y="32" text-anchor="middle" font-family="{FONT}" font-size="10.8" font-weight="700" fill="{t["blue"]}">Go stdlib · C-ABI v1 · Python · WASM</text>',
     ]
 
     boxes = [
@@ -396,8 +399,8 @@ def render_pipeline(theme_name: str, t: dict[str, str]) -> str:
             t["green"],
             t["green"],
             "3. КАНАЛЫ ЗАПУСКА",
-            "Go, Python и CLI",
-            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", "• Save/Load .rfz (SHA-256)", "• v0.4: браузер и Node WASM", "• v0.5: PyPI и conda-forge"],
+            "Go, Python, CLI, WASM",
+            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", f"• WebAssembly ({wasm_gz:.2f} МБ gz)", "• Save/Load .rfz (SHA-256)", "• v0.5: PyPI и conda-forge"],
         ),
     ]
 
@@ -436,7 +439,7 @@ def main() -> int:
             render_benchmark(theme_name, palette, results), encoding="utf-8"
         )
         (ASSETS / f"pipeline-{theme_name}.svg").write_text(
-            render_pipeline(theme_name, palette), encoding="utf-8"
+            render_pipeline(theme_name, palette, results), encoding="utf-8"
         )
     print(f"[charts] generated Light/Dark SVG assets in {ASSETS}")
     return 0

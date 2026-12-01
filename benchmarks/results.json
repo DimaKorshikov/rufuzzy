@@ -1,7 +1,7 @@
 {
-  "stage": "Go-ядро, байтовый индекс и Python ctypes 0.3.0 (качество + масштабирование 10k/50k/200k)",
+  "stage": "Go-ядро, байтовый индекс и Python ctypes 0.4.0 (качество + масштабирование 10k/50k/200k)",
   "input_sha256": {
-    "golden_pairs.tsv": "ea445e39d951a2d63c8f48317a8722293d6d0d6d5858bbdd0daaf4a26fab11d3",
+    "golden_pairs.tsv": "cb130c78dcd1e45d3d16848d40da240531e3a7e1fa05ccfebcd0a1e27be0a951",
     "wikidata_test_pairs.tsv": "63aedf4e39459a571a9f5c88acebaf0c7d814b5ec706af9a5f4b8098a7be9969",
     "wikidata_test_hard_negatives.tsv": "b8dfc20d9997eceb70601e318bf48a0602ecf2c0b2a87e510c2b25416d1a4c97",
     "yandex_geo_orgs_200k.txt": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1"
@@ -49,92 +49,99 @@
   "quality": [
     {
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.9991,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.9997,
         "fpr_at_080": 0,
-        "fpr_at_070": 4.6,
+        "fpr_at_070": 3.8,
         "best": {
-          "f1": 99.2,
+          "f1": 99.7,
           "threshold": 0.73,
-          "precision": 99.6,
-          "recall": 98.8,
-          "fpr": 1.5
+          "precision": 99.7,
+          "recall": 99.7,
+          "fpr": 1.3
         }
       },
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 2.575,
+        "corpus_size": 386,
+        "build_ms": 3.26,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 97.5,
+            "n": 145,
+            "recall_at_1": 98.6,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.988
+            "mrr": 0.993
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98,
+            "n": 57,
+            "recall_at_1": 96.5,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.99
+            "mrr": 0.982
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 92.5,
+            "recall_at_1": 90,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.963
+            "mrr": 0.95
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 96,
+            "n": 49,
+            "recall_at_1": 100,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.98
+            "mrr": 1
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 100,
+            "recall_at_5": 100,
+            "recall_at_10": 100,
+            "mrr": 1
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 96.5,
+          "n": 321,
+          "recall_at_1": 97.5,
           "recall_at_5": 100,
           "recall_at_10": 100,
-          "mrr": 0.983
+          "mrr": 0.988
         }
       },
       "index_vs_brute": {
         "golden": {
           "brute_r5": 100,
-          "delta_pp": -1.2,
-          "index_cross_r5": 97.5,
-          "index_r1": 95.4,
-          "index_r5": 98.8
+          "delta_pp": -0.9,
+          "index_cross_r5": 97.9,
+          "index_r1": 96.6,
+          "index_r5": 99.1
         },
         "wikidata_en_to_ru": {
-          "index_r1": 83.9,
-          "index_r5": 90.3,
+          "index_r1": 84.2,
+          "index_r5": 90.6,
           "n": 1748
         },
         "wikidata_ru_to_en": {
-          "brute_r1": 83.9,
-          "brute_r5": 91.6,
-          "delta_pp": -0.9,
-          "index_r1": 84.6,
-          "index_r5": 90.7,
+          "brute_r1": 84.2,
+          "brute_r5": 91.8,
+          "delta_pp": -0.8,
+          "index_r1": 84.7,
+          "index_r5": 91,
           "n": 1748
         },
         "wikidata_ru_to_ru": {
-          "brute_r5": 63.9,
-          "delta_pp": 1.6,
-          "index_r5": 65.5,
+          "brute_r5": 63.7,
+          "delta_pp": 1.5,
+          "index_r5": 65.2,
           "n": 681
         }
       },
       "indexed": true,
       "key": "rufuzzy_v01",
       "license": "MIT",
-      "model": "rufuzzy 0.3.0 (Go stdlib)",
+      "model": "rufuzzy 0.4.0 (Go stdlib)",
       "type": "Индекс на байтовых аренах + фонетика EN↔RU + взвешенный Damerau (Go, MIT)",
       "wikidata_test": {
         "cross_by_kind": {
@@ -147,10 +154,10 @@
           },
           "big_city": {
             "n": 1176,
-            "recall_at_1": 89,
-            "recall_at_5": 95.9,
-            "recall_at_10": 97.6,
-            "mrr": 0.921
+            "recall_at_1": 89.5,
+            "recall_at_5": 96,
+            "recall_at_10": 97.7,
+            "mrr": 0.924
           },
           "brand": {
             "n": 85,
@@ -163,53 +170,53 @@
             "n": 103,
             "recall_at_1": 64.1,
             "recall_at_5": 76.7,
-            "recall_at_10": 79.6,
-            "mrr": 0.699
+            "recall_at_10": 78.6,
+            "mrr": 0.695
           },
           "enterprise": {
             "n": 206,
             "recall_at_1": 67.5,
-            "recall_at_5": 78.6,
-            "recall_at_10": 81.1,
-            "mrr": 0.718
+            "recall_at_5": 79.1,
+            "recall_at_10": 82,
+            "mrr": 0.721
           },
           "trademark": {
             "n": 151,
-            "recall_at_1": 84.8,
-            "recall_at_5": 89.4,
-            "recall_at_10": 90.1,
-            "mrr": 0.863
+            "recall_at_1": 84.1,
+            "recall_at_5": 90.1,
+            "recall_at_10": 90.7,
+            "mrr": 0.861
           }
         },
         "cross_en_ru": {
           "corpus_size": 1735,
-          "mrr": 0.873,
+          "mrr": 0.874,
           "n": 1748,
-          "recall_at_1": 83.9,
-          "recall_at_10": 93.4,
-          "recall_at_5": 91.6
+          "recall_at_1": 84.2,
+          "recall_at_10": 93.5,
+          "recall_at_5": 91.8
         },
         "pairwise": {
           "pos_n": 400,
           "neg_n": 400,
-          "roc_auc": 0.9175,
+          "roc_auc": 0.9165,
           "fpr_at_080": 4,
           "fpr_at_070": 25.5,
           "best": {
-            "f1": 89.3,
+            "f1": 89.4,
             "threshold": 0.79,
-            "precision": 93.7,
+            "precision": 93.9,
             "recall": 85.3,
-            "fpr": 5.8
+            "fpr": 5.5
           }
         },
         "ru_alias": {
           "corpus_size": 1734,
-          "mrr": 0.609,
+          "mrr": 0.607,
           "n": 681,
-          "recall_at_1": 58.7,
-          "recall_at_10": 65.6,
-          "recall_at_5": 63.9
+          "recall_at_1": 58.4,
+          "recall_at_10": 65.3,
+          "recall_at_5": 63.7
         },
         "sampled_subset": false
       }
@@ -221,22 +228,22 @@
       "license": "MIT + ISC",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 2.71,
+        "corpus_size": 386,
+        "build_ms": 2.21,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 83.3,
-            "recall_at_5": 99.2,
-            "recall_at_10": 99.2,
-            "mrr": 0.898
+            "n": 145,
+            "recall_at_1": 85.5,
+            "recall_at_5": 98.6,
+            "recall_at_10": 99.3,
+            "mrr": 0.912
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
@@ -246,38 +253,45 @@
             "mrr": 0.938
           },
           "phonetic_ru": {
-            "n": 50,
+            "n": 49,
             "recall_at_1": 98.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.986
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 83.3,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.917
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 89.6,
-          "recall_at_5": 99.6,
-          "recall_at_10": 99.6,
-          "mrr": 0.939
+          "n": 321,
+          "recall_at_1": 89.7,
+          "recall_at_5": 99.4,
+          "recall_at_10": 99.7,
+          "mrr": 0.941
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.7044,
-        "fpr_at_080": 35.4,
-        "fpr_at_070": 52.3,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.7389,
+        "fpr_at_080": 41.2,
+        "fpr_at_070": 53.8,
         "best": {
-          "f1": 89.2,
+          "f1": 89.1,
           "threshold": 0.41,
-          "precision": 80.7,
-          "recall": 99.6,
-          "fpr": 95.4
+          "precision": 80.6,
+          "recall": 99.7,
+          "fpr": 96.2
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 55.6
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 51.6
       },
-      "peak_rss_mb": 30.9,
+      "peak_rss_mb": 31.1,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -363,63 +377,70 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.03,
+        "corpus_size": 386,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 77.5,
+            "recall_at_1": 80.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.859
+            "mrr": 0.89
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 92.0,
+            "n": 49,
+            "recall_at_1": 91.8,
+            "recall_at_5": 98.0,
+            "recall_at_10": 98.0,
+            "mrr": 0.942
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 86.7,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.953
+            "mrr": 0.933
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 48.5,
-          "recall_at_5": 53.8,
-          "recall_at_10": 53.8,
-          "mrr": 0.506
+          "n": 321,
+          "recall_at_1": 51.1,
+          "recall_at_5": 56.1,
+          "recall_at_10": 56.1,
+          "mrr": 0.533
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.4408,
-        "fpr_at_080": 40.0,
-        "fpr_at_070": 56.9,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4577,
+        "fpr_at_080": 47.5,
+        "fpr_at_070": 58.8,
         "best": {
-          "f1": 62.3,
-          "threshold": 0.05,
-          "precision": 69.3,
-          "recall": 56.5,
-          "fpr": 100.0
+          "f1": 64.3,
+          "threshold": 0.63,
+          "precision": 76.4,
+          "recall": 55.5,
+          "fpr": 68.8
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 66.7
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 67.7
       },
-      "peak_rss_mb": 30.3,
+      "peak_rss_mb": 30.5,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -505,22 +526,22 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.03,
+        "corpus_size": 386,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
@@ -530,38 +551,45 @@
             "mrr": 0.95
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 100.0,
+            "n": 49,
+            "recall_at_1": 98.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 1.0
+            "mrr": 0.99
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 86.7,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.933
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 51.9,
-          "recall_at_5": 53.8,
-          "recall_at_10": 53.8,
-          "mrr": 0.529
+          "n": 321,
+          "recall_at_1": 53.3,
+          "recall_at_5": 56.4,
+          "recall_at_10": 56.4,
+          "mrr": 0.548
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.3966,
-        "fpr_at_080": 35.4,
-        "fpr_at_070": 52.3,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4368,
+        "fpr_at_080": 41.2,
+        "fpr_at_070": 55.0,
         "best": {
-          "f1": 62.3,
+          "f1": 63.8,
           "threshold": 0.05,
-          "precision": 69.3,
-          "recall": 56.5,
+          "precision": 70.1,
+          "recall": 58.6,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 55.6
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 51.6
       },
-      "peak_rss_mb": 29.4,
+      "peak_rss_mb": 29.6,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -647,63 +675,70 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
+        "corpus_size": 386,
         "build_ms": 0.04,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 82.5,
+            "recall_at_1": 77.5,
             "recall_at_5": 97.5,
             "recall_at_10": 97.5,
-            "mrr": 0.896
+            "mrr": 0.867
           },
           "phonetic_ru": {
-            "n": 50,
+            "n": 49,
             "recall_at_1": 100.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
             "mrr": 1.0
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 86.7,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.933
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 50.8,
-          "recall_at_5": 53.5,
-          "recall_at_10": 53.5,
-          "mrr": 0.521
+          "n": 321,
+          "recall_at_1": 52.0,
+          "recall_at_5": 56.1,
+          "recall_at_10": 56.1,
+          "mrr": 0.539
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.3841,
-        "fpr_at_080": 29.2,
-        "fpr_at_070": 46.2,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4222,
+        "fpr_at_080": 35.0,
+        "fpr_at_070": 48.8,
         "best": {
-          "f1": 62.3,
+          "f1": 63.8,
           "threshold": 0.05,
-          "precision": 69.3,
-          "recall": 56.5,
+          "precision": 70.1,
+          "recall": 58.6,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 18.4,
-        "fpr_080_numeric_and_role": 44.4
+        "fpr_080_short_confusable": 15.8,
+        "fpr_080_numeric_and_role": 38.7
       },
-      "peak_rss_mb": 29.2,
+      "peak_rss_mb": 29.5,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -789,63 +824,70 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.03,
+        "corpus_size": 386,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 70.0,
-            "recall_at_5": 85.0,
-            "recall_at_10": 85.0,
-            "mrr": 0.767
+            "recall_at_1": 77.5,
+            "recall_at_5": 92.5,
+            "recall_at_10": 92.5,
+            "mrr": 0.842
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 94.0,
+            "n": 49,
+            "recall_at_1": 91.8,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.96
+            "mrr": 0.944
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 86.7,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.933
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 47.7,
-          "recall_at_5": 51.5,
-          "recall_at_10": 51.5,
-          "mrr": 0.493
+          "n": 321,
+          "recall_at_1": 50.8,
+          "recall_at_5": 55.5,
+          "recall_at_10": 55.5,
+          "mrr": 0.528
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.3549,
-        "fpr_at_080": 63.1,
-        "fpr_at_070": 81.5,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4026,
+        "fpr_at_080": 63.8,
+        "fpr_at_070": 81.2,
         "best": {
-          "f1": 61.7,
+          "f1": 63.4,
           "threshold": 0.05,
-          "precision": 69.0,
-          "recall": 55.8,
+          "precision": 69.9,
+          "recall": 57.9,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 52.6,
-        "fpr_080_numeric_and_role": 77.8
+        "fpr_080_short_confusable": 47.4,
+        "fpr_080_numeric_and_role": 71.0
       },
-      "peak_rss_mb": 29.4,
+      "peak_rss_mb": 29.6,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -931,63 +973,70 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.03,
+        "corpus_size": 386,
+        "build_ms": 0.04,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.987
+            "mrr": 0.988
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 82.5,
+            "recall_at_1": 77.5,
             "recall_at_5": 97.5,
             "recall_at_10": 100.0,
-            "mrr": 0.895
+            "mrr": 0.871
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 100.0,
+            "n": 49,
+            "recall_at_1": 98.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 1.0
+            "mrr": 0.99
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 40.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.694
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 50.8,
-          "recall_at_5": 53.5,
-          "recall_at_10": 53.8,
-          "mrr": 0.52
+          "n": 321,
+          "recall_at_1": 47.4,
+          "recall_at_5": 56.1,
+          "recall_at_10": 56.4,
+          "mrr": 0.516
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.4025,
-        "fpr_at_080": 35.4,
-        "fpr_at_070": 53.8,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.429,
+        "fpr_at_080": 41.2,
+        "fpr_at_070": 56.2,
         "best": {
-          "f1": 62.3,
+          "f1": 63.8,
           "threshold": 0.05,
-          "precision": 69.3,
-          "recall": 56.5,
+          "precision": 70.1,
+          "recall": 58.6,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 55.6
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 51.6
       },
-      "peak_rss_mb": 29.5,
+      "peak_rss_mb": 29.7,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1073,63 +1122,70 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
+        "corpus_size": 386,
         "build_ms": 0.05,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 87.5,
+            "recall_at_1": 90.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.933
+            "mrr": 0.95
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 92.0,
+            "n": 49,
+            "recall_at_1": 91.8,
+            "recall_at_5": 98.0,
+            "recall_at_10": 98.0,
+            "mrr": 0.942
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 83.3,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.953
+            "mrr": 0.917
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 50.0,
-          "recall_at_5": 53.8,
-          "recall_at_10": 53.8,
-          "mrr": 0.517
+          "n": 321,
+          "recall_at_1": 52.0,
+          "recall_at_5": 56.1,
+          "recall_at_10": 56.1,
+          "mrr": 0.539
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.4564,
-        "fpr_at_080": 40.0,
-        "fpr_at_070": 56.9,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4722,
+        "fpr_at_080": 47.5,
+        "fpr_at_070": 58.8,
         "best": {
-          "f1": 62.9,
+          "f1": 64.3,
           "threshold": 0.05,
-          "precision": 69.6,
-          "recall": 57.3,
+          "precision": 70.4,
+          "recall": 59.2,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 66.7
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 67.7
       },
-      "peak_rss_mb": 31.3,
+      "peak_rss_mb": 31.5,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1215,63 +1271,70 @@
       "license": "PSF (stdlib)",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
+        "corpus_size": 386,
         "build_ms": 0.03,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 85.0,
-            "recall_at_5": 97.5,
-            "recall_at_10": 97.5,
-            "mrr": 0.908
+            "recall_at_1": 90.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.95
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 49,
+            "recall_at_1": 95.9,
             "recall_at_5": 98.0,
             "recall_at_10": 100.0,
-            "mrr": 0.983
+            "mrr": 0.972
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 86.7,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.933
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 50.8,
-          "recall_at_5": 53.1,
-          "recall_at_10": 53.5,
-          "mrr": 0.519
+          "n": 321,
+          "recall_at_1": 53.0,
+          "recall_at_5": 56.1,
+          "recall_at_10": 56.4,
+          "mrr": 0.546
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.3965,
-        "fpr_at_080": 35.4,
-        "fpr_at_070": 52.3,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.437,
+        "fpr_at_080": 41.2,
+        "fpr_at_070": 55.0,
         "best": {
-          "f1": 62.3,
+          "f1": 63.8,
           "threshold": 0.05,
-          "precision": 69.3,
-          "recall": 56.5,
+          "precision": 70.1,
+          "recall": 58.6,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 21.1,
-        "fpr_080_numeric_and_role": 55.6
+        "fpr_080_short_confusable": 18.4,
+        "fpr_080_numeric_and_role": 51.6
       },
-      "peak_rss_mb": 25.2,
+      "peak_rss_mb": 25.4,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1357,63 +1420,70 @@
       "license": "BSD-2",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 319,
+        "corpus_size": 386,
         "build_ms": 0.03,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
-            "recall_at_1": 70.0,
-            "recall_at_5": 85.0,
-            "recall_at_10": 85.0,
-            "mrr": 0.767
+            "recall_at_1": 77.5,
+            "recall_at_5": 92.5,
+            "recall_at_10": 92.5,
+            "mrr": 0.842
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 94.0,
+            "n": 49,
+            "recall_at_1": 91.8,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.959
+            "mrr": 0.945
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 83.3,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.917
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 47.7,
-          "recall_at_5": 51.5,
-          "recall_at_10": 51.5,
-          "mrr": 0.493
+          "n": 321,
+          "recall_at_1": 50.5,
+          "recall_at_5": 55.5,
+          "recall_at_10": 55.5,
+          "mrr": 0.526
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.3549,
-        "fpr_at_080": 63.1,
-        "fpr_at_070": 81.5,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4026,
+        "fpr_at_080": 63.8,
+        "fpr_at_070": 81.2,
         "best": {
-          "f1": 61.7,
+          "f1": 63.4,
           "threshold": 0.05,
-          "precision": 69.0,
-          "recall": 55.8,
+          "precision": 69.9,
+          "recall": 57.9,
           "fpr": 100.0
         },
-        "fpr_080_short_confusable": 52.6,
-        "fpr_080_numeric_and_role": 77.8
+        "fpr_080_short_confusable": 47.4,
+        "fpr_080_numeric_and_role": 71.0
       },
-      "peak_rss_mb": 25.6,
+      "peak_rss_mb": 25.9,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1499,22 +1569,22 @@
       "license": "Public algorithm",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.91,
+        "corpus_size": 386,
+        "build_ms": 1.1,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 1.4,
+            "recall_at_5": 1.4,
+            "recall_at_10": 1.4,
+            "mrr": 0.014
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 0.991
           },
           "multi_word_orgs": {
             "n": 40,
@@ -1524,38 +1594,45 @@
             "mrr": 0.75
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 49,
+            "recall_at_1": 100.0,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.99
+            "mrr": 1.0
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 23.3,
+            "recall_at_5": 26.7,
+            "recall_at_10": 26.7,
+            "mrr": 0.25
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 48.5,
-          "recall_at_5": 50.8,
-          "recall_at_10": 50.8,
-          "mrr": 0.496
+          "n": 321,
+          "recall_at_1": 44.2,
+          "recall_at_5": 46.1,
+          "recall_at_10": 46.1,
+          "mrr": 0.452
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.602,
-        "fpr_at_080": 12.3,
-        "fpr_at_070": 16.9,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.5773,
+        "fpr_at_080": 11.2,
+        "fpr_at_070": 16.2,
         "best": {
-          "f1": 64.2,
-          "threshold": 0.61,
-          "precision": 90.8,
-          "recall": 49.6,
-          "fpr": 20.0
+          "f1": 61.0,
+          "threshold": 0.65,
+          "precision": 91.3,
+          "recall": 45.8,
+          "fpr": 17.5
         },
         "fpr_080_short_confusable": 10.5,
-        "fpr_080_numeric_and_role": 14.8
+        "fpr_080_numeric_and_role": 12.9
       },
-      "peak_rss_mb": 29.1,
+      "peak_rss_mb": 29.3,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1641,22 +1718,22 @@
       "license": "Algorithm baseline",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 0.99,
+        "corpus_size": 386,
+        "build_ms": 1.23,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.987
+            "mrr": 0.988
           },
           "multi_word_orgs": {
             "n": 40,
@@ -1666,38 +1743,45 @@
             "mrr": 0.975
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 94.0,
-            "recall_at_5": 96.0,
-            "recall_at_10": 98.0,
-            "mrr": 0.953
+            "n": 49,
+            "recall_at_1": 91.8,
+            "recall_at_5": 93.9,
+            "recall_at_10": 95.9,
+            "mrr": 0.931
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 80.0,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.889
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 51.5,
-          "recall_at_5": 53.1,
-          "recall_at_10": 53.5,
-          "mrr": 0.523
+          "n": 321,
+          "recall_at_1": 52.3,
+          "recall_at_5": 55.5,
+          "recall_at_10": 55.8,
+          "mrr": 0.538
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.4474,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4483,
         "fpr_at_080": 0.0,
-        "fpr_at_070": 4.6,
+        "fpr_at_070": 7.5,
         "best": {
-          "f1": 61.6,
-          "threshold": 0.27,
-          "precision": 79.4,
-          "recall": 50.4,
-          "fpr": 52.3
+          "f1": 63.3,
+          "threshold": 0.25,
+          "precision": 76.5,
+          "recall": 53.9,
+          "fpr": 66.2
         },
         "fpr_080_short_confusable": 0.0,
         "fpr_080_numeric_and_role": 0.0
       },
-      "peak_rss_mb": 25.6,
+      "peak_rss_mb": 25.7,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1709,10 +1793,10 @@
         },
         "ru_alias": {
           "n": 681,
-          "recall_at_1": 58.4,
+          "recall_at_1": 58.7,
           "recall_at_5": 65.8,
-          "recall_at_10": 67.1,
-          "mrr": 0.612,
+          "recall_at_10": 67.4,
+          "mrr": 0.614,
           "corpus_size": 1734
         },
         "pairwise": {
@@ -1783,22 +1867,22 @@
       "license": "BSD-3",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 319,
-        "build_ms": 7.74,
+        "corpus_size": 386,
+        "build_ms": 5.23,
         "slices": {
           "cross_script": {
-            "n": 120,
-            "recall_at_1": 0.0,
-            "recall_at_5": 0.0,
-            "recall_at_10": 0.0,
-            "mrr": 0.0
+            "n": 145,
+            "recall_at_1": 3.4,
+            "recall_at_5": 3.4,
+            "recall_at_10": 3.4,
+            "mrr": 0.034
           },
           "exact_typo_ru": {
-            "n": 50,
-            "recall_at_1": 98.0,
+            "n": 57,
+            "recall_at_1": 98.2,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.987
+            "mrr": 0.988
           },
           "multi_word_orgs": {
             "n": 40,
@@ -1808,38 +1892,45 @@
             "mrr": 0.946
           },
           "phonetic_ru": {
-            "n": 50,
-            "recall_at_1": 88.0,
-            "recall_at_5": 94.0,
-            "recall_at_10": 94.0,
-            "mrr": 0.91
+            "n": 49,
+            "recall_at_1": 85.7,
+            "recall_at_5": 91.8,
+            "recall_at_10": 91.8,
+            "mrr": 0.888
+          },
+          "sku_and_units": {
+            "n": 30,
+            "recall_at_1": 73.3,
+            "recall_at_5": 100.0,
+            "recall_at_10": 100.0,
+            "mrr": 0.85
           }
         },
         "overall": {
-          "n": 260,
-          "recall_at_1": 49.6,
-          "recall_at_5": 52.7,
-          "recall_at_10": 52.7,
-          "mrr": 0.51
+          "n": 321,
+          "recall_at_1": 50.2,
+          "recall_at_5": 55.1,
+          "recall_at_10": 55.1,
+          "mrr": 0.524
         }
       },
       "golden_pairwise": {
-        "pos_n": 260,
-        "neg_n": 65,
-        "roc_auc": 0.474,
-        "fpr_at_080": 6.2,
-        "fpr_at_070": 13.8,
+        "pos_n": 321,
+        "neg_n": 80,
+        "roc_auc": 0.4846,
+        "fpr_at_080": 8.8,
+        "fpr_at_070": 21.2,
         "best": {
-          "f1": 62.4,
+          "f1": 64.1,
           "threshold": 0.27,
-          "precision": 77.3,
-          "recall": 52.3,
-          "fpr": 61.5
+          "precision": 77.2,
+          "recall": 54.8,
+          "fpr": 65.0
         },
         "fpr_080_short_confusable": 0.0,
-        "fpr_080_numeric_and_role": 14.8
+        "fpr_080_numeric_and_role": 16.1
       },
-      "peak_rss_mb": 116.1,
+      "peak_rss_mb": 117.1,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1923,89 +2014,89 @@
     "10000": [
       {
         "arena_mb": 0.72,
-        "base_rss_mb": 7,
+        "base_rss_mb": 7.1,
         "catalog_size": 10000,
-        "first_query_ms": 0.98,
+        "first_query_ms": 0.97,
         "key": "rufuzzy_v01",
-        "load_ms": 6.4,
+        "load_ms": 6.3,
         "load_peak_rss_mb": 7.1,
-        "mean_ms": 1.61,
-        "model": "rufuzzy 0.3.0 Index (Go stdlib)",
+        "mean_ms": 1.48,
+        "model": "rufuzzy 0.4.0 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 1.14,
-        "p99_ms": 7.72,
-        "peak_rss_mb": 11.5,
-        "posting_mb": 2.26,
-        "qps": 620.2,
+        "p50_ms": 1.02,
+        "p99_ms": 8.26,
+        "peak_rss_mb": 11.6,
+        "posting_mb": 2.27,
+        "qps": 673.8,
         "top5_hit_pct": 100,
-        "build_ms": 134.3,
-        "save_ms": 6.7,
+        "build_ms": 119.4,
+        "save_ms": 11.2,
         "file_mb": 2.99,
-        "total_postings": 338432,
-        "build_peak_rss_mb": 20
+        "total_postings": 338543,
+        "build_peak_rss_mb": 17.2
       },
       {
         "arena_mb": 0.72,
-        "base_rss_mb": 7,
+        "base_rss_mb": 7.1,
         "catalog_size": 10000,
         "key": "rufuzzy_v02_batch",
-        "load_ms": 6.5,
-        "mean_ms": 0.37,
-        "model": "rufuzzy 0.3.0 Index batch (32 cores)",
+        "load_ms": 6.1,
+        "mean_ms": 0.39,
+        "model": "rufuzzy 0.4.0 Index batch (32 cores)",
         "n_queries": 100,
         "non_empty_pct": 100,
         "p50_ms": null,
         "p99_ms": null,
-        "peak_rss_mb": 16,
-        "posting_mb": 2.26,
-        "qps": 2672.2,
+        "peak_rss_mb": 15.6,
+        "posting_mb": 2.27,
+        "qps": 2563.3,
         "top5_hit_pct": 100,
-        "build_ms": 123,
-        "save_ms": 6.2,
+        "build_ms": 114.4,
+        "save_ms": 6.6,
         "file_mb": 2.99,
-        "total_postings": 338432,
-        "build_peak_rss_mb": 17.9
+        "total_postings": 338543,
+        "build_peak_rss_mb": 17.8
       },
       {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.3.0 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.4.0 Python ctypes (1 поток)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "load_ms": 9.0,
-        "base_rss_mb": 34.4,
-        "peak_rss_mb": 39.1,
+        "load_ms": 7.6,
+        "base_rss_mb": 31.6,
+        "peak_rss_mb": 36.5,
         "p50_ms": 1.3,
-        "p99_ms": 6.9,
-        "mean_ms": 1.72,
-        "qps": 580.9,
+        "p99_ms": 7.51,
+        "mean_ms": 1.74,
+        "qps": 574.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 109.8,
-        "save_ms": 6.7,
+        "build_ms": 112.8,
+        "save_ms": 6.6,
         "file_mb": 2.99,
-        "total_postings": 338432,
-        "build_peak_rss_mb": 19.9
+        "total_postings": 338543,
+        "build_peak_rss_mb": 19.5
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.3.0 Python batch (all cores)",
+        "model": "rufuzzy 0.4.0 Python batch (all cores)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "load_ms": 9.9,
-        "base_rss_mb": 34.3,
-        "peak_rss_mb": 45.1,
+        "load_ms": 6.7,
+        "base_rss_mb": 31.6,
+        "peak_rss_mb": 41.1,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 0.52,
-        "qps": 1917.2,
+        "mean_ms": 0.43,
+        "qps": 2347.2,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 113.9,
-        "save_ms": 6,
+        "build_ms": 122.9,
+        "save_ms": 5.8,
         "file_mb": 2.99,
-        "total_postings": 338432,
-        "build_peak_rss_mb": 19.2
+        "total_postings": 338543,
+        "build_peak_rss_mb": 19.9
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
@@ -2191,89 +2282,89 @@
     "50000": [
       {
         "arena_mb": 3.75,
-        "base_rss_mb": 17.2,
+        "base_rss_mb": 17.4,
         "catalog_size": 50000,
-        "first_query_ms": 0.82,
+        "first_query_ms": 0.81,
         "key": "rufuzzy_v01",
-        "load_ms": 27,
-        "load_peak_rss_mb": 17.2,
-        "mean_ms": 1.43,
-        "model": "rufuzzy 0.3.0 Index (Go stdlib)",
+        "load_ms": 27.6,
+        "load_peak_rss_mb": 17.4,
+        "mean_ms": 1.46,
+        "model": "rufuzzy 0.4.0 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 0.84,
-        "p99_ms": 7.34,
+        "p50_ms": 0.87,
+        "p99_ms": 7.51,
         "peak_rss_mb": 31.1,
-        "posting_mb": 9.71,
-        "qps": 701,
+        "posting_mb": 9.72,
+        "qps": 682.8,
         "top5_hit_pct": 100,
-        "build_ms": 587.3,
-        "save_ms": 39.9,
-        "file_mb": 13.46,
-        "total_postings": 1666960,
-        "build_peak_rss_mb": 70.8
+        "build_ms": 584.2,
+        "save_ms": 29.3,
+        "file_mb": 13.47,
+        "total_postings": 1667565,
+        "build_peak_rss_mb": 77.1
       },
       {
         "arena_mb": 3.75,
         "base_rss_mb": 17.4,
         "catalog_size": 50000,
         "key": "rufuzzy_v02_batch",
-        "load_ms": 26.9,
+        "load_ms": 26.8,
         "mean_ms": 0.32,
-        "model": "rufuzzy 0.3.0 Index batch (32 cores)",
+        "model": "rufuzzy 0.4.0 Index batch (32 cores)",
         "n_queries": 100,
         "non_empty_pct": 100,
         "p50_ms": null,
         "p99_ms": null,
-        "peak_rss_mb": 38.9,
-        "posting_mb": 9.71,
-        "qps": 3101,
+        "peak_rss_mb": 39.1,
+        "posting_mb": 9.72,
+        "qps": 3114.8,
         "top5_hit_pct": 100,
-        "build_ms": 561.3,
-        "save_ms": 28.6,
-        "file_mb": 13.46,
-        "total_postings": 1666960,
-        "build_peak_rss_mb": 73.1
+        "build_ms": 552.3,
+        "save_ms": 27.9,
+        "file_mb": 13.47,
+        "total_postings": 1667565,
+        "build_peak_rss_mb": 76.6
       },
       {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.3.0 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.4.0 Python ctypes (1 поток)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "load_ms": 29.8,
-        "base_rss_mb": 44.8,
-        "peak_rss_mb": 58.2,
-        "p50_ms": 1.22,
-        "p99_ms": 7.2,
-        "mean_ms": 1.78,
-        "qps": 561.7,
+        "load_ms": 28.3,
+        "base_rss_mb": 41.8,
+        "peak_rss_mb": 56.3,
+        "p50_ms": 1.4,
+        "p99_ms": 10.24,
+        "mean_ms": 2.14,
+        "qps": 466.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 603.3,
-        "save_ms": 36.4,
-        "file_mb": 13.46,
-        "total_postings": 1666960,
-        "build_peak_rss_mb": 74.5
+        "build_ms": 575.9,
+        "save_ms": 33.5,
+        "file_mb": 13.47,
+        "total_postings": 1667565,
+        "build_peak_rss_mb": 76.8
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.3.0 Python batch (all cores)",
+        "model": "rufuzzy 0.4.0 Python batch (all cores)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "load_ms": 30.0,
-        "base_rss_mb": 44.5,
-        "peak_rss_mb": 67.5,
+        "load_ms": 31.1,
+        "base_rss_mb": 41.7,
+        "peak_rss_mb": 64.4,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 0.32,
-        "qps": 3096.6,
+        "mean_ms": 0.33,
+        "qps": 2989.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 599.3,
-        "save_ms": 26.7,
-        "file_mb": 13.46,
-        "total_postings": 1666960,
-        "build_peak_rss_mb": 71.2
+        "build_ms": 587,
+        "save_ms": 30.2,
+        "file_mb": 13.47,
+        "total_postings": 1667565,
+        "build_peak_rss_mb": 76.3
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
@@ -2459,89 +2550,89 @@
     "200000": [
       {
         "arena_mb": 17.63,
-        "base_rss_mb": 50.4,
+        "base_rss_mb": 50.5,
         "catalog_size": 200000,
-        "first_query_ms": 1.09,
+        "first_query_ms": 1.08,
         "key": "rufuzzy_v01",
-        "load_ms": 88,
-        "load_peak_rss_mb": 50.4,
-        "mean_ms": 1.64,
-        "model": "rufuzzy 0.3.0 Index (Go stdlib)",
+        "load_ms": 101,
+        "load_peak_rss_mb": 50.5,
+        "mean_ms": 1.78,
+        "model": "rufuzzy 0.4.0 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 1.09,
-        "p99_ms": 8.49,
-        "peak_rss_mb": 73.9,
-        "posting_mb": 30.36,
-        "qps": 611.3,
+        "p50_ms": 1.13,
+        "p99_ms": 8.77,
+        "peak_rss_mb": 74.2,
+        "posting_mb": 30.41,
+        "qps": 562.2,
         "top5_hit_pct": 98,
-        "build_ms": 2818.4,
-        "save_ms": 113.7,
-        "file_mb": 47.99,
-        "total_postings": 5191035,
-        "build_peak_rss_mb": 333.5
+        "build_ms": 3029.9,
+        "save_ms": 129.3,
+        "file_mb": 48.04,
+        "total_postings": 5195358,
+        "build_peak_rss_mb": 331.9
       },
       {
         "arena_mb": 17.63,
-        "base_rss_mb": 50.3,
+        "base_rss_mb": 50.4,
         "catalog_size": 200000,
         "key": "rufuzzy_v02_batch",
-        "load_ms": 96.6,
-        "mean_ms": 0.26,
-        "model": "rufuzzy 0.3.0 Index batch (32 cores)",
+        "load_ms": 94,
+        "mean_ms": 0.28,
+        "model": "rufuzzy 0.4.0 Index batch (32 cores)",
         "n_queries": 100,
         "non_empty_pct": 100,
         "p50_ms": null,
         "p99_ms": null,
-        "peak_rss_mb": 90.8,
-        "posting_mb": 30.36,
-        "qps": 3914.7,
+        "peak_rss_mb": 91,
+        "posting_mb": 30.41,
+        "qps": 3594.8,
         "top5_hit_pct": 98,
-        "build_ms": 2811.3,
-        "save_ms": 128.1,
-        "file_mb": 47.99,
-        "total_postings": 5191035,
-        "build_peak_rss_mb": 329.5
+        "build_ms": 2803.7,
+        "save_ms": 130.7,
+        "file_mb": 48.04,
+        "total_postings": 5195358,
+        "build_peak_rss_mb": 324.8
       },
       {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.3.0 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.4.0 Python ctypes (1 поток)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "load_ms": 88.9,
-        "base_rss_mb": 77.6,
-        "peak_rss_mb": 102.5,
-        "p50_ms": 1.51,
-        "p99_ms": 8.93,
-        "mean_ms": 2.06,
-        "qps": 485.0,
+        "load_ms": 89.0,
+        "base_rss_mb": 75.0,
+        "peak_rss_mb": 100.4,
+        "p50_ms": 1.5,
+        "p99_ms": 9.24,
+        "mean_ms": 2.07,
+        "qps": 482.0,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0,
-        "build_ms": 2845.5,
-        "save_ms": 118.4,
-        "file_mb": 47.99,
-        "total_postings": 5191035,
-        "build_peak_rss_mb": 331.4
+        "build_ms": 2770.5,
+        "save_ms": 124.4,
+        "file_mb": 48.04,
+        "total_postings": 5195358,
+        "build_peak_rss_mb": 337.7
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.3.0 Python batch (all cores)",
+        "model": "rufuzzy 0.4.0 Python batch (all cores)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "load_ms": 92.6,
-        "base_rss_mb": 77.5,
-        "peak_rss_mb": 119.2,
+        "load_ms": 90.0,
+        "base_rss_mb": 74.9,
+        "peak_rss_mb": 116.3,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 0.35,
-        "qps": 2822.1,
+        "mean_ms": 0.31,
+        "qps": 3200.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0,
-        "build_ms": 2801.6,
-        "save_ms": 107.5,
-        "file_mb": 47.99,
-        "total_postings": 5191035,
-        "build_peak_rss_mb": 324.6
+        "build_ms": 2772.7,
+        "save_ms": 121.9,
+        "file_mb": 48.04,
+        "total_postings": 5195358,
+        "build_peak_rss_mb": 319.1
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
@@ -2790,55 +2881,98 @@
     "catalog_size": 200000,
     "rows": [
       {
-        "cross_script": "Да (90.7% Index / 91.6% полный)",
+        "cross_script": "Да (91.0% Index / 91.8% полный)",
         "kind": "Байтовый индекс + фонетика EN↔RU + Myers u64",
-        "mean_200k_ms": 1.91,
+        "mean_200k_ms": 3.5,
         "n_queries": 100,
-        "name": "rufuzzy 0.3.0 (Index + Levenshtein)",
-        "p50_200k_ms": 1.24,
-        "p99_200k_ms": 9.08,
-        "pair_ns": 363,
-        "qps": 524.6,
-        "score_ns": 10951,
+        "name": "rufuzzy 0.4.0 (Index + Levenshtein)",
+        "p50_200k_ms": 2.81,
+        "p99_200k_ms": 15.71,
+        "pair_ns": 364,
+        "qps": 286,
+        "score_ns": 11116,
         "top5_hit_pct": 98
       },
       {
         "cross_script": "Нет",
         "kind": "Линейный перебор Levenshtein O(N)",
-        "mean_200k_ms": 164.63,
+        "mean_200k_ms": 143.23,
         "n_queries": 30,
-        "name": "agnivade/levenshtein v1.2.1",
-        "p50_200k_ms": 123.54,
-        "p99_200k_ms": 510.29,
-        "pair_ns": 106,
-        "qps": 6.1,
+        "name": "agnivade/levenshtein v1.2.2",
+        "p50_200k_ms": 103.87,
+        "p99_200k_ms": 464.4,
+        "pair_ns": 109,
+        "qps": 7,
         "top5_hit_pct": 100
       },
       {
         "cross_script": "Нет",
         "kind": "Подпоследовательность (subsequence) O(N)",
-        "mean_200k_ms": 403.97,
+        "mean_200k_ms": 416.88,
         "n_queries": 100,
         "name": "lithammer/fuzzysearch v1.1.8",
-        "p50_200k_ms": 384.62,
-        "p99_200k_ms": 799.59,
-        "pair_ns": 251,
-        "qps": 2.5,
+        "p50_200k_ms": 390.31,
+        "p99_200k_ms": 784.05,
+        "pair_ns": 262,
+        "qps": 2.4,
         "top5_hit_pct": 44
       },
       {
         "cross_script": "Нет",
         "kind": "Подпоследовательность (VSCode-стиль) O(N)",
-        "mean_200k_ms": 227.23,
+        "mean_200k_ms": 226.17,
         "n_queries": 100,
         "name": "sahilm/fuzzy v0.1.1",
-        "p50_200k_ms": 242.24,
-        "p99_200k_ms": 326.37,
-        "pair_ns": 680,
+        "p50_200k_ms": 241.3,
+        "p99_200k_ms": 344.51,
+        "pair_ns": 725,
         "qps": 4.4,
         "top5_hit_pct": 44
       }
     ],
-    "rufuzzy_version": "0.3.0"
+    "rufuzzy_version": "0.4.0"
+  },
+  "wasm": {
+    "date": "2026-12-01",
+    "rufuzzy_version": "0.4.0",
+    "wasm_api_version": 1,
+    "phonetic_rules_version": 4,
+    "runtime": "Node.js v22.22.0 (V8) + Chromium (cold start)",
+    "catalog_sha256": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1",
+    "raw_bytes": 3735523,
+    "raw_mib": 3.56,
+    "gzip_bytes": 1035533,
+    "gzip_mib": 0.99,
+    "node_init_ms": 27.9,
+    "chromium_init_ms": 48.9,
+    "search_runtime": "Node.js v22.22.0 (V8)",
+    "catalogs": [
+      {
+        "size": 10000,
+        "n_queries": 100,
+        "build_ms": 871.7,
+        "rfz_bytes": 2988856,
+        "rfz_mib": 2.85,
+        "save_ms": 49.4,
+        "load_ms": 36.7,
+        "p50_ms": 3.84,
+        "p95_ms": 16.83,
+        "qps": 188.3,
+        "top5_hit_pct": 100
+      },
+      {
+        "size": 50000,
+        "n_queries": 100,
+        "build_ms": 4236.8,
+        "rfz_bytes": 13470197,
+        "rfz_mib": 12.85,
+        "save_ms": 505.3,
+        "load_ms": 399.5,
+        "p50_ms": 6.18,
+        "p95_ms": 27.9,
+        "qps": 107,
+        "top5_hit_pct": 100
+      }
+    ]
   }
 }

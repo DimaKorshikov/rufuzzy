@@ -61,10 +61,10 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertEqual(info["library_version"], rufuzzy.__version__)
         self.assertEqual(info["abi_version"], 1)
         self.assertEqual(info["index_schema_version"], 1)
-        self.assertEqual(info["phonetic_rules_version"], 3)
+        self.assertEqual(info["phonetic_rules_version"], 4)
         self.assertGreater(info["capabilities"], 0)
 
-        checked = check_version(min_version="0.3.0", expected_abi=1, expected_schema=1, expected_rules=3)
+        checked = check_version(min_version="0.4.0", expected_abi=1, expected_schema=1, expected_rules=4)
         self.assertEqual(checked["library_version"], info["library_version"])
 
         with self.assertRaises(RuFuzzyVersionError):
@@ -85,7 +85,7 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertGreaterEqual(s_cross.score, 0.99)
         self.assertTrue(s_cross.breakdown.cross_script_pair)
 
-        # v0.3.0 SKU compaction & dlya guard cases via score_batch
+        # v0.3.0 / v0.4.0 SKU compaction, cross-script & guard cases via score_batch
         pairs = [
             ("P-6000", "P6000"),
             ("BM-2300W", "BM2300W"),
@@ -95,6 +95,10 @@ class TestNativePythonBindings(unittest.TestCase):
             ("подарки для женщин", "подарки женщинам"),
             ("5 kg", "5 кг"),
             ("5 kg", "5"),
+            ("Bort BWS-900", "Bort BWS900"),
+            ("DeWalt DWE-560K", "DeWalt DWE560K"),
+            ("ниндзя", "Ninja"),
+            ("СберСтрахование", "СберСтрахование жизни"),
         ]
         batch = eng.score_batch(pairs, profile="product", workers=4)
         self.assertEqual(len(batch), len(pairs))
@@ -106,6 +110,10 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertGreater(batch[5].score, 0.65)
         self.assertAlmostEqual(batch[6].score, 1.0, places=4)
         self.assertLess(batch[7].score, 0.60)
+        self.assertAlmostEqual(batch[8].score, 1.0, places=4)
+        self.assertAlmostEqual(batch[9].score, 1.0, places=4)
+        self.assertAlmostEqual(batch[10].score, 1.0, places=4)
+        self.assertLess(batch[11].score, 0.80)
 
         with self.assertRaises(ValueError):
             eng.normalize("bad\x00nul")

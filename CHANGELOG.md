@@ -5,6 +5,55 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+Браузерный и Node.js WebAssembly-модуль (`cmd/rufuzzy-wasm` + тонкая JS-обёртка `wasm/rufuzzy.js`, `0.99 МБ gzip`, старт `49 мс` в Chromium), построчная ревизия и расширение открытого контрольного корпуса `tests/golden/golden_pairs.tsv` (`325 → 401` пара, 6 срезов), обновление правил для 3-буквенных артикулов и фонетики (`PhoneticRulesVersion = 4`) и третья Jupyter-тетрадка по двухслойной связке `rulemma + rufuzzy`.
+
+### Добавлено
+
+- **WebAssembly (`cmd/rufuzzy-wasm/`, `wasm/rufuzzy.js`, `Makefile: build-wasm`):**
+  - Модуль `cmd/rufuzzy-wasm` (`bridge.go` + `bridge_test.go` проверяются под `go test -race`, `main.go` под `//go:build js && wasm`) без внешних зависимостей: `versionInfo`, `normalize`, `phonetic`, `score`, `scoreBatch`, `matchTopK`, `buildIndex`, `loadIndexBytes` / `saveIndexBytes` (прямая передача бинарного `.rfz` через `Uint8Array` без base64), `searchIndex`, `searchIndexBatch`, `indexStats`, `freeIndex`, `shutdown`.
+  - Встроенные лимиты безопасности (`maxWasmHandles = 64` с предварительным резервированием слота до сборки и копирования `Uint8Array`, `maxWasmCorpus = 250 000`, `maxWasmBatch = 10 000`, `maxWasmTopK = 1000`, `maxWasmBatchTotalResults = 200 000`, `maxWasmJSONBytes = 32 MiB`, `maxWasmIndexBytes = 128 MiB` с ограниченным writer при сохранении), потоковая строгая валидация пар/корпуса/запросов через `json.Decoder` (ранняя остановка при превышении лимитов или длины пары, запрет JSON `null` и хвостового мусора) и `MinScore`, перехват паник `withWasmRecover`, сборка с `-trimpath -buildvcs=false -ldflags="-s -w"` (`3.56 МБ` сырой / **`0.99 МБ` `gzip -9`**, 0 локальных путей хоста).
+  - Тонкий универсальный JS-загрузчик `wasm/rufuzzy.js` (0 зависимостей, работает в браузере, Web Worker и Node.js v18+): проверка контрактов (`WasmAPIVersion = 1`, `IndexSchemaVersion = 1`, `PhoneticRulesVersion = 4`), предварительная проверка числа элементов, формы пар, бюджета `queries × topK` и точного UTF-8/JSON-размера без аллокаций до `JSON.stringify` (плюс потоковая проверка `argStringMax` на границе JS → Go), прозрачный fallback `instantiateStreaming → instantiate` при нестандартном MIME-типе и очистка таймеров `wasm_exec.js` при `close()` для чистого перезапуска.
+- **Примеры, тетрадка, бенчмарк WASM и CI:**
+  - Запускаемый пример `examples/10_browser_wasm/` (браузерное демо `index.html`, Node.js-скрипт `demo_node.mjs` и `README.md`), автотесты `tests/test_wasm.py` (контракты, `-trimpath`, бюджет `< 1.5 МБ gzip`, Node.js паритет и жизненный цикл) и воспроизводимый бенчмарк `benchmarks/bench_wasm.py`.
+  - Третья интерактивная Jupyter/Colab-тетрадка `examples/notebooks/03_rulemma_and_rufuzzy.ipynb` — локальная двухслойная связка морфологии (`rulemma`) и байтового индекса `rufuzzy` (`ctypes`).
+  - Расширение `tools/release_check.py` (сверка констант `wasm/rufuzzy.js`) и `.github/workflows/ci.yml` (`GOOS=js GOARCH=wasm go vet`, `make build-wasm`, `tests/test_wasm.py`).
+- **Обновление зависимостей бенчмарков:** в изолированном `benchmarks/go_competitors/go.mod` обновлена `github.com/agnivade/levenshtein` (`v1.2.1 → v1.2.2`; `sahilm/fuzzy` остаётся на `v0.1.1` ради совместимости с Go `1.23`, т.к. `v0.1.3` требует Go `>= 1.24.5`).
+
+### Изменено
+
+- **Построчная вычитка и расширение `tests/golden/golden_pairs.tsv` (`325 → 401` пара, 6 срезов):**
+  - Устранены незакрытые вложенные кавычки (`ПАО НК «Роснефть»`, `ПАО ГМК «Норильский никель»`, `ООО СТД «Петрович»`), дубль после `ё→е` (`шпатлёвка`), смешение разных юрформ/брендов (`ООО «МВМ» М.Видео`, `Robert Bosch GmbH → Robert Bosch`, `ООО «ТехноМир» → Техномир`), неверная классификация опечаток в фонетическом срезе и неустойчивые отрицательные пары (`Beko/Bork`, `Zara/Zolla`, `Varta/Vitra`).
+  - Добавлены 20 пар обратного направления `EN → RU`, 5 пар со смешанными омоглифами (`Bоsch`, `Сбербaнк`), новый 6-й срез `sku_and_units` (30 пар компактных 1–3-буквенных артикулов и единиц измерения) и 15 новых трудных отрицательных пар моделей, единиц и дочерних организаций.
+- **Обновление правил (`PhoneticRulesVersion`: 3 → 4, `score.go`, `metrics.go`, `phonetic_cross.go`):**
+  - `compactModelCodeTokens` расширена на 3-буквенные буквенные префиксы артикулов перед числами от 2 цифр (`Bort BWS-900 == Bort BWS900`, `DeWalt DWE-560K == DeWalt DWE560K`, `Makita DHP-453 == Makita DHP453`, `NVIDIA RTX 3060 == NVIDIA RTX3060`, `Omron HEM-9200T == Omron HEM9200T`, `Аквафор DWM-102S == Аквафор DWM102S`, `КПН-400 == КПН400`) со стоп-листом обычных 3-буквенных слов и единиц (`top 30`, `bar 15`, `500 mah 20`, `дом 25`, `год 2026` не склеиваются).
+  - Кросс-языковая и русская фонетика: добавлен диграф `дз → C` в кириллической проекции и ветка `nj → N | NC` в латинской (`ниндзя ↔ Ninja = 1.000`, при сохранении `горенье ↔ Gorenje = 1.000`), альтернатива `ea → I | IA` (`сиа про ↔ Sea Pro`), а также фонетическая пара `а ↔ э` в `WeightedDamerau` и защите коротких слов (`аппл ↔ эппл = 0.788`).
+  - Усилена защита от ложной склейки дочерних организаций с ролевым корнем (`hasRoleOrgExtraQualifier`: `СберСтрахование ↔ СберСтрахование жизни` снижено с `0.858` до `0.750` без потерь на описательных алиасах `Wikidata RU→RU`).
+  - Индексы `.rfz`, собранные в `v0.3.0` (`PhoneticRulesVersion = 3`), необходимо пересобрать (`LoadIndex` вернёт явную ошибку `ErrIncompatiblePhoneticRules`).
+
+### Изменения пограничных пар (`PhoneticRulesVersion`: 3 → 4)
+
+| Пара | Поведение в v0.3.0 (`rules=3`) | Поведение в v0.4.0 (`rules=4`) | Причина |
+|---|---|---|---|
+| `Bort BWS-900` vs `Bort BWS900` (`product`) | `0.489` (отсекалось штрафом) | `1.000` | 3-буквенный префикс артикула (`>= 2` цифр) |
+| `DeWalt DWE-560K` vs `DeWalt DWE560K` (`product`) | `0.501` | `1.000` | 3-буквенный артикул с суффиксом |
+| `NVIDIA RTX 3060` vs `NVIDIA RTX3060` (`product`) | `0.502` | `1.000` | 3-буквенный префикс через пробел |
+| `ниндзя` vs `Ninja` (`entity`) | `0.667` | `1.000` | `дз → C` и ветка `nj → NC` |
+| `аппл` vs `эппл` (`entity`) | `0.520` | `0.788` | Фонетическая близость `а ↔ э` |
+| `СберСтрахование` vs `СберСтрахование жизни` (`entity`) | `0.858` (ложное срабатывание) | `0.750` (отсечено при `0.80`) | Ограничение `TokenSet` при добавлении слова к роли |
+| `Bort BWS-900` vs `Bort BWS-950` (`product`) | `0.476` (отсечено) | `0.471` (отсечено) | Защита номеров моделей сохранена |
+
+### Фактические замеры `v0.4.0` (`401` пара `golden`, `Wikidata CC0`, `200k` Geo Reviews и WebAssembly)
+
+- **Качество (`Wikidata test` `1 748` Q-ID + `tests/golden/` `401` пара, 6 срезов):**
+  - `MatchTopK`: `Wikidata RU→EN R@5 = 91.8%` (`+0.2 п.п.`, `R@1 = 84.2%`, `MRR = 0.874`, `FPR@0.80 = 4.0%`), `golden` = `100.0%` по всем 5 положительным срезам (`R@1 = 97.5%`, `MRR = 0.988`, `ROC-AUC = 1.000`, `FPR@0.80 = 0.0%` против `41.2%` у `AnyAscii + RapidFuzz`).
+  - `Index.Search`: `Wikidata RU→EN R@5 = 91.0%` (`+0.3 п.п.`, `R@1 = 84.7%`), `EN→RU = 90.6%`, `RU→RU = 65.2%`, `golden = 99.1%` (`97.9%` `EN↔RU`).
+- **Скорость на `200 000` организациях (`Yandex Geo Reviews MIT`):**
+  - Go `Index` (1 поток): `p50 = 1.13 мс`, `562.2 запр/с`, `Top-5 hit = 98%`, `50.5 / 74.2 МБ` RSS; `SearchBatch` (32 ядра): `3 594.8 запр/с` (`91.0 МБ` RSS).
+  - Python `ctypes` (1 поток): `p50 = 1.50 мс`, `482.0 запр/с`, `Top-5 hit = 98%`, `75.0 / 100.4 МБ` RSS; `search_batch` (32 ядра): `3 200.7 запр/с` (`116.3 МБ` RSS).
+- **WebAssembly (`cmd/rufuzzy-wasm`):** `3.56 МБ` raw / **`0.99 МБ` `gzip -9`**, холодный старт `27.9 мс` (Node.js V8) / `48.9 мс` (Chromium); в `Node.js v22 (V8)` по 100 фиксированных запросов для каждого размера: на `10 000` организаций `p50 = 3.84 мс` (`.rfz` `2.85 МБ`, загрузка `37 мс`, `Top-5 hit = 100%`), на `50 000` организаций `p50 = 6.18 мс` (`.rfz` `12.85 МБ`, загрузка `400 мс`, `Top-5 hit = 100%`).
+
 ## [0.3.0] - 2026-12-01
 
 Многоиндексный потокобезопасный реестр `Registry` с горячим обновлением `.rfz` и отменой по контексту, стабильный `C-ABI v1` (`capi/`), локальный Python-пакет с нулём внешних зависимостей (`python/rufuzzy/` поверх `ctypes`) и обновление правил для компактных артикулов и предлога «для» (`PhoneticRulesVersion = 3`).
@@ -139,7 +188,8 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.0...v0.1.1

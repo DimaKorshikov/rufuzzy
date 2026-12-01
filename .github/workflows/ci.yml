@@ -30,18 +30,20 @@ jobs:
       - name: Verify versions, docs, benchmarks & repo hygiene
         run: python3 tools/release_check.py
 
-      - name: Run Go vet, 32-bit cross-compile check & race tests
+      - name: Run Go vet, 32-bit & WASM compile checks, and race tests
         run: |
           go vet ./...
+          GOOS=js GOARCH=wasm go vet ./cmd/rufuzzy-wasm
           GOARCH=386 go build ./...
           GOARCH=386 go test -c -o /dev/null .
           GOARCH=386 go test -c -o /dev/null ./cmd/rufuzzy
+          GOARCH=386 go test -c -o /dev/null ./cmd/rufuzzy-wasm
           go test -v -race ./...
 
-      - name: Build C-ABI shared library (librufuzzy.so)
-        run: make build-capi
+      - name: Build C-ABI shared library and WebAssembly module
+        run: make build-capi build-wasm
 
-      - name: Run Go/Python examples, C-ABI bindings & notebook tests
+      - name: Run Go/Python/WASM examples, C-ABI bindings & notebook tests
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
 
       - name: Build sdist & platform wheel (setuptools only) and verify trimpath/smoke
@@ -91,9 +93,11 @@ jobs:
           /tmp/rufuzzy-wheel-venv/bin/pip install /tmp/rufuzzy-dist/rufuzzy-*.whl
           (cd /tmp && /tmp/rufuzzy-wheel-venv/bin/python -c '
           import rufuzzy
-          info = rufuzzy.check_version(min_version="0.3.0", expected_abi=1, expected_rules=3)
+          info = rufuzzy.check_version(min_version="0.4.0", expected_abi=1, expected_rules=4)
           assert rufuzzy.RuFuzzy(profile="product").score("P-6000", "P6000").score == 1.0
           assert rufuzzy.RuFuzzy(profile="product").score("220V P-6000", "220V P6000").score == 1.0
+          assert rufuzzy.RuFuzzy(profile="product").score("Bort BWS-900", "Bort BWS900").score == 1.0
+          assert rufuzzy.RuFuzzy(profile="entity").score("ниндзя", "Ninja").score == 1.0
           with rufuzzy.RuFuzzyIndex.build(["Xiaomi", "Grundfos"]) as idx:
               hits = idx.search("ксяоми", top_k=1)
               assert hits and hits[0].text == "Xiaomi"

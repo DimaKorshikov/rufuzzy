@@ -174,7 +174,7 @@ func crossCyrillicPrimary(norm string) string {
 				r2 := rs[i+1]
 				matched := true
 				switch {
-				case (r == 'д' && (r2 == 'ж' || r2 == 'с' || r2 == 'ц')) || (r == 'т' && r2 == 'с'):
+				case (r == 'д' && (r2 == 'ж' || r2 == 'з' || r2 == 'с' || r2 == 'ц')) || (r == 'т' && r2 == 'с'):
 					writeKey("C")
 				case r == 'к' && r2 == 'с':
 					writeKey("KS")
@@ -273,7 +273,7 @@ func crossCyrillicToken(tok string) []string {
 		if i+1 < n {
 			pair := string(rs[i : i+2])
 			switch pair {
-			case "дж", "тс", "дс", "дц":
+			case "дж", "дз", "тс", "дс", "дц":
 				addOpts("C")
 				i++
 				continue
@@ -484,7 +484,12 @@ func crossLatinToken(tok string) []string {
 				addOpts("C")
 				i++
 				continue
-			case "nj", "gn":
+			case "nj":
+				// Slavic Gorenje -> N; English/Japanese Ninja -> NC
+				addOpts("N", "NC")
+				i++
+				continue
+			case "gn":
 				addOpts("N")
 				i++
 				continue
@@ -509,8 +514,12 @@ func crossLatinToken(tok string) []string {
 				}
 				i++
 				continue
-			case "ee", "ea", "ie":
+			case "ee", "ie":
 				addOpts("I")
+				i++
+				continue
+			case "ea":
+				addOpts("I", "IA")
 				i++
 				continue
 			case "oo", "ou":

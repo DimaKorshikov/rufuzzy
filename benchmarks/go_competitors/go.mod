@@ -4,7 +4,7 @@ go 1.23
 
 require (
 	github.com/DimaKorshikov/rufuzzy v0.0.0
-	github.com/agnivade/levenshtein v1.2.1
+	github.com/agnivade/levenshtein v1.2.2
 	github.com/lithammer/fuzzysearch v1.1.8
 	github.com/sahilm/fuzzy v0.1.1
 )

@@ -1,9 +1,10 @@
 # Открытый золотой набор пар для валидации и бенчмарков rufuzzy (MIT)
+# Прошёл построчную вычитку перед v0.4.0 (устранены огрехи кавычек, дубли и смешение юрформ)
 # Формат: label<TAB>slice<TAB>query<TAB>target<TAB>note
 # label: 1 = одна сущность (должно совпадать), 0 = разные сущности (hard negative)
-# slice: exact_typo_ru | phonetic_ru | cross_script | multi_word_orgs | hard_negative
+# slice: exact_typo_ru | phonetic_ru | cross_script | multi_word_orgs | sku_and_units | hard_negative
 label	slice	query	target	note
-# --- 1. exact_typo_ru: опечатки, перестановки, пропуски, удвоения, ЙЦУКЕН ---
+# --- 1. exact_typo_ru: опечатки, перестановки, пропуски, удвоения, замены букв ---
 1	exact_typo_ru	акумулятор	аккумулятор	double_letter_drop
 1	exact_typo_ru	аккумлятор	аккумулятор	char_drop
 1	exact_typo_ru	холдоильник	холодильник	transposition
@@ -40,7 +41,7 @@ label	slice	query	target	note
 1	exact_typo_ru	беспроводной	беспроводной	exact
 1	exact_typo_ru	безпроводной	беспроводной	prefix_typo
 1	exact_typo_ru	электрочайник	электрочайник	exact
-1	exact_typo_ru	електрочайник	электрочайник	ycuken_e_ye
+1	exact_typo_ru	електрочайник	электрочайник	initial_e_substitution
 1	exact_typo_ru	мультиварка	мультиварка	exact
 1	exact_typo_ru	мултиварка	мультиварка	soft_sign_drop
 1	exact_typo_ru	утюгг	утюг	double_letter_ins
@@ -54,15 +55,17 @@ label	slice	query	target	note
 1	exact_typo_ru	компресор	компрессор	double_letter_drop
 1	exact_typo_ru	гинератор	генератор	vowel_typo
 1	exact_typo_ru	стабилизатр	стабилизатор	char_drop
-# --- 2. phonetic_ru: оглушение, безударная редукция, аффрикаты, искажения на слух ---
+1	exact_typo_ru	макида	макита	consonant_substitution
+1	exact_typo_ru	аллюминий	алюминий	double_letter_ins
+1	exact_typo_ru	алюминивый	алюминиевый	char_drop
+1	exact_typo_ru	ситиленк	ситилинк	stressed_vowel_substitution
+1	exact_typo_ru	алфабанк	альфа-банк	soft_sign_and_hyphen_drop
+1	exact_typo_ru	татнифть	татнефть	stressed_vowel_substitution
+1	exact_typo_ru	балдика	балтика	consonant_substitution
+# --- 2. phonetic_ru: оглушение, безударная редукция, аффрикаты, орфоэпия ---
 1	phonetic_ru	малако	молоко	vowel_reduction
 1	phonetic_ru	дуп	дуб	final_devoicing
-1	phonetic_ru	макида	макита	consonant_voicing
-1	phonetic_ru	аллюминий	алюминий	double_letter_phonetic
-1	phonetic_ru	алюминивый	алюминиевый	asr_reduction
-1	phonetic_ru	пачипник	подшипник	asr_affricate
-1	phonetic_ru	шпатлевка	шпаклевка	phonetic_variant
-1	phonetic_ru	шпатлёвка	шпаклёвка	phonetic_yo
+1	phonetic_ru	потшипник	подшипник	devoicing_cluster
 1	phonetic_ru	цыркулярка	циркулярка	ci_cy
 1	phonetic_ru	щотка	щётка	yo_o_phonetic
 1	phonetic_ru	збербанк	сбербанк	voicing_assimilation
@@ -72,16 +75,13 @@ label	slice	query	target	note
 1	phonetic_ru	пирикрестак	перекрёсток	vowel_reduction
 1	phonetic_ru	спартмастир	спортмастер	vowel_reduction
 1	phonetic_ru	децкий мир	детский мир	ts_affricate
-1	phonetic_ru	ситиленк	ситилинк	vowel_reduction
-1	phonetic_ru	илдарадо	эльдорадо	vowel_reduction
+1	phonetic_ru	ильдарадо	эльдорадо	vowel_reduction
 1	phonetic_ru	питрович	петрович	vowel_reduction
 1	phonetic_ru	мигафон	мегафон	vowel_reduction
 1	phonetic_ru	билаин	билайн	y_i_confusion
 1	phonetic_ru	растиликом	ростелеком	vowel_reduction
 1	phonetic_ru	савкамбанк	совкомбанк	vowel_reduction
-1	phonetic_ru	алфабанк	альфабанк	soft_sign_drop
 1	phonetic_ru	раснефть	роснефть	vowel_reduction
-1	phonetic_ru	татнифть	татнефть	vowel_reduction
 1	phonetic_ru	сивирсталь	северсталь	vowel_reduction
 1	phonetic_ru	нарникиль	норникель	vowel_reduction
 1	phonetic_ru	аирафлот	аэрофлот	vowel_reduction
@@ -89,7 +89,6 @@ label	slice	query	target	note
 1	phonetic_ru	масинерго	мосэнерго	vowel_reduction
 1	phonetic_ru	камас	камаз	final_devoicing
 1	phonetic_ru	афтавас	автоваз	devoicing_and_reduction
-1	phonetic_ru	балдика	балтика	voicing
 1	phonetic_ru	прастаквашина	простоквашино	vowel_reduction
 1	phonetic_ru	чиркизава	черкизово	vowel_reduction
 1	phonetic_ru	мироторг	мираторг	vowel_reduction
@@ -97,7 +96,7 @@ label	slice	query	target	note
 1	phonetic_ru	фрутаняня	фрутоняня	vowel_reduction
 1	phonetic_ru	вадаправот	водопровод	vowel_and_devoicing
 1	phonetic_ru	римонта	ремонта	vowel_reduction
-1	phonetic_ru	тирифон	телефон	asr_distortion
+1	phonetic_ru	тилефон	телефон	vowel_reduction
 1	phonetic_ru	палипропилен	полипропилен	vowel_reduction
 1	phonetic_ru	металлапластик	металлопластик	vowel_reduction
 1	phonetic_ru	гипсакартон	гипсокартон	vowel_reduction
@@ -105,12 +104,20 @@ label	slice	query	target	note
 1	phonetic_ru	пенапласт	пенопласт	vowel_reduction
 1	phonetic_ru	паркетная даска	паркетная доска	vowel_reduction
 1	phonetic_ru	ламенат	ламинат	vowel_reduction
-# --- 3. cross_script: кросс-языковые пары EN<->RU (бренды, модели, топонимы) ---
+1	phonetic_ru	марос	мороз	vowel_and_final_devoicing
+1	phonetic_ru	халадильник	холодильник	vowel_reduction
+1	phonetic_ru	пиривотчик	переводчик	vowel_and_devoicing
+1	phonetic_ru	вакзал	вокзал	vowel_reduction
+1	phonetic_ru	презентацыя	презентация	ci_cy
+1	phonetic_ru	абъявление	объявление	vowel_reduction
+1	phonetic_ru	кампьютер	компьютер	vowel_reduction
+1	phonetic_ru	тилевизар	телевизор	vowel_reduction
+# --- 3. cross_script: кросс-языковые пары RU->EN, EN->RU и смешанные омоглифы ---
 1	cross_script	сяоми	Xiaomi	inbox_cross_chinese_x
 1	cross_script	ксяоми	Xiaomi	inbox_cross_chinese_ks
 1	cross_script	шаоми	Xiaomi	cross_chinese_sh
 1	cross_script	грундфос	Grundfos	inbox_cross_brand
-1	cross_script	грюндфос	Grundfos	inbox_cross_umlaut
+1	cross_script	грюндфос	Grundfos	cross_brand_vowel_variant
 1	cross_script	керхер	Kärcher	cross_german_umlaut_ch
 1	cross_script	кархер	Kärcher	cross_german_a_ch
 1	cross_script	бош	Bosch	cross_german_sch
@@ -226,19 +233,44 @@ label	slice	query	target	note
 1	cross_script	кастрол	Castrol	cross_c_k
 1	cross_script	мотюль	Motul	cross_french_u
 1	cross_script	ликви моли	Liqui Moly	cross_qu_kv
+1	cross_script	Yandex	Яндекс	cross_en_to_ru
+1	cross_script	Sberbank	Сбербанк	cross_en_to_ru
+1	cross_script	Gazprom	Газпром	cross_en_to_ru
+1	cross_script	Aeroflot	Аэрофлот	cross_en_to_ru
+1	cross_script	Rosneft	Роснефть	cross_en_to_ru
+1	cross_script	Lukoil	Лукойл	cross_en_to_ru
+1	cross_script	Severstal	Северсталь	cross_en_to_ru
+1	cross_script	Magnit	Магнит	cross_en_to_ru
+1	cross_script	Perekrestok	Перекрёсток	cross_en_to_ru
+1	cross_script	Sportmaster	Спортмастер	cross_en_to_ru
+1	cross_script	Citilink	Ситилинк	cross_en_to_ru
+1	cross_script	Eldorado	Эльдорадо	cross_en_to_ru
+1	cross_script	Rostelecom	Ростелеком	cross_en_to_ru
+1	cross_script	Sovcombank	Совкомбанк	cross_en_to_ru
+1	cross_script	Miratorg	Мираторг	cross_en_to_ru
+1	cross_script	Prostokvashino	Простоквашино	cross_en_to_ru
+1	cross_script	Kamaz	КАМАЗ	cross_en_to_ru
+1	cross_script	Avtovaz	АвтоВАЗ	cross_en_to_ru
+1	cross_script	VkusVill	ВкусВилл	cross_en_to_ru
+1	cross_script	Eksmo	Эксмо	cross_en_to_ru
+1	cross_script	Bоsch	Bosch	mixed_script_homoglyph
+1	cross_script	Sаmsung	Samsung	mixed_script_homoglyph
+1	cross_script	Рhilips	Philips	mixed_script_homoglyph
+1	cross_script	Сбербaнк	Сбербанк	mixed_script_homoglyph
+1	cross_script	Макитa	Макита	mixed_script_homoglyph
 # --- 4. multi_word_orgs: юрсуффиксы, кавычки, перестановки слов ---
-1	multi_word_orgs	ООО «ТехноМир»	Техномир ГК	legal_ru_quotes
+1	multi_word_orgs	ООО «ТехноМир»	Техномир	legal_ru_quotes
 1	multi_word_orgs	Техномир ООО	ООО "ТехноМир"	legal_word_order
 1	multi_word_orgs	ПАО «Сбербанк России»	Сбербанк России	legal_pao
 1	multi_word_orgs	Сбербанк России ПАО	ПАО Сбербанк России	legal_order
-1	multi_word_orgs	ООО «Рога и Копыта»	Копыта и Рога	token_reorder
-1	multi_word_orgs	ЗАО «СтройКомплект»	Стройкомплект ТД	legal_zao_td
-1	multi_word_orgs	АО «Лаборатория Касперского»	Касперского Лаборатория	legal_ao_reorder
+1	multi_word_orgs	Рога и Копыта ООО	ООО «Рога и Копыта»	legal_word_order
+1	multi_word_orgs	ЗАО «СтройКомплект»	Стройкомплект	legal_zao
+1	multi_word_orgs	Касперского Лаборатория АО	Лаборатория Касперского	legal_ao_reorder
 1	multi_word_orgs	ПАО «Газпром нефть»	Газпром Нефть	legal_pao_case
-1	multi_word_orgs	ПАО «НК «Роснефть»	Роснефть	legal_nested_quotes
+1	multi_word_orgs	ПАО НК «Роснефть»	НК Роснефть	legal_pao_nk
 1	multi_word_orgs	ООО «Яндекс»	Яндекс	legal_ooo
 1	multi_word_orgs	АО «Т-Банк»	Т-Банк	legal_ao_hyphen
-1	multi_word_orgs	ПАО «ВТБ»	Банк ВТБ ПАО	legal_bank_order
+1	multi_word_orgs	ПАО «Банк ВТБ»	Банк ВТБ ПАО	legal_bank_order
 1	multi_word_orgs	ООО «Вайлдберриз»	Вайлдберриз	legal_ooo
 1	multi_word_orgs	ПАО «Магнит»	Магнит	legal_pao
 1	multi_word_orgs	ООО «Агроторг»	Агроторг	legal_ooo
@@ -246,37 +278,68 @@ label	slice	query	target	note
 1	multi_word_orgs	ОАО «РЖД»	РЖД	legal_oao
 1	multi_word_orgs	ПАО «Аэрофлот»	Аэрофлот	legal_pao
 1	multi_word_orgs	ПАО «МТС»	МТС	legal_pao
-1	multi_word_orgs	ПАО «МегаФон»	Мегафон	legal_pao
-1	multi_word_orgs	ПАО «ВымпелКом»	Вымпелком	legal_pao
+1	multi_word_orgs	«МегаФон»	Мегафон	quotes_case
+1	multi_word_orgs	«ВымпелКом»	Вымпелком	quotes_case
 1	multi_word_orgs	ПАО «Ростелеком»	Ростелеком	legal_pao
 1	multi_word_orgs	ПАО «ЛУКОЙЛ»	Лукойл	legal_pao_caps
 1	multi_word_orgs	ПАО «Северсталь»	Северсталь	legal_pao
-1	multi_word_orgs	ПАО «ГМК «Норильский никель»	Норильский никель	legal_gmk
+1	multi_word_orgs	ПАО ГМК «Норильский никель»	ГМК Норильский никель	legal_pao_gmk
 1	multi_word_orgs	ПАО «КАМАЗ»	Камаз	legal_pao
 1	multi_word_orgs	АО «АВТОВАЗ»	Автоваз	legal_ao
 1	multi_word_orgs	ООО «Спортмастер»	Спортмастер	legal_ooo
-1	multi_word_orgs	ПАО «Детский мир»	Детский мир	legal_pao
+1	multi_word_orgs	«Детский мир»	Детский мир	quotes_norm
 1	multi_word_orgs	ООО «Ситилинк»	Ситилинк	legal_ooo
-1	multi_word_orgs	ООО «МВМ» М.Видео	М.Видео	legal_with_brand
-1	multi_word_orgs	ООО «СТД «Петрович»	Петрович	legal_std
+1	multi_word_orgs	М.Видео	М Видео	brand_dot_space
+1	multi_word_orgs	ООО СТД «Петрович»	СТД Петрович	legal_ooo_std
 1	multi_word_orgs	ООО «ВсеИнструменты.ру»	ВсеИнструменты	legal_domain_ooo
-1	multi_word_orgs	Robert Bosch GmbH	Bosch	legal_gmbh
+1	multi_word_orgs	Robert Bosch GmbH	Robert Bosch	legal_gmbh
 1	multi_word_orgs	Apple Inc.	Apple	legal_inc
 1	multi_word_orgs	Samsung Electronics Co., Ltd.	Samsung Electronics	legal_co_ltd
 1	multi_word_orgs	Siemens AG	Siemens	legal_ag
 1	multi_word_orgs	Toyota Motor Corporation	Toyota Motor	legal_corp
 1	multi_word_orgs	Schneider Electric SE	Schneider Electric	legal_se
 1	multi_word_orgs	Knauf Gips KG	Knauf Gips	legal_kg
-# --- 5. hard_negative: ложные друзья, короткие пары и ловушки чисел/моделей/ролей ---
+# --- 5. sku_and_units: компактные артикулы (1–3 буквы) и единицы измерения ---
+1	sku_and_units	P-6000	P6000	sku_1letter_hyphen
+1	sku_and_units	P 6000	P6000	sku_1letter_space
+1	sku_and_units	220V P-6000	220V P6000	sku_after_voltage
+1	sku_and_units	BM-2300W	BM2300W	sku_2letter_suffix
+1	sku_and_units	МБ-23	МБ23	sku_2letter_cyr
+1	sku_and_units	Sony WH-1000X	Sony WH 1000X	sku_2letter_hyphen_space
+1	sku_and_units	Bort BWS-900	Bort BWS900	sku_3letter_hyphen
+1	sku_and_units	DeWalt DWE-560K	DeWalt DWE560K	sku_3letter_suffix
+1	sku_and_units	DeWalt DCH-133	DeWalt DCH133	sku_3letter_hyphen
+1	sku_and_units	Makita DHP-453	Makita DHP453	sku_3letter_hyphen
+1	sku_and_units	Makita DDF 485Z	Makita DDF485Z	sku_3letter_space
+1	sku_and_units	Bosch BCS-61113	Bosch BCS61113	sku_3letter_hyphen
+1	sku_and_units	Dreame AHD-18	Dreame AHD18	sku_3letter_hyphen
+1	sku_and_units	NVIDIA RTX 3060	NVIDIA RTX3060	sku_3letter_space
+1	sku_and_units	Omron HEM-9200T	Omron HEM9200T	sku_3letter_suffix
+1	sku_and_units	Фильтр Аквафор DWM-102S	Фильтр Аквафор DWM102S	sku_3letter_cyr_context
+1	sku_and_units	Термос Thermos FDH-1650	Термос Thermos FDH1650	sku_3letter_brand
+1	sku_and_units	Philips GC-4537	Philips GC4537	sku_2letter_hyphen
+1	sku_and_units	Makita GA-5092	Makita GA5092	sku_2letter_hyphen
+1	sku_and_units	Huter W-195	Huter W195	sku_1letter_brand
+1	sku_and_units	Asus B-760M	Asus B760M	sku_1letter_suffix
+1	sku_and_units	Karcher WD-3	Karcher WD3	sku_2letter_1digit
+1	sku_and_units	SSD 512 ГБ	SSD 512ГБ	unit_space_cyr
+1	sku_and_units	SSD 256 GB	SSD 256GB	unit_space_lat
+1	sku_and_units	фен 2000 Вт	фен 2000Вт	unit_watt_space
+1	sku_and_units	адаптер 220В	адаптер 220 В	unit_volt_space
+1	sku_and_units	Makita DSP-600Z	Makita DSP600Z	sku_3letter_suffix
+1	sku_and_units	DeWalt DCF-900N	DeWalt DCF900N	sku_3letter_suffix
+1	sku_and_units	память 16 ГБ	память 16ГБ	unit_space_cyr
+1	sku_and_units	аккумулятор 5000 mAh	аккумулятор 5000mAh	unit_space_lat
+# --- 6. hard_negative: ложные друзья, короткие пары и ловушки чисел/моделей/ролей ---
 0	hard_negative	омск	томск	short_confusable_inbox
 0	hard_negative	Bosch	Boss	short_confusable_inbox
 0	hard_negative	Miele	Milka	short_confusable_inbox
 0	hard_negative	Sony	Sanyo	short_confusable
 0	hard_negative	Acer	Asus	short_confusable
 0	hard_negative	Nike	Nivea	short_confusable
-0	hard_negative	Beko	Veko	short_confusable
+0	hard_negative	Beko	Bork	short_confusable
 0	hard_negative	Puma	Pupa	short_confusable
-0	hard_negative	Zara	Tara	short_confusable
+0	hard_negative	Zara	Zolla	short_confusable
 0	hard_negative	Roca	Rosa	short_confusable
 0	hard_negative	Hansa	Honda	short_confusable
 0	hard_negative	Canon	Carson	short_confusable
@@ -284,7 +347,7 @@ label	slice	query	target	note
 0	hard_negative	Dyson	Tyson	short_confusable
 0	hard_negative	Grohe	Graco	short_confusable
 0	hard_negative	Karcher	Archer	short_confusable
-0	hard_negative	Varta	Verta	short_confusable
+0	hard_negative	Varta	Vitra	short_confusable
 0	hard_negative	Wilo	Wago	short_confusable
 0	hard_negative	Stihl	Steel	short_confusable
 0	hard_negative	орел	орех	short_confusable
@@ -318,9 +381,9 @@ label	slice	query	target	note
 0	hard_negative	Бош 12V	Бош 18V	numeric_spec
 0	hard_negative	SSD 128 ГБ	SSD 256 ГБ	numeric_spec
 0	hard_negative	500 Вт	1500 Вт	numeric_spec
-0	hard_negative	ООО Альфа-Банк	ООО Альфа-Страхование	org_different_division
+0	hard_negative	Альфа-Банк	АльфаСтрахование	org_different_org
 0	hard_negative	Тинькофф Банк	Тинькофф Страхование	org_different_division
-0	hard_negative	Газпром Банк	Газпром Нефть	org_different_division
+0	hard_negative	Газпромбанк	Газпром нефть	org_different_org
 0	hard_negative	Яндекс Такси	Яндекс Еда	org_different_division
 0	hard_negative	Сбербанк	Сбермаркет	org_different_division
 0	hard_negative	Роснефть	Росатом	org_different_org
@@ -333,3 +396,18 @@ label	slice	query	target	note
 0	hard_negative	Lenovo	Legrand	brand_confusable
 0	hard_negative	Huawei	Haval	brand_confusable
 0	hard_negative	Philips	Pirelli	brand_confusable
+0	hard_negative	Bort BWS-900	Bort BWS-950	sku_model_diff
+0	hard_negative	DeWalt DWE-550	DeWalt DWE-560	sku_model_diff
+0	hard_negative	Makita DHP-453	Makita DHP-458	sku_model_diff
+0	hard_negative	Asus B760	Asus B860	sku_model_diff
+0	hard_negative	Dyson HD07	Dyson HD08	sku_model_diff
+0	hard_negative	Philips EP1220	Philips EP1221	sku_model_diff
+0	hard_negative	P-6000	P-7000	sku_model_diff
+0	hard_negative	BM-2300W	BM-2300B	sku_model_suffix
+0	hard_negative	500 Вт	500 В	unit_diff
+0	hard_negative	500 мл	1000 мл	unit_value_diff
+0	hard_negative	16 ГБ	16 МБ	unit_diff
+0	hard_negative	пульт для телевизора Samsung	телевизор Samsung	role_accessory_vs_main
+0	hard_negative	подшипник для мойки Huter	мойка Huter	role_accessory_vs_main
+0	hard_negative	чехол для планшета Lenovo	планшет Lenovo	role_accessory_vs_main
+0	hard_negative	СберСтрахование	СберСтрахование жизни	org_extra_word

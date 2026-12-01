@@ -64,6 +64,24 @@ def check_versions(errors: list[str]) -> tuple[str, int, int, int]:
             if not m_c or int(m_c.group(1)) != go_val:
                 errors.append(f"Contract mismatch: version.go={go_val} != python/rufuzzy/__init__.py {py_const}")
 
+    wasm_js_path = ROOT / "wasm" / "rufuzzy.js"
+    bridge_go_path = ROOT / "cmd" / "rufuzzy-wasm" / "bridge.go"
+    if not wasm_js_path.is_file() or not bridge_go_path.is_file():
+        errors.append("Missing required WebAssembly source files: wasm/rufuzzy.js or cmd/rufuzzy-wasm/bridge.go")
+    else:
+        wasm_js_txt = wasm_js_path.read_text(encoding="utf-8")
+        bridge_go = bridge_go_path.read_text(encoding="utf-8")
+        m_wapi = re.search(r"WasmAPIVersion\s*=\s*(\d+)", bridge_go)
+        go_wapi = int(m_wapi.group(1)) if m_wapi else 0
+        for js_const, go_val in (
+            ("EXPECTED_WASM_API_VERSION", go_wapi),
+            ("EXPECTED_INDEX_SCHEMA_VERSION", go_idx),
+            ("EXPECTED_PHONETIC_RULES_VERSION", go_pho),
+        ):
+            m_c = re.search(rf"(?m)^\s*const\s+{js_const}\s*=\s*(\d+)", wasm_js_txt)
+            if not m_c or int(m_c.group(1)) != go_val:
+                errors.append(f"Contract mismatch: Go={go_val} != wasm/rufuzzy.js {js_const}")
+
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if go_ver not in readme:
         errors.append(f"README.md does not mention current version {go_ver!r}")
@@ -84,7 +102,7 @@ def check_benchmarks_sync(errors: list[str]) -> None:
     expected = {"benchmarks/RESULTS.md": render_results_md(data)}
     for theme, palette in THEMES.items():
         expected[f"assets/benchmark-{theme}.svg"] = render_benchmark(theme, palette, data)
-        expected[f"assets/pipeline-{theme}.svg"] = render_pipeline(theme, palette)
+        expected[f"assets/pipeline-{theme}.svg"] = render_pipeline(theme, palette, data)
     for rel, rendered in expected.items():
         if (ROOT / rel).read_text(encoding="utf-8") != rendered:
             errors.append(f"{rel} differs from its renderer")
@@ -153,7 +171,7 @@ def check_repo_hygiene(errors: list[str]) -> None:
 
     forbidden_prefixes = ("private/", "benchmarks/data/", "benchmarks/cache/", "bin/", "build/", "dist/")
     forbidden_names = {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
-    forbidden_suffixes = (".so", ".dylib", ".dll", ".pyc", ".egg-info")
+    forbidden_suffixes = (".so", ".dylib", ".dll", ".wasm", ".pyc", ".egg-info")
     path_leak_re = re.compile(r"(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\Users\\)")
     secret_patterns = [
         ("private key block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),

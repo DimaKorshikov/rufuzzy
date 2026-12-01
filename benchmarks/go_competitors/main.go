@@ -259,10 +259,10 @@ func main() {
 				"mean_200k_ms": round2(ruWallS * 1000.0 / float64(len(queries))),
 				"qps":          round1(float64(len(queries)) / math.Max(1e-9, ruWallS)),
 				"top5_hit_pct": round1(100.0 * float64(ruHit) / float64(len(queries))),
-				"cross_script": "Да (90.7% Index / 91.6% полный)",
+				"cross_script": "Да (91.0% Index / 91.8% полный)",
 			},
 			{
-				"name":         "agnivade/levenshtein v1.2.1",
+				"name":         "agnivade/levenshtein v1.2.2",
 				"kind":         "Линейный перебор Levenshtein O(N)",
 				"pair_ns":      nsAgnivade,
 				"n_queries":    linN,

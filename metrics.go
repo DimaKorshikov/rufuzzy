@@ -358,7 +358,7 @@ func DamerauSimilarity(a, b string) float64 {
 }
 
 var phoneticClosePairs = map[[2]rune]bool{
-	{'а', 'о'}: true, {'е', 'и'}: true, {'е', 'э'}: true, {'и', 'ы'}: true,
+	{'а', 'о'}: true, {'а', 'э'}: true, {'е', 'и'}: true, {'е', 'э'}: true, {'и', 'ы'}: true,
 	{'и', 'я'}: true, {'а', 'я'}: true, {'у', 'ю'}: true, {'и', 'й'}: true,
 	{'б', 'п'}: true, {'в', 'ф'}: true, {'г', 'к'}: true, {'д', 'т'}: true,
 	{'ж', 'ш'}: true, {'з', 'с'}: true, {'ш', 'щ'}: true, {'с', 'ц'}: true,

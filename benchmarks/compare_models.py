@@ -1238,25 +1238,42 @@ def render_results_md(payload: dict) -> str:
         "попарный расчёт делегируется в `rapidfuzz`, но сохраняется Python-цикл `thefuzz.process.extract`; "
         "для чистого Python дополнительно измерен `difflib.SequenceMatcher` (stdlib).",
         "",
+    ]
+    has_sku_slice = any(
+        "sku_and_units" in (m.get("golden_retrieval", {}).get("slices") or {})
+        for m in payload["quality"]
+    )
+    n_slices = 6 if has_sku_slice else 5
+    lines += [
         "---",
         "",
-        f"## 1. Качество на открытом контрольном наборе `tests/golden/golden_pairs.tsv` ({golden_n} пар, 5 срезов)",
+        f"## 1. Качество на открытом контрольном наборе `tests/golden/golden_pairs.tsv` ({golden_n} пар, {n_slices} срезов)",
         "",
         "Поиск `Top-K` выполнялся по единому справочнику всех эталонных сущностей вместе с трудными отрицательными парами "
-        "(`Омск`/`Томск`, `Bosch`/`Boss`, `iPhone 14`/`15`, `RTX 4060`/`4070` и др.).",
+        "(`Омск`/`Томск`, `Bosch`/`Boss`, `iPhone 14`/`15`, `RTX 4060`/`4070`, `Bort BWS-900`/`950` и др.).",
         "",
-        "| Инструмент | Опечатки RU (R@5) | Фонетика RU (R@5) | EN↔RU бренды (R@5) | Юрсуффиксы / Орг. (R@5) | Общий R@1 / R@5 | MRR@10 | AUC | FPR@0.80 (общ. / коротк. / модели) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    if has_sku_slice:
+        lines += [
+            "| Инструмент | Опечатки RU (R@5) | Фонетика RU (R@5) | EN↔RU бренды (R@5) | Юрсуффиксы / Орг. (R@5) | Артикулы и ед. (R@5) | Общий R@1 / R@5 | MRR@10 | AUC | FPR@0.80 (общ. / коротк. / модели) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    else:
+        lines += [
+            "| Инструмент | Опечатки RU (R@5) | Фонетика RU (R@5) | EN↔RU бренды (R@5) | Юрсуффиксы / Орг. (R@5) | Общий R@1 / R@5 | MRR@10 | AUC | FPR@0.80 (общ. / коротк. / модели) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
     for m in payload["quality"]:
         sl = m["golden_retrieval"]["slices"]
         ov = m["golden_retrieval"]["overall"]
         pw = m["golden_pairwise"]
+        sku_cell = f"{sl['sku_and_units']['recall_at_5']:.1f}% | " if has_sku_slice and "sku_and_units" in sl else ("— | " if has_sku_slice else "")
         lines.append(
             f"| **{m['model']}** | {sl['exact_typo_ru']['recall_at_5']:.1f}% | "
             f"{sl['phonetic_ru']['recall_at_5']:.1f}% | "
             f"{sl['cross_script']['recall_at_5']:.1f}% | "
             f"{sl['multi_word_orgs']['recall_at_5']:.1f}% | "
+            f"{sku_cell}"
             f"{ov['recall_at_1']:.1f}% / **{ov['recall_at_5']:.1f}%** | "
             f"{ov['mrr']:.3f} | {pw['roc_auc']:.3f} | "
             f"{pw['fpr_at_080']:.1f}% ({pw.get('fpr_080_short_confusable', 0):.0f}% / {pw.get('fpr_080_numeric_and_role', 0):.0f}%) |"
@@ -1325,8 +1342,9 @@ def render_results_md(payload: dict) -> str:
         ]
         if "golden" in par:
             g = par["golden"]
+            g_pos_n = ru_entry.get("golden_retrieval", {}).get("overall", {}).get("n", 321)
             lines.append(
-                f"| Golden (`tests/golden/`) | 260 | {g['brute_r5']:.1f}% | **{g['index_r5']:.1f}%** | "
+                f"| Golden (`tests/golden/`) | {g_pos_n} | {g['brute_r5']:.1f}% | **{g['index_r5']:.1f}%** | "
                 f"{g['delta_pp']:+.1f} п.п. | {g['index_r1']:.1f}% |"
             )
         if "wikidata_ru_to_en" in par:
@@ -1432,6 +1450,36 @@ def render_results_md(payload: dict) -> str:
             hit = "—" if row.get("top5_hit_pct") is None else f"{row['top5_hit_pct']:.0f}%"
             lines.append(
                 f"| **{row['name']}** | {row['kind']} | {row['pair_ns']:.0f} нс | {nq} | {p50} | {qps} | {hit} | {row['cross_script']} |"
+            )
+        lines.append("")
+
+    # Optional WebAssembly (cmd/rufuzzy-wasm) section
+    if payload.get("wasm"):
+        wm = payload["wasm"]
+        chr_init = (
+            f"`{wm['chromium_init_ms']:.1f} мс` (Chromium)"
+            if wm.get("chromium_init_ms") is not None
+            else "не измерено (Playwright не установлен)"
+        )
+        search_rt = wm.get("search_runtime", "Node.js (V8)")
+        lines += [
+            "---",
+            "",
+            f"## 6. WebAssembly (`cmd/rufuzzy-wasm`, {wm.get('runtime', 'Node.js V8')})",
+            "",
+            f"Размер бинарника `rufuzzy.wasm` (`-trimpath -ldflags=\"-s -w\"`): **`{wm['raw_mib']:.2f} МБ`** сырой / "
+            f"**`{wm['gzip_mib']:.2f} МБ`** (`gzip -9`). "
+            f"Холодная инициализация: `{wm['node_init_ms']:.1f} мс` (Node.js V8), {chr_init}. "
+            f"Таблица построения, загрузки `.rfz` и поиска Top-5 ниже измерена в `{search_rt}`.",
+            "",
+            "| Справочник | Построение индекса | Размер `.rfz` | Загрузка `.rfz` из памяти | Запр. | p50 (1 запр.) | p95 (1 запр.) | Top-5 hit |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in wm.get("catalogs", []):
+            lines.append(
+                f"| **{row['size']:,}** | {row['build_ms']:.0f} мс | {row['rfz_mib']:.2f} МБ | "
+                f"{row['load_ms']:.0f} мс | {row['n_queries']} | **{row['p50_ms']:.2f} мс** | "
+                f"{row['p95_ms']:.2f} мс | {row['top5_hit_pct']:.0f}% |".replace(",", " ")
             )
         lines.append("")
 
@@ -1629,6 +1677,13 @@ def main() -> int:
             and prev["go_competitors"].get("rufuzzy_version") == ru_ver
         ):
             payload["go_competitors"] = prev["go_competitors"]
+        if (
+            "wasm" in prev
+            and geo_sha
+            and prev["wasm"].get("catalog_sha256") == geo_sha
+            and prev["wasm"].get("rufuzzy_version") == ru_ver
+        ):
+            payload["wasm"] = prev["wasm"]
 
     res_json = BENCH_DIR / "results.json"
     res_md = BENCH_DIR / "RESULTS.md"

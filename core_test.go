@@ -585,3 +585,123 @@ func TestEdgeCasesLongStringsAndMatchTopK(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneticRulesV4(t *testing.T) {
+	prod := ProductMatchOptions()
+	ent := DefaultMatchOptions()
+
+	// 1. 3-letter SKU prefixes must compact identically across hyphen / space / joined forms.
+	skuPos := [][2]string{
+		{"Bort BWS-900", "Bort BWS900"},
+		{"DeWalt DWE-560K", "DeWalt DWE560K"},
+		{"Makita DHP-453", "Makita DHP453"},
+		{"NVIDIA RTX 3060", "NVIDIA RTX3060"},
+		{"Omron HEM-9200T", "Omron HEM9200T"},
+		{"Фильтр Аквафор DWM-102S", "Фильтр Аквафор DWM102S"},
+		{"Dreame AHD-18", "Dreame AHD18"},
+		{"КПН-400", "КПН400"},
+	}
+	for _, p := range skuPos {
+		if got := Score(p[0], p[1], prod).Score; got < 0.999 {
+			t.Errorf("SKU v4 %q vs %q = %.4f, want 1.000", p[0], p[1], got)
+		}
+		if got := Score(p[0], p[1], ent).Score; got < 0.999 {
+			t.Errorf("SKU v4 (entity) %q vs %q = %.4f, want 1.000", p[0], p[1], got)
+		}
+	}
+
+	// 2. 3-letter SKU guards: different models, single-digit common words, and 3-letter units must NOT wrongly merge.
+	skuNeg := [][2]string{
+		{"Bort BWS-900", "Bort BWS-950"},
+		{"DeWalt DWE-550", "DeWalt DWE-560"},
+		{"Makita DHP-453", "Makita DHP-458"},
+		{"P-6000", "P-7000"},
+		{"BM-2300W", "BM-2300B"},
+	}
+	for _, p := range skuNeg {
+		if got := Score(p[0], p[1], prod).Score; got >= 0.80 {
+			t.Errorf("SKU negative %q vs %q = %.4f, want < 0.80", p[0], p[1], got)
+		}
+	}
+	// Common 3-letter words and 3-letter units before numbers stay separate tokens in Prepare.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"top 30", "top 30"},
+		{"bar 15", "bar 15"},
+		{"500 mah 20", "500 mah 20"},
+		{"дом 25", "дом 25"},
+		{"год 2026", "год 2026"},
+		{"cat 6", "cat 6"},
+		{"BWS 9", "bws 9"}, // 3-letter prefix requires >= 2 digits
+	} {
+		if got := Prepare(tc.in, prod).Norm; got != tc.want {
+			t.Errorf("Prepare(%q).Norm = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// 3. Cross-script & RU phonetic additions (дз->C, nj->N|NC, ea->I|IA, а<->э) without regressions.
+	if got := Score("ниндзя", "Ninja", ent).Score; got < 0.999 {
+		t.Errorf("Score(ниндзя, Ninja) = %.4f, want 1.000", got)
+	}
+	if got := Score("горенье", "Gorenje", ent).Score; got < 0.999 {
+		t.Errorf("Score(горенье, Gorenje) = %.4f, want 1.000 (must preserve Slavic nj->N)", got)
+	}
+	if got := Score("аппл", "эппл", ent).Score; got < 0.78 {
+		t.Errorf("Score(аппл, эппл) = %.4f, want >= 0.78", got)
+	}
+	if got := Score("сиа про", "Sea Pro", ent).Score; got < 0.60 {
+		t.Errorf("Score(сиа про, Sea Pro) = %.4f, want >= 0.60", got)
+	}
+	if got := Score("СберСтрахование", "СберСтрахование жизни", ent).Score; got >= 0.80 {
+		t.Errorf("Score(СберСтрахование, СберСтрахование жизни) = %.4f, want < 0.80", got)
+	}
+	if got := Score("СберСтрахование жизни", "СберСтрахование", ent).Score; got >= 0.80 {
+		t.Errorf("Score(СберСтрахование жизни, СберСтрахование) = %.4f, want < 0.80", got)
+	}
+	// Repeating the already-present role word ("банк Газпромбанк" vs "Газпромбанк") must NOT be penalized.
+	for _, p := range [][2]string{
+		{"Газпромбанк", "банк Газпромбанк"},
+		{"банк Газпромбанк", "Газпромбанк"},
+		{"Сбербанк", "банк Сбербанк"},
+		{"банк Сбербанк", "Сбербанк"},
+	} {
+		if got := Score(p[0], p[1], ent).Score; got < 0.80 {
+			t.Errorf("Score(%q, %q) = %.4f, want >= 0.80 (same role word repeated)", p[0], p[1], got)
+		}
+	}
+	// Verify single-document Index parity for all 6 role-repetition and subsidiary directions.
+	for _, tc := range []struct {
+		doc       string
+		query     string
+		wantMatch bool
+	}{
+		{"Газпромбанк", "банк Газпромбанк", true},
+		{"банк Газпромбанк", "Газпромбанк", true},
+		{"Сбербанк", "банк Сбербанк", true},
+		{"банк Сбербанк", "Сбербанк", true},
+		{"СберСтрахование жизни", "СберСтрахование", false},
+		{"СберСтрахование", "СберСтрахование жизни", false},
+	} {
+		idx := BuildIndex([]string{tc.doc}, DefaultIndexOptions())
+		hits := idx.Search(tc.query, 1)
+		if tc.wantMatch {
+			if len(hits) == 0 || hits[0].Text != tc.doc || hits[0].Score < 0.80 {
+				t.Errorf("Index(%q).Search(%q) = %+v, want score >= 0.80", tc.doc, tc.query, hits)
+			}
+		} else {
+			if len(hits) > 0 && hits[0].Score >= 0.80 {
+				t.Errorf("Index(%q).Search(%q) = %.4f, want < 0.80", tc.doc, tc.query, hits[0].Score)
+			}
+		}
+	}
+	// Verify crossCyrillicPrimary matches CrossScriptKeys()[0] on дз-words.
+	for _, w := range []string{"ниндзя", "дзюдо", "дзен", "джиллетт"} {
+		p := Prepare(w, ent)
+		prim := crossCyrillicPrimary(p.Norm)
+		if len(p.CrossKeys) == 0 || prim != p.CrossKeys[0] {
+			t.Errorf("crossCyrillicPrimary(%q) = %q != CrossKeys[0] %v", w, prim, p.CrossKeys)
+		}
+	}
+}

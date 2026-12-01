@@ -332,7 +332,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 
 	surface := math.Max(bd.Edit, bd.TokenSort)
 	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
-		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb)) {
+		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb) && !hasRoleOrgExtraQualifier(pa, pb)) {
 			surface = 0.35*surface + 0.65*bd.TokenSet
 		}
 	}
@@ -565,6 +565,39 @@ func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
 	return pen
 }
 
+// hasRoleOrgExtraQualifier prevents TokenSet from inflating asymmetric subsidiary/division names
+// that already carry a role noun (e.g. "СберСтрахование" vs "СберСтрахование жизни"),
+// while still allowing harmless repetition of the same role noun ("Газпромбанк" vs "банк Газпромбанк").
+func hasRoleOrgExtraQualifier(pa, pb Prepared) bool {
+	if len(pa.RoleTokens) == 0 || len(pb.RoleTokens) == 0 {
+		return false
+	}
+	if len(pa.Tokens) == len(pb.Tokens) || (len(pa.Tokens) != 1 && len(pb.Tokens) != 1) {
+		return false
+	}
+	single, multi := pa.Tokens[0], pb.Tokens
+	singleRoles := pa.RoleTokens
+	if len(pb.Tokens) == 1 {
+		single, multi = pb.Tokens[0], pa.Tokens
+		singleRoles = pb.RoleTokens
+	}
+	matched := false
+	hasExtraSubstantial := false
+	for _, tok := range multi {
+		if tok == single {
+			matched = true
+			continue
+		}
+		if containsToken(singleRoles, tok) {
+			continue
+		}
+		if len([]rune(tok)) >= 4 {
+			hasExtraSubstantial = true
+		}
+	}
+	return matched && hasExtraSubstantial
+}
+
 func hasAsymmetricProductCategory(pa, pb Prepared) bool {
 	var ca, cb []string
 	for _, r := range pa.RoleTokens {
@@ -693,22 +726,47 @@ func extractNumericTokensForGuard(s string) []string {
 	return nums
 }
 
-// nonModelCodePrefixes lists 1–2 letter prepositions, conjunctions, particles, and common
+// nonModelCodePrefixes lists 1–3 letter prepositions, conjunctions, particles, and common
 // words that must never be glued onto a following number as an alphanumeric SKU prefix.
 var nonModelCodePrefixes = map[string]struct{}{
-	// Russian function words & particles
+	// Russian 1–3 letter function words, particles & common nouns
 	"в": {}, "во": {}, "на": {}, "по": {}, "от": {}, "до": {}, "за": {}, "из": {},
 	"у": {}, "к": {}, "ко": {}, "с": {}, "со": {}, "о": {}, "об": {}, "и": {}, "а": {},
 	"но": {}, "не": {}, "ни": {}, "же": {}, "бы": {}, "ли": {}, "то": {}, "да": {},
 	"ну": {}, "отд": {}, "шт": {}, "г": {}, "ул": {}, "д": {}, "кв": {},
-	// English function words & common 2-letter tokens
+	"для": {}, "при": {}, "под": {}, "над": {}, "без": {}, "про": {}, "или": {}, "как": {},
+	"что": {}, "все": {}, "его": {}, "она": {}, "они": {}, "это": {}, "тут": {}, "там": {},
+	"где": {}, "нет": {}, "год": {}, "дом": {}, "мир": {}, "лес": {}, "кот": {}, "пес": {},
+	"сон": {}, "сын": {}, "код": {}, "тип": {}, "вид": {}, "вес": {}, "ток": {}, "пар": {},
+	"газ": {}, "лед": {}, "мед": {}, "сыр": {}, "чай": {}, "сок": {}, "суп": {}, "рис": {},
+	"лук": {}, "мак": {}, "лак": {}, "мел": {}, "пол": {}, "зал": {}, "бар": {}, "душ": {},
+	"фен": {}, "бак": {}, "вал": {}, "нож": {}, "мяч": {}, "куб": {}, "шар": {}, "топ": {},
+	"хит": {}, "раз": {}, "два": {}, "три": {}, "сто": {}, "тыс": {}, "млн": {}, "млр": {},
+	"руб": {}, "коп": {}, "уп": {}, "кор": {}, "ком": {}, "нач": {}, "зав": {}, "зам": {},
+	"ген": {}, "рос": {}, "мос": {}, "спб": {}, "рф": {}, "сша": {}, "кнр": {},
+	// English 1–3 letter function words, common words & tech abbreviations
 	"in": {}, "on": {}, "at": {}, "to": {}, "of": {}, "by": {}, "or": {}, "no": {},
 	"us": {}, "uk": {}, "ru": {}, "go": {}, "is": {}, "be": {}, "an": {}, "as": {},
 	"up": {}, "if": {}, "my": {}, "we": {}, "he": {}, "it": {}, "do": {}, "so": {},
+	"the": {}, "and": {}, "for": {}, "not": {}, "but": {}, "all": {}, "any": {}, "can": {},
+	"had": {}, "her": {}, "was": {}, "one": {}, "two": {}, "six": {}, "ten": {}, "out": {},
+	"day": {}, "get": {}, "has": {}, "him": {}, "his": {}, "how": {}, "man": {}, "new": {},
+	"now": {}, "old": {}, "see": {}, "way": {}, "who": {}, "boy": {}, "did": {}, "its": {},
+	"let": {}, "put": {}, "say": {}, "she": {}, "too": {}, "use": {}, "air": {}, "pro": {},
+	"max": {}, "min": {}, "top": {}, "set": {}, "box": {}, "kit": {}, "bag": {}, "cup": {},
+	"cap": {}, "pen": {}, "key": {}, "car": {}, "bus": {}, "van": {}, "dog": {}, "cat": {},
+	"bed": {}, "mat": {}, "pad": {}, "fan": {}, "led": {}, "lcd": {}, "ips": {}, "usb": {},
+	"aux": {}, "lan": {}, "wan": {}, "cpu": {}, "gpu": {}, "ram": {}, "ssd": {}, "hdd": {},
+	"psu": {}, "dvd": {}, "nfc": {}, "gps": {}, "sim": {}, "app": {}, "web": {}, "ios": {},
+	"mac": {}, "win": {}, "red": {}, "hot": {}, "ice": {}, "dry": {}, "wet": {}, "big": {},
+	"low": {}, "mid": {}, "raw": {}, "bio": {}, "eco": {}, "fit": {}, "gym": {}, "run": {},
+	"ski": {}, "spa": {}, "tea": {}, "oil": {}, "gel": {}, "wax": {}, "ink": {}, "ton": {},
+	"ver": {}, "gen": {}, "rev": {}, "vol": {}, "num": {}, "art": {}, "sku": {}, "lot": {},
+	"ref": {}, "pin": {}, "bit": {}, "bar": {}, "psi": {}, "rpm": {}, "dpi": {}, "fps": {},
+	"rgb": {}, "hdr": {}, "uhd": {}, "fhd": {}, "qhd": {}, "kwh": {},
 }
 
-func isModelCodePrefix(tok string) (ok bool, isCyr bool) {
-	rCount := 0
+func isSingleScriptAlphaModelPart(tok string, maxLen int) (rCount int, isCyr bool, ok bool) {
 	hasLat := false
 	hasCyr := false
 	for _, r := range tok {
@@ -717,32 +775,46 @@ func isModelCodePrefix(tok string) (ok bool, isCyr bool) {
 		} else if r >= 'а' && r <= 'я' {
 			hasCyr = true
 		} else {
-			return false, false
+			return 0, false, false
 		}
 		rCount++
-		if rCount > 2 {
-			return false, false
+		if rCount > maxLen {
+			return 0, false, false
 		}
 	}
 	if rCount == 0 || (hasLat && hasCyr) {
-		return false, false
+		return 0, false, false
 	}
 	if _, stop := nonModelCodePrefixes[tok]; stop {
-		return false, false
+		return 0, false, false
 	}
 	if _, mod := modelModifiers[tok]; mod {
-		return false, false
+		return 0, false, false
 	}
 	if _, cat := productCategoryTokens[tok]; cat {
-		return false, false
+		return 0, false, false
 	}
 	if _, leg := legalSuffixes[tok]; leg {
-		return false, false
+		return 0, false, false
 	}
-	return true, hasCyr
+	// 3-letter measurement units (e.g. "mah", "ghz", "mhz", "квт", "мач", "ггц", "мгц") are never model prefixes.
+	if rCount == 3 {
+		if _, unit := canonicalMeasurementUnits[tok]; unit {
+			return 0, false, false
+		}
+	}
+	return rCount, hasCyr, true
 }
 
-func isModelCodeNumericTail(tok string, prefixIsCyr bool) bool {
+func isModelCodePrefix(tok string) (ok bool, isCyr bool, requireMultiDigit bool) {
+	rCount, cyr, ok := isSingleScriptAlphaModelPart(tok, 3)
+	if !ok {
+		return false, false, false
+	}
+	return true, cyr, rCount == 3
+}
+
+func isModelCodeNumericTail(tok string, prefixIsCyr bool, requireMultiDigit bool) bool {
 	if len(tok) == 0 || tok[0] < '0' || tok[0] > '9' {
 		return false
 	}
@@ -752,6 +824,9 @@ func isModelCodeNumericTail(tok string, prefixIsCyr bool) bool {
 	i := 0
 	for i < len(tok) && tok[i] >= '0' && tok[i] <= '9' {
 		i++
+	}
+	if requireMultiDigit && i < 2 {
+		return false
 	}
 	if i == len(tok) {
 		return true
@@ -779,9 +854,10 @@ func isModelCodeNumericTail(tok string, prefixIsCyr bool) bool {
 	return sufRunes > 0
 }
 
-// compactModelCodeTokens merges adjacent short alphabetic SKU prefixes with their following
-// numeric/alphanumeric code ("P-6000" / "P 6000" -> "p6000", "BM-2300W" -> "bm2300w",
-// "МБ-23" -> "мб23", "WH-1000X" -> "wh1000x", "B 650M" -> "b650m") without affecting
+// compactModelCodeTokens merges adjacent short alphabetic SKU prefixes (1–3 letters, plus
+// slash-separated code prefixes like "ECH/AS-2000") with their following numeric/alphanumeric code
+// ("P-6000" / "P 6000" -> "p6000", "BM-2300W" -> "bm2300w", "BWS-900" -> "bws900",
+// "DWE-560K" -> "dwe560k", "RTX 3060" -> "rtx3060", "МБ-23" -> "мб23") without affecting
 // measurement quantities ("16 мб 23", "m 5 kg") or longer brand/model words ("iPhone 14").
 func compactModelCodeTokens(toks []string) []string {
 	if len(toks) < 2 {
@@ -790,13 +866,13 @@ func compactModelCodeTokens(toks []string) []string {
 	out := make([]string, 0, len(toks))
 	for i := 0; i < len(toks); i++ {
 		if i+1 < len(toks) {
-			if okPrefix, prefixIsCyr := isModelCodePrefix(toks[i]); okPrefix {
+			if okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(toks[i]); okPrefix {
 				// Do not merge if the prefix itself acts as a measurement unit for a preceding pure number
 				// ("16 мб 23", "5 кг 10") or if the following number is followed by a unit ("x 5 kg").
 				// Preceding non-unit quantities like "220V P-6000" still merge "P-6000" -> "p6000".
 				prevActsAsQuantityUnit := i > 0 && isPureQuantityNumber(toks[i-1]) && isUnitToken(toks[i])
 				nextFollowedByUnit := i+2 < len(toks) && isPureQuantityNumber(toks[i+1]) && isUnitToken(toks[i+2])
-				if !prevActsAsQuantityUnit && !nextFollowedByUnit && isModelCodeNumericTail(toks[i+1], prefixIsCyr) {
+				if !prevActsAsQuantityUnit && !nextFollowedByUnit && isModelCodeNumericTail(toks[i+1], prefixIsCyr, requireMultiDigit) {
 					out = append(out, toks[i]+toks[i+1])
 					i++
 					continue

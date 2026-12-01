@@ -21,6 +21,7 @@ func TestGoldenPairsSchema(t *testing.T) {
 		"phonetic_ru":     true,
 		"cross_script":    true,
 		"multi_word_orgs": true,
+		"sku_and_units":   true,
 		"hard_negative":   true,
 	}
 	counts := make(map[string]int)
@@ -74,11 +75,12 @@ func TestGoldenPairsSchema(t *testing.T) {
 	}
 
 	minCounts := map[string]int{
-		"exact_typo_ru":   40,
-		"phonetic_ru":     40,
-		"cross_script":    80,
-		"multi_word_orgs": 30,
-		"hard_negative":   50,
+		"exact_typo_ru":   45,
+		"phonetic_ru":     45,
+		"cross_script":    130,
+		"multi_word_orgs": 35,
+		"sku_and_units":   25,
+		"hard_negative":   70,
 	}
 	total := 0
 	for sl, minN := range minCounts {
@@ -87,8 +89,8 @@ func TestGoldenPairsSchema(t *testing.T) {
 		}
 		total += counts[sl]
 	}
-	if total < 250 {
-		t.Errorf("total golden pairs = %d, want >= 250", total)
+	if total < 350 {
+		t.Errorf("total golden pairs = %d, want >= 350", total)
 	}
 }
 
