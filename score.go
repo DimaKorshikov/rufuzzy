@@ -111,8 +111,7 @@ type Prepared struct {
 
 // Prepare precomputes all signals required by ScorePrepared for a single entity string.
 func Prepare(s string, opts MatchOptions) Prepared {
-	rawTokens := Tokenize(s, opts.Normalize)
-	tokens := compactModelCodeTokens(expandAttachedQuantityTokens(rawTokens))
+	tokens := tokenizeAndCompactModelCodes(s, opts.Normalize)
 	norm := strings.Join(tokens, " ")
 	p := Prepared{
 		Raw:      s,
@@ -705,7 +704,7 @@ func extractRoles(toks []string) []string {
 // in UnitTokens ("5:kg", "5:cm", "16:gb"). Model codes like "s23", "k5", "ddr4", "205/55"
 // are kept verbatim.
 func extractNumericTokensForGuard(s string) []string {
-	toks := compactModelCodeTokens(expandAttachedQuantityTokens(Tokenize(s, DefaultNormalizeOptions())))
+	toks := tokenizeAndCompactModelCodes(s, DefaultNormalizeOptions())
 	var nums []string
 	for _, tok := range toks {
 		if !tokenHasDigit(tok) {
@@ -854,12 +853,94 @@ func isModelCodeNumericTail(tok string, prefixIsCyr bool, requireMultiDigit bool
 	return sufRunes > 0
 }
 
+func isAllASCIIDigits(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isModelCodeTrailingSuffix(tok string, prefixIsCyr bool) bool {
+	rCount, isCyr, ok := isSingleScriptAlphaModelPart(tok, 1)
+	if !ok || rCount != 1 || isCyr != prefixIsCyr {
+		return false
+	}
+	if isUnitToken(tok) {
+		return false
+	}
+	return true
+}
+
+// isAlnumModelPrefixDigits matches an already-merged alphanumeric code of the form
+// <1..3 single-script letters><pure ASCII digits> (e.g. "ax53", "dwe560", "f16"),
+// applying the same prefix stop-list and 3-letter >=2-digit constraints as isModelCodePrefix.
+func isAlnumModelPrefixDigits(tok string) (ok bool, isCyr bool) {
+	digitStart := -1
+	for i := 0; i < len(tok); i++ {
+		if tok[i] >= '0' && tok[i] <= '9' {
+			digitStart = i
+			break
+		}
+	}
+	if digitStart <= 0 {
+		return false, false
+	}
+	prefix := tok[:digitStart]
+	digits := tok[digitStart:]
+	if !isAllASCIIDigits(digits) {
+		return false, false
+	}
+	okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(prefix)
+	if !okPrefix || (requireMultiDigit && len(digits) < 2) {
+		return false, false
+	}
+	return true, prefixIsCyr
+}
+
+// suffixActsAsNextPrefix reports whether a standalone 1-letter token at sufIdx actually starts
+// the following model code ("F 16 S 24" -> "f16", "s24"; "F 16 S-24V" -> "f16", "s24v")
+// rather than being a trailing suffix of the preceding code ("DeWalt DWE 560 K 220V" ->
+// "dewalt", "dwe560k", "220v"). When the following token is an attached measurement quantity
+// such as "220v" or "24v", the standalone letter is treated as its prefix only when explicitly
+// bound by a direct hyphen ("S-24V"), not across whitespace ("K 220V").
+func suffixActsAsNextPrefix(toks []string, hyphenBefore []bool, sufIdx int, prefixIsCyr bool) bool {
+	if sufIdx+1 >= len(toks) {
+		return false
+	}
+	nextTok := toks[sufIdx+1]
+	nextFollowedByUnit := sufIdx+2 < len(toks) && isPureQuantityNumber(nextTok) && isUnitToken(toks[sufIdx+2])
+	if nextFollowedByUnit || !isModelCodeNumericTail(nextTok, prefixIsCyr, false) {
+		return false
+	}
+	if _, _, isAttachedQty := splitAttachedQuantityUnit(nextTok); isAttachedQty {
+		return sufIdx+1 < len(hyphenBefore) && hyphenBefore[sufIdx+1]
+	}
+	return true
+}
+
+func tokenizeAndCompactModelCodes(s string, opts NormalizeOptions) []string {
+	rawTokens, rawHyphen := tokenizeWithHyphen(s, opts)
+	expTokens, expHyphen := expandAttachedQuantityTokensWithHyphen(rawTokens, rawHyphen)
+	return compactModelCodeTokensWithHyphen(expTokens, expHyphen)
+}
+
 // compactModelCodeTokens merges adjacent short alphabetic SKU prefixes (1–3 letters, plus
 // slash-separated code prefixes like "ECH/AS-2000") with their following numeric/alphanumeric code
-// ("P-6000" / "P 6000" -> "p6000", "BM-2300W" -> "bm2300w", "BWS-900" -> "bws900",
-// "DWE-560K" -> "dwe560k", "RTX 3060" -> "rtx3060", "МБ-23" -> "мб23") without affecting
-// measurement quantities ("16 мб 23", "m 5 kg") or longer brand/model words ("iPhone 14").
+// and optional space/hyphen-separated single-letter model suffix ("P-6000" / "P 6000" -> "p6000",
+// "BM-2300W" -> "bm2300w", "BWS-900" -> "bws900", "DWE-560K" / "DWE 560 K" / "DWE560 K" -> "dwe560k",
+// "RT-AX 53 U" / "RT-AX53 U" -> "ax53u", "RTX 3060" -> "rtx3060", "МБ-23" -> "мб23") without affecting
+// measurement quantities ("16 мб 23", "m 5 kg", "GSB 18 V", "DWE 560 K 220V"), adjacent model codes
+// ("F 16 S 24" / "F 16 S-24V" -> "f16", "s24v"), or longer brand/model words ("iPhone 14").
 func compactModelCodeTokens(toks []string) []string {
+	return compactModelCodeTokensWithHyphen(toks, nil)
+}
+
+func compactModelCodeTokensWithHyphen(toks []string, hyphenBefore []bool) []string {
 	if len(toks) < 2 {
 		return toks
 	}
@@ -868,15 +949,34 @@ func compactModelCodeTokens(toks []string) []string {
 		if i+1 < len(toks) {
 			if okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(toks[i]); okPrefix {
 				// Do not merge if the prefix itself acts as a measurement unit for a preceding pure number
-				// ("16 мб 23", "5 кг 10") or if the following number is followed by a unit ("x 5 kg").
+				// ("16 мб 23", "5 кг 10") or if the following number is followed by a unit ("x 5 kg", "GSB 18 V").
 				// Preceding non-unit quantities like "220V P-6000" still merge "P-6000" -> "p6000".
 				prevActsAsQuantityUnit := i > 0 && isPureQuantityNumber(toks[i-1]) && isUnitToken(toks[i])
 				nextFollowedByUnit := i+2 < len(toks) && isPureQuantityNumber(toks[i+1]) && isUnitToken(toks[i+2])
 				if !prevActsAsQuantityUnit && !nextFollowedByUnit && isModelCodeNumericTail(toks[i+1], prefixIsCyr, requireMultiDigit) {
-					out = append(out, toks[i]+toks[i+1])
+					merged := toks[i] + toks[i+1]
+					// Optionally attach a space/hyphen-separated single-letter model suffix in the same script
+					// ("RT-AX 53 U" -> "ax53u", "DWE 560 K" -> "dwe560k", "DWM 102 S" -> "dwm102s")
+					// unless that letter starts a following model code ("F 16 S 24" / "F 16 S-24V").
+					if i+2 < len(toks) && isAllASCIIDigits(toks[i+1]) && isModelCodeTrailingSuffix(toks[i+2], prefixIsCyr) &&
+						!suffixActsAsNextPrefix(toks, hyphenBefore, i+2, prefixIsCyr) {
+						out = append(out, merged+toks[i+2])
+						i += 2
+						continue
+					}
+					out = append(out, merged)
 					i++
 					continue
 				}
+			}
+			// Also attach a space/hyphen-separated single-letter suffix after an already-merged
+			// prefix+digits token ("RT-AX53 U" -> "ax53u", "DWE560 K" -> "dwe560k") with the same guards.
+			if okAlnum, prefixIsCyr := isAlnumModelPrefixDigits(toks[i]); okAlnum &&
+				isModelCodeTrailingSuffix(toks[i+1], prefixIsCyr) &&
+				!suffixActsAsNextPrefix(toks, hyphenBefore, i+1, prefixIsCyr) {
+				out = append(out, toks[i]+toks[i+1])
+				i++
+				continue
 			}
 		}
 		out = append(out, toks[i])
@@ -889,22 +989,26 @@ func isUnitToken(tok string) bool {
 	return ok
 }
 
-// expandAttachedQuantityTokens separates unambiguous multi-character measurement units from
+// expandAttachedQuantityTokensWithHyphen separates unambiguous multi-character measurement units from
 // attached leading numbers ("5kg" -> "5", "kg"; "16гб" -> "16", "гб") inside Prepared so
 // equivalent quantity notations score identically without changing Normalize/Tokenize output.
-func expandAttachedQuantityTokens(toks []string) []string {
+func expandAttachedQuantityTokensWithHyphen(toks []string, hyphenBefore []bool) ([]string, []bool) {
 	if len(toks) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make([]string, 0, len(toks))
-	for _, tok := range toks {
+	outH := make([]bool, 0, len(toks))
+	for i, tok := range toks {
+		hb := i < len(hyphenBefore) && hyphenBefore[i]
 		if num, unit, ok := splitAttachedMultiCharUnit(tok); ok {
 			out = append(out, num, unit)
+			outH = append(outH, hb, false)
 		} else {
 			out = append(out, tok)
+			outH = append(outH, hb)
 		}
 	}
-	return out
+	return out, outH
 }
 
 func isPureQuantityNumber(tok string) bool {

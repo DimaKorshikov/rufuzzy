@@ -705,3 +705,105 @@ func TestPhoneticRulesV4(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneticRulesV5(t *testing.T) {
+	prod := ProductMatchOptions()
+	ent := DefaultMatchOptions()
+
+	// Space/hyphen-separated single-letter model suffixes after numeric codes (v0.4.1 / rules v5)
+	posPairs := [][2]string{
+		{"ASUS RT-AX 53 U", "ASUS RT-AX53U"},
+		{"ASUS RT-AX53 U", "ASUS RT-AX53U"},
+		{"RT-AX 53 U", "RT-AX53U"},
+		{"RT-AX53 U", "RT-AX53U"},
+		{"RT-AX 53-U", "RT-AX53U"},
+		{"DeWalt DWE 560 K", "DeWalt DWE560K"},
+		{"DeWalt DWE560 K", "DeWalt DWE560K"},
+		{"DeWalt DWE 560 K 220V", "DeWalt DWE560K 220V"},
+		{"DeWalt DWE560 K 220V", "DeWalt DWE560K 220V"},
+		{"DeWalt DWE 560 K 220 В", "DeWalt DWE560K 220 В"},
+		{"DeWalt DWE 560 K 5 kg", "DeWalt DWE560K 5 kg"},
+		{"DeWalt DWE 560 K 5kg", "DeWalt DWE560K 5 kg"},
+		{"Фильтр Аквафор DWM 102 S", "Фильтр Аквафор DWM102S"},
+		{"Omron HEM 9200 T", "Omron HEM9200T"},
+		{"Atvel F 16", "Atvel F16"},
+		{"TP-Link Archer C 50", "TP-Link Archer C50"},
+		{"ASUS AX 55", "ASUS AX55"},
+		{"TP-Link AC 1200", "TP-Link AC1200"},
+		// Adjacent model codes must not steal the prefix of the second code (including direct hyphen "S-24V")
+		{"F 16 S 24", "F16 S24"},
+		{"F 16 S-24V", "F16 S24V"},
+		{"F16 S-24V", "F16 S24V"},
+	}
+	for _, p := range posPairs {
+		for _, opts := range []MatchOptions{ent, prod} {
+			if got := Score(p[0], p[1], opts).Score; got < 0.99 {
+				t.Errorf("Score(%q, %q) = %.4f, want ~1.0", p[0], p[1], got)
+			}
+			if got := Score(p[1], p[0], opts).Score; got < 0.99 {
+				t.Errorf("Score(%q, %q) = %.4f, want ~1.0", p[1], p[0], got)
+			}
+		}
+		// Single-document Index parity
+		idx := BuildIndex([]string{p[1]}, ProductIndexOptions())
+		hits := idx.Search(p[0], 1)
+		if len(hits) != 1 || hits[0].Text != p[1] || hits[0].Score < 0.99 {
+			t.Errorf("Index(%q).Search(%q) = %+v, want score ~1.0", p[1], p[0], hits)
+		}
+	}
+
+	// Hard negatives: different model numbers, missing/different trailing suffix, Russian prepositions, units
+	negPairs := [][2]string{
+		{"ASUS RT-AX 53 U", "ASUS RT-AX 55 U"},
+		{"ASUS RT-AX 53 U", "ASUS RT-AX 53"},
+		{"Atvel F 16", "Atvel F 15"},
+		{"TP-Link Archer C 50", "TP-Link Archer C 60"},
+		{"DeWalt DWE 560 K", "DeWalt DWE 560 B"},
+		{"DeWalt DWE 560 K 220V", "DeWalt DWE560 K220V"},
+		{"DeWalt DWE560 K 220V", "DeWalt DWE560 K220V"},
+		{"Bosch GSB 18 V", "Bosch GSB 12 V"},
+		{"МБ 23 к дому", "МБ23к дому"},
+		{"МБ23 к дому", "МБ23к дому"},
+		{"F 16 S-24V", "F16S 24V"},
+	}
+	for _, p := range negPairs {
+		if got := Score(p[0], p[1], prod).Score; got >= 0.75 {
+			t.Errorf("Score(%q, %q) = %.4f, want < 0.75", p[0], p[1], got)
+		}
+		idx := BuildIndex([]string{p[1]}, ProductIndexOptions())
+		hits := idx.Search(p[0], 1)
+		if len(hits) > 0 && hits[0].Score >= 0.75 {
+			t.Errorf("Index(%q).Search(%q) = %.4f, want < 0.75", p[1], p[0], hits[0].Score)
+		}
+	}
+
+	// Direct token-level checks for adjacent models vs space-separated attached voltage specs
+	got := tokenizeAndCompactModelCodes("F 16 S 24", ProductNormalizeOptions())
+	if len(got) != 2 || got[0] != "f16" || got[1] != "s24" {
+		t.Fatalf("tokenizeAndCompactModelCodes(F 16 S 24) = %v, want [f16 s24]", got)
+	}
+	gotHyphenV := tokenizeAndCompactModelCodes("F 16 S-24V", ProductNormalizeOptions())
+	if len(gotHyphenV) != 2 || gotHyphenV[0] != "f16" || gotHyphenV[1] != "s24v" {
+		t.Fatalf("tokenizeAndCompactModelCodes(F 16 S-24V) = %v, want [f16 s24v]", gotHyphenV)
+	}
+	for _, q := range []string{"DeWalt DWE 560 K 220V", "DeWalt DWE560 K 220V"} {
+		gotVolt := tokenizeAndCompactModelCodes(q, ProductNormalizeOptions())
+		if len(gotVolt) != 3 || gotVolt[0] != "dewalt" || gotVolt[1] != "dwe560k" || gotVolt[2] != "220v" {
+			t.Fatalf("tokenizeAndCompactModelCodes(%q) = %v, want [dewalt dwe560k 220v]", q, gotVolt)
+		}
+	}
+	// Dual-candidate index test: F 16 S-24V must rank F16 S24V (1.0) ahead of F16S 24V
+	dualIdx := BuildIndex([]string{"F16S 24V", "F16 S24V"}, ProductIndexOptions())
+	dualHits := dualIdx.Search("F 16 S-24V", 2)
+	if len(dualHits) == 0 || dualHits[0].Text != "F16 S24V" || dualHits[0].Score < 0.99 {
+		t.Fatalf("dual index Search(F 16 S-24V) = %+v, want F16 S24V first with score ~1.0", dualHits)
+	}
+	// Dual-candidate index test: DeWalt DWE 560 K 220V and DWE560 K 220V must rank DWE560K 220V (1.0) ahead of DWE560 K220V
+	dewaltIdx := BuildIndex([]string{"DeWalt DWE560 K220V", "DeWalt DWE560K 220V"}, ProductIndexOptions())
+	for _, q := range []string{"DeWalt DWE 560 K 220V", "DeWalt DWE560 K 220V"} {
+		dHits := dewaltIdx.Search(q, 2)
+		if len(dHits) < 2 || dHits[0].Text != "DeWalt DWE560K 220V" || dHits[0].Score < 0.99 || dHits[1].Score >= 0.70 {
+			t.Fatalf("dual index Search(%q) = %+v, want DeWalt DWE560K 220V (~1.0) ahead of DWE560 K220V (<0.70)", q, dHits)
+		}
+	}
+}

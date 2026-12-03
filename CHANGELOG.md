@@ -5,6 +5,45 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+Поддержка отбитых пробелом или дефисом однобуквенных суффиксов моделей (`PhoneticRulesVersion = 5`: `ASUS RT-AX 53 U == ASUS RT-AX53U`, `DeWalt DWE 560 K == DeWalt DWE560K`, `Фильтр Аквафор DWM 102 S == Фильтр Аквафор DWM102S`), контекстная отмена построения индекса (`BuildIndexContext`, `Registry.BuildAndRegisterContext`) и загрузка директории `.rfz`-индексов (`Registry.LoadDir`).
+
+### Добавлено
+
+- **Контекстное построение индекса и загрузка директории (`index.go`, `registry.go`):**
+  - `BuildIndexContext(ctx, corpus, opts)` — отменяемое построение плоского байтового индекса (нулевые выделения при уже отменённом контексте, периодические проверки `ctx.Err()` в проходе нормализации и параллельных воркерах, возврат `ErrInvalidIndex` вместо паники при превышении лимита арены или таблицы постингов).
+  - `(*Registry).BuildAndRegisterContext(ctx, name, corpus, opts)` — сборка вне блокировки с финальной проверкой отмены под `r.mu` до атомарной замены (при отмене существующий индекс остаётся нетронутым).
+  - `(*Registry).LoadDir(dir)` — детерминированная загрузка всех нескрытых обычных `*.rfz` (включая симлинки на обычные файлы) с неблокирующим открытием `O_NONBLOCK` + проверкой `f.Stat()` и передачей того же дескриптора в `LoadIndexFile` (защита от FIFO и TOCTOU), сохранением исходного пути без `TrimSpace`, пропуском поддиректорий, проверкой `ValidateIndexName` и сохранением ранее загруженных индексов при ошибке.
+- **Расширение вычитанного эталона (`tests/golden/golden_pairs.tsv`, `401 → 409` пар):**
+  - Добавлены 5 положительных пар (`sku_and_units`: `ASUS RT-AX 53 U ↔ ASUS RT-AX53U`, `DeWalt DWE 560 K ↔ DeWalt DWE560K`, `Фильтр Аквафор DWM 102 S ↔ Фильтр Аквафор DWM102S`, `Atvel F 16 ↔ Atvel F16`, `TP-Link Archer C 50 ↔ TP-Link Archer C50`) и 3 трудные отрицательные пары (`ASUS RT-AX 53 U` vs `ASUS RT-AX 55 U`, `DeWalt DWE 560 K` vs `DeWalt DWE 560 B`, `Atvel F 16` vs `Atvel F 15`).
+
+### Изменено
+
+- **Обновление правил (`PhoneticRulesVersion`: 4 → 5, `normalize.go`, `score.go`):**
+  - `compactModelCodeTokens` приклеивает отбитый пробелом или дефисом однобуквенный суффикс того же алфавита после чистого цифрового хвоста артикула — как при раздельном префиксе (`RT-AX 53 U → ax53u`, `DWE 560 K → dwe560k`, `DWM 102 S → dwm102s`, `HEM 9200 T → hem9200t`), так и после уже слитого `префикс+цифры` (`RT-AX53 U → ax53u`, `DWE560 K → dwe560k`), включая случаи перед пробельно-отделённым слитным напряжением (`DeWalt DWE 560 K 220V` / `DeWalt DWE560 K 220V → dwe560k 220v`), при этом не трогая единицы измерения (`Bosch GSB 18 V`), русские предлоги/союзы (`МБ 23 к дому`, `МБ23 к дому`) и префиксы соседних моделей (`F 16 S 24 → f16 s24`, `F 16 S-24V → f16 s24v`).
+  - Индексы `.rfz`, собранные в `v0.4.0` (`PhoneticRulesVersion = 4`), необходимо пересобрать (`LoadIndex` вернёт `ErrIncompatiblePhoneticRules`).
+
+### Изменения пограничных пар (`PhoneticRulesVersion`: 4 → 5)
+
+| Пара | Поведение в v0.4.0 (`rules=4`) | Поведение в v0.4.1 (`rules=5`) | Причина |
+|---|---|---|---|
+| `ASUS RT-AX 53 U` vs `ASUS RT-AX53U` (`product`) | `0.497` (отсекалось) | `1.000` | Отбитый пробелом 1-буквенный суффикс `U` |
+| `RT-AX 53 U` vs `RT-AX53U` (`product`) | `0.474` (отсекалось) | `1.000` | Склейка `ax` + `53` + `u` → `ax53u` |
+| `ASUS RT-AX 53 U` vs `ASUS RT-AX 55 U` (`product`) | `0.471` (отсечено) | `0.482` (отсечено) | Защита номеров моделей сохранена |
+| `DeWalt DWE 560 K` vs `DeWalt DWE 560 B` (`product`) | — | `0.496` (отсечено) | Разные буквенные суффиксы модели разделяются |
+| `Atvel F 16` vs `Atvel F 15` (`product`) | `0.471` (отсечено) | `0.471` (отсечено) | Защита номеров моделей сохранена |
+
+### Фактические замеры `v0.4.1` (`409` пар `golden`, `Wikidata CC0`, `200k` Geo Reviews и WebAssembly)
+
+- **Качество (`Wikidata test` `1 748` Q-ID + `tests/golden/` `409` пар, 6 срезов):**
+  - `MatchTopK`: `Wikidata RU→EN R@5 = 91.8%` (`R@1 = 84.2%`, `MRR = 0.874`, `FPR@0.80 = 4.0%`), `golden` = `100.0%` по всем 5 положительным срезам (`R@1 = 97.5%`, `MRR = 0.988`, `ROC-AUC = 1.000`, `FPR@0.80 = 0.0%` против `43.4%` у `AnyAscii + RapidFuzz`).
+  - `Index.Search`: `Wikidata RU→EN R@5 = 91.0%` (`R@1 = 84.7%`), `EN→RU = 90.6%`, `RU→RU = 65.2%`, `golden = 99.1%` (`97.9%` `EN↔RU`).
+- **Скорость на `200 000` организациях (`Yandex Geo Reviews MIT`):**
+  - Go `Index` (1 поток): `p50 = 1.21 мс`, `544.3 запр/с`, `Top-5 hit = 98%`, `50.5 / 74.0 МБ` RSS; `SearchBatch` (32 ядра): `3 537.9 запр/с` (`91.2 МБ` RSS).
+  - Python `ctypes` (1 поток): `p50 = 1.75 мс`, `428.9 запр/с`, `Top-5 hit = 98%`, `74.9 / 100.9 МБ` RSS; `search_batch` (32 ядра): `3 171.2 запр/с` (`116.8 МБ` RSS).
+- **WebAssembly (`cmd/rufuzzy-wasm`):** `3.74 МБ` raw / **`1.03 МБ` `gzip -9`**, холодный старт `27.7 мс` (Node.js V8) / `52.9 мс` (Chromium); в `Node.js v22 (V8)` по 100 фиксированных запросов для каждого размера: на `10 000` организаций `p50 = 3.72 мс` (`.rfz` `2.85 МБ`, загрузка `36 мс`, `Top-5 hit = 100%`), на `50 000` организаций `p50 = 3.12 мс` (`.rfz` `12.85 МБ`, загрузка `144 мс`, `Top-5 hit = 100%`).
+
 ## [0.4.0] - 2026-12-01
 
 Браузерный и Node.js WebAssembly-модуль (`cmd/rufuzzy-wasm` + тонкая JS-обёртка `wasm/rufuzzy.js`, `0.99 МБ gzip`, старт `49 мс` в Chromium), построчная ревизия и расширение открытого контрольного корпуса `tests/golden/golden_pairs.tsv` (`325 → 401` пара, 6 срезов), обновление правил для 3-буквенных артикулов и фонетики (`PhoneticRulesVersion = 4`) и третья Jupyter-тетрадка по двухслойной связке `rulemma + rufuzzy`.
@@ -188,7 +227,8 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.1.1...v0.2.0

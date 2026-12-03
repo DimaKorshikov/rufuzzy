@@ -1,6 +1,7 @@
 package rufuzzy
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -136,9 +137,9 @@ type hashDoc struct {
 // buildPostingTablePartitioned constructs a flat, pointer-free postingTable using partitioned
 // in-place sorting (4 partitions by top 2 hash bits on large corpora) so peak build RAM stays
 // tightly bounded without allocating any Go maps.
-func buildPostingTablePartitioned(nDocs int, maxDF int, emitDoc func(docID int, emit func(uint64))) postingTable {
+func buildPostingTablePartitioned(nDocs int, maxDF int, emitDoc func(docID int, emit func(uint64))) (postingTable, error) {
 	if nDocs == 0 {
-		return postingTable{}
+		return postingTable{}, nil
 	}
 	parts := 1
 	if nDocs >= 20000 {
@@ -172,7 +173,14 @@ func buildPostingTablePartitioned(nDocs int, maxDF int, emitDoc func(docID int, 
 		if len(buf) == 0 {
 			continue
 		}
-		sub := buildPostingTableFlat(buf, maxDF)
+		sub, err := buildPostingTableFlat(buf, maxDF)
+		if err != nil {
+			return postingTable{}, err
+		}
+		if uint64(len(allEntries))+uint64(len(sub.entries)) > uint64(maxIndexArenaBytes/16) ||
+			uint64(len(allPostings))+uint64(len(sub.postings)) > uint64(maxIndexArenaBytes/4) {
+			return postingTable{}, fmt.Errorf("%w: posting table exceeds addressable index limit", ErrInvalidIndex)
+		}
 		baseOff := uint32(len(allPostings))
 		for i := range sub.entries {
 			e := sub.entries[i]
@@ -185,16 +193,16 @@ func buildPostingTablePartitioned(nDocs int, maxDF int, emitDoc func(docID int, 
 	return postingTable{
 		entries:  allEntries,
 		postings: allPostings,
-	}
+	}, nil
 }
 
 // buildPostingTableFlat constructs a flat, pointer-free postingTable from a slice of (hash, docID)
 // pairs using in-place sorting without any large Go maps, keeping build peak RSS tightly bounded.
 // Duplicate (hash, docID) pairs are deduplicated during packing, and features exceeding maxDF
 // are pruned.
-func buildPostingTableFlat(pairs []hashDoc, maxDF int) postingTable {
+func buildPostingTableFlat(pairs []hashDoc, maxDF int) (postingTable, error) {
 	if len(pairs) == 0 {
-		return postingTable{}
+		return postingTable{}, nil
 	}
 	slices.SortFunc(pairs, func(a, b hashDoc) int {
 		if a.hash < b.hash {
@@ -234,10 +242,10 @@ func buildPostingTableFlat(pairs []hashDoc, maxDF int) postingTable {
 		i = j
 	}
 	if nKeys == 0 {
-		return postingTable{}
+		return postingTable{}, nil
 	}
 	if uint64(nKeys) > uint64(maxIndexArenaBytes/16) || uint64(totalPostings) > uint64(maxIndexArenaBytes/4) {
-		panic("rufuzzy: posting table exceeds addressable index limit")
+		return postingTable{}, fmt.Errorf("%w: posting table exceeds addressable index limit", ErrInvalidIndex)
 	}
 
 	entries := make([]postingEntry, 0, nKeys)
@@ -274,7 +282,7 @@ func buildPostingTableFlat(pairs []hashDoc, maxDF int) postingTable {
 	return postingTable{
 		entries:  entries,
 		postings: postings,
-	}
+	}, nil
 }
 
 const (

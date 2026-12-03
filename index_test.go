@@ -2,14 +2,19 @@ package rufuzzy
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"unsafe"
 )
 
 func TestCrossCyrillicPrimaryMatchesCrossScriptKeys(t *testing.T) {
@@ -469,4 +474,92 @@ func TestIndexAuditRegressions(t *testing.T) {
 			t.Fatalf("WriteTo(MaxPostingDF > MaxInt32) err = %v, want ErrInvalidIndex", err)
 		}
 	})
+}
+
+func TestBuildIndexContext(t *testing.T) {
+	corpus := []string{"Xiaomi", "Grundfos", "ASUS RT-AX53U", "DeWalt DWE560K", "ООО «Сбербанк»"}
+
+	// 1. Pre-cancelled context must fail immediately without building.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if idx, err := BuildIndexContext(cancelled, corpus, DefaultIndexOptions()); !errors.Is(err, context.Canceled) || idx != nil {
+		t.Fatalf("BuildIndexContext(cancelled) = (%v, %v), want (nil, context.Canceled)", idx, err)
+	}
+
+	// 2. Nil context falls back to background and produces bit-exact Fingerprint parity with BuildIndex.
+	idxNil, err := BuildIndexContext(nil, corpus, ProductIndexOptions())
+	if err != nil {
+		t.Fatalf("BuildIndexContext(nil): %v", err)
+	}
+	idxRef := BuildIndex(corpus, ProductIndexOptions())
+	if idxNil.Fingerprint() != idxRef.Fingerprint() {
+		t.Fatalf("Fingerprint mismatch: BuildIndexContext=%s BuildIndex=%s", idxNil.Fingerprint(), idxRef.Fingerprint())
+	}
+
+	// 3. Deterministic mid-build cancellation across Pass 0 (byte count), Pass 1 (normalization),
+	// parallel collectParallel workers (cancelAt=16 past the 13 pre-worker checks for 8000 docs),
+	// and later table-building stages (cancelAt=24).
+	large := make([]string, 8000)
+	for i := range large {
+		large[i] = fmt.Sprintf("ООО «Компания Бренд %d Модель RT-AX%dU»", i, 100+i%900)
+	}
+	t.Run("mid_build_cancellation", func(t *testing.T) {
+		if runtime.GOMAXPROCS(0) < 2 {
+			prev := runtime.GOMAXPROCS(2)
+			defer runtime.GOMAXPROCS(prev)
+		}
+		for _, cancelAt := range []int32{3, 8, 16, 24} {
+			midCtx := &cancelAfterNErrCtx{Context: context.Background(), cancelAt: cancelAt}
+			idxMid, errMid := BuildIndexContext(midCtx, large, DefaultIndexOptions())
+			if !errors.Is(errMid, context.Canceled) || idxMid != nil {
+				t.Fatalf("BuildIndexContext(cancelAt=%d) = (%v, %v), want (nil, context.Canceled) (calls=%d)",
+					cancelAt, idxMid, errMid, midCtx.calls.Load())
+			}
+			if midCtx.calls.Load() < cancelAt {
+				t.Fatalf("BuildIndexContext(cancelAt=%d) exited too early at %d ctx.Err() checks", cancelAt, midCtx.calls.Load())
+			}
+		}
+	})
+
+	// 4. Preallocation hint and architecture-dependent temporary buffer bounds (32-bit vs 64-bit).
+	if got := safeHashDocHintCap(0, 12); got != 0 {
+		t.Fatalf("safeHashDocHintCap(0, 12) = %d, want 0", got)
+	}
+	if got := safeHashDocHintCap(30_000_000, 12); got != maxHashDocPreallocCap {
+		t.Fatalf("safeHashDocHintCap(30_000_000, 12) = %d, want %d", got, maxHashDocPreallocCap)
+	}
+	lim32Compact := maxHashDocEntriesForArch(math.MaxInt32, 12)
+	if lim32Compact != math.MaxInt32/24 || lim32Compact*12*2 > math.MaxInt32 {
+		t.Fatalf("maxHashDocEntriesForArch(32-bit, 12B) = %d, want %d safely within MaxInt32", lim32Compact, math.MaxInt32/24)
+	}
+	lim32Aligned16 := maxHashDocEntriesForArch(math.MaxInt32, 16)
+	if lim32Aligned16 != math.MaxInt32/32 || lim32Aligned16*16*2 > math.MaxInt32 {
+		t.Fatalf("maxHashDocEntriesForArch(32-bit, 16B) = %d, want %d safely within MaxInt32", lim32Aligned16, math.MaxInt32/32)
+	}
+	lim64 := maxHashDocEntriesForArch(math.MaxInt64, 16)
+	if lim64 <= 100_000_000 {
+		t.Fatalf("maxHashDocEntriesForArch(amd64) = %d, must allow large >100M temporary posting slices", lim64)
+	}
+	wantArch := maxHashDocEntriesForArch(uint64(math.MaxInt), uint64(unsafe.Sizeof(hashDoc{})))
+	if maxHashDocTotalEntries != wantArch {
+		t.Fatalf("maxHashDocTotalEntries = %d, want %d", maxHashDocTotalEntries, wantArch)
+	}
+	// Building an index of empty strings skips temporary hashDoc allocations completely.
+	emptyIdx, err := BuildIndexContext(context.Background(), make([]string, 4096), DefaultIndexOptions())
+	if err != nil || emptyIdx.Len() != 4096 || emptyIdx.Stats().TotalPostings != 0 {
+		t.Fatalf("BuildIndexContext(empty strings) = (%v, %v), want 4096 docs, 0 postings", emptyIdx, err)
+	}
+}
+
+type cancelAfterNErrCtx struct {
+	context.Context
+	cancelAt int32
+	calls    atomic.Int32
+}
+
+func (c *cancelAfterNErrCtx) Err() error {
+	if c.calls.Add(1) >= c.cancelAt {
+		return context.Canceled
+	}
+	return nil
 }

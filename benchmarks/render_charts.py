@@ -342,12 +342,14 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 
 def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = None) -> str:
     W, H = 960, 316
-    wasm_gz = (results or {}).get("wasm", {}).get("gzip_mib", 0.99)
+    wasm_meta = (results or {}).get("wasm", {})
+    wasm_gz = wasm_meta.get("gzip_mib", 0.99)
+    ver = wasm_meta.get("rufuzzy_version") or "0.4.1"
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
         "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
-        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v0.4.0</text>',
+        f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v{esc(ver)}</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>',
         f'<rect x="668" y="15" width="268" height="26" rx="13" fill="{t["blue_soft"]}" stroke="{t["blue"]}" stroke-opacity="0.35"/>',
         f'<text x="802" y="32" text-anchor="middle" font-family="{FONT}" font-size="10.8" font-weight="700" fill="{t["blue"]}">Go stdlib · C-ABI v1 · Python · WASM</text>',

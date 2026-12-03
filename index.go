@@ -2,12 +2,15 @@ package rufuzzy
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // IndexOptions configures the flat byte-arena inverted index used for fast Top-K retrieval.
@@ -146,6 +149,55 @@ func hasAnyGuardHint(tokens []string) bool {
 
 // BuildIndex builds an immutable flat byte-arena inverted index for corpus.
 func BuildIndex(corpus []string, opts IndexOptions) *Index {
+	idx, err := buildIndex(context.Background(), corpus, opts)
+	if err != nil {
+		panic(err.Error())
+	}
+	return idx
+}
+
+// BuildIndexContext builds an immutable flat byte-arena inverted index for corpus while honoring
+// context cancellation and returning an error instead of panicking on arena limit overflow.
+func BuildIndexContext(ctx context.Context, corpus []string, opts IndexOptions) (*Index, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return buildIndex(ctx, corpus, opts)
+}
+
+// maxHashDocPreallocCap bounds initial []hashDoc preallocation so large or sparse corpora
+// never request an unaddressable slice capacity on 32-bit platforms before postings are emitted.
+const maxHashDocPreallocCap = 1 << 20 // 1M entries (~12–16 MiB)
+
+// maxHashDocEntriesForArch computes the maximum safe length of a temporary []hashDoc slice
+// for a platform with maximum int value maxInt and element size elemBytes (keeping 2x headroom
+// so append growth stays below makeslice cap limits). On 32-bit platforms this bounds the
+// temporary buffer to ~1 GiB; on 64-bit platforms it avoids rejecting valid corpora whose
+// deduplicated/pruned posting tables fit within the canonical 32-bit index format limits.
+func maxHashDocEntriesForArch(maxInt, elemBytes uint64) uint64 {
+	if elemBytes == 0 || maxInt < elemBytes*2 {
+		return 0
+	}
+	return maxInt / (elemBytes * 2)
+}
+
+var maxHashDocTotalEntries = maxHashDocEntriesForArch(uint64(math.MaxInt), uint64(unsafe.Sizeof(hashDoc{})))
+
+func safeHashDocHintCap(docCount, estPerDoc int) int {
+	if docCount <= 0 || estPerDoc <= 0 {
+		return 0
+	}
+	est := uint64(docCount) * uint64(estPerDoc)
+	if est > maxHashDocPreallocCap {
+		return maxHashDocPreallocCap
+	}
+	return int(est)
+}
+
+func buildIndex(ctx context.Context, corpus []string, opts IndexOptions) (*Index, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	opts.Match.Weights = sanitizeWeightOptions(opts.Match.Weights)
 	if math.IsNaN(opts.Match.MinScore) || math.IsInf(opts.Match.MinScore, 0) {
 		opts.Match.MinScore = 0
@@ -158,7 +210,7 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 	}
 	n := len(corpus)
 	if uint64(n) > uint64(maxIndexArenaBytes/20) {
-		panic("rufuzzy: corpus size exceeds addressable index document limit")
+		return nil, fmt.Errorf("%w: corpus size exceeds addressable index document limit", ErrInvalidIndex)
 	}
 	idx := &Index{
 		opts: opts,
@@ -166,13 +218,18 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 	}
 	if n == 0 {
 		idx.initScratchPool()
-		return idx
+		return idx, nil
 	}
 
 	var rawBytesEst uint64
-	for _, s := range corpus {
+	for i, s := range corpus {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if uint64(len(s)) > uint64(maxIndexArenaBytes)-rawBytesEst {
-			panic("rufuzzy: corpus raw text exceeds 2 GiB addressable index arena limit")
+			return nil, fmt.Errorf("%w: corpus raw text exceeds 2 GiB addressable index arena limit", ErrInvalidIndex)
 		}
 		rawBytesEst += uint64(len(s))
 	}
@@ -180,15 +237,23 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 	idx.normArena = make([]byte, 0, int(rawBytesEst))
 
 	// Pass 1: populate compact pointer-free rawArena, normArena, and 20-byte docMeta headers.
+	nonEmptyDocs := 0
 	for i, raw := range corpus {
+		if i&1023 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		rawOff := uint32(len(idx.rawArena))
 		idx.rawArena = append(idx.rawArena, raw...)
 
-		rawTokens := Tokenize(raw, opts.Match.Normalize)
-		tokens := compactModelCodeTokens(expandAttachedQuantityTokens(rawTokens))
+		tokens := tokenizeAndCompactModelCodes(raw, opts.Match.Normalize)
 		norm := strings.Join(tokens, " ")
+		if len(norm) > 0 {
+			nonEmptyDocs++
+		}
 		if uint64(len(norm)) > uint64(maxIndexArenaBytes)-uint64(len(idx.normArena)) {
-			panic("rufuzzy: normalized corpus text exceeds 2 GiB addressable index arena limit")
+			return nil, fmt.Errorf("%w: normalized corpus text exceeds 2 GiB addressable index arena limit", ErrInvalidIndex)
 		}
 
 		normOff := uint32(len(idx.normArena))
@@ -209,6 +274,10 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			normLen: uint32(len(norm)),
 			flags:   packDocFlags(hasCyr, hasLat, singleWord, hasPrepDlya, hasDigit, hasGuard, runeLen),
 		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	// Shrink normArena when normalization heavily reduced size (e.g. whitespace-only inputs)
@@ -235,20 +304,45 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 		workers = 1
 	}
 
-	collectParallel := func(estPerDoc int, emitDoc func(docID int, emit func(uint64))) []hashDoc {
+	collectParallel := func(estPerDoc int, emitDoc func(docID int, emit func(uint64))) ([]hashDoc, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if nonEmptyDocs == 0 {
+			return nil, nil
+		}
 		if workers == 1 {
-			pairs := make([]hashDoc, 0, n*estPerDoc)
+			pairs := make([]hashDoc, 0, safeHashDocHintCap(nonEmptyDocs, estPerDoc))
+			overflow := false
 			for docID := 0; docID < n; docID++ {
+				if docID&1023 == 0 {
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
+				}
 				uid := uint32(docID)
 				emitDoc(docID, func(h uint64) {
+					if overflow {
+						return
+					}
+					if uint64(len(pairs)) >= maxHashDocTotalEntries {
+						overflow = true
+						return
+					}
 					pairs = append(pairs, hashDoc{hash: h, doc: uid})
 				})
+				if overflow {
+					return nil, fmt.Errorf("%w: posting count exceeds addressable index limit", ErrInvalidIndex)
+				}
 			}
-			return pairs
+			return pairs, nil
 		}
 		parts := make([][]hashDoc, workers)
 		chunk := (n + workers - 1) / workers
-		var wg sync.WaitGroup
+		var (
+			wg       sync.WaitGroup
+			overflow atomic.Bool
+		)
 		for w := 0; w < workers; w++ {
 			lo := w * chunk
 			if lo >= n {
@@ -258,31 +352,54 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			wg.Add(1)
 			go func(wi, start, end int) {
 				defer wg.Done()
-				local := make([]hashDoc, 0, (end-start)*estPerDoc)
+				hintDocs := min(end-start, nonEmptyDocs)
+				local := make([]hashDoc, 0, safeHashDocHintCap(hintDocs, estPerDoc))
 				for docID := start; docID < end; docID++ {
+					if (docID-start)&1023 == 0 && (ctx.Err() != nil || overflow.Load()) {
+						return
+					}
 					uid := uint32(docID)
 					emitDoc(docID, func(h uint64) {
+						if overflow.Load() {
+							return
+						}
+						if uint64(len(local)) >= maxHashDocTotalEntries {
+							overflow.Store(true)
+							return
+						}
 						local = append(local, hashDoc{hash: h, doc: uid})
 					})
+					if overflow.Load() {
+						return
+					}
 				}
 				parts[wi] = local
 			}(w, lo, hi)
 		}
 		wg.Wait()
-		total := 0
-		for _, p := range parts {
-			total += len(p)
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		merged := make([]hashDoc, 0, total)
+		if overflow.Load() {
+			return nil, fmt.Errorf("%w: posting count exceeds addressable index limit", ErrInvalidIndex)
+		}
+		var total uint64
+		for _, p := range parts {
+			if uint64(len(p)) > maxHashDocTotalEntries-total {
+				return nil, fmt.Errorf("%w: posting count exceeds addressable index limit", ErrInvalidIndex)
+			}
+			total += uint64(len(p))
+		}
+		merged := make([]hashDoc, 0, int(total))
 		for i, p := range parts {
 			merged = append(merged, p...)
 			parts[i] = nil
 		}
-		return merged
+		return merged, nil
 	}
 
 	if !opts.DisableTrigrams {
-		pairs := collectParallel(12, func(docID int, emit func(uint64)) {
+		pairs, err := collectParallel(12, func(docID int, emit func(uint64)) {
 			d := idx.docs[docID]
 			if d.normLen == 0 {
 				return
@@ -290,12 +407,18 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			norm := string(idx.normArena[d.normOff : d.normOff+d.normLen])
 			emitNormTrigrams(norm, emit)
 		})
-		idx.trigramIdx = buildPostingTableFlat(pairs, maxDF)
+		if err != nil {
+			return nil, err
+		}
+		idx.trigramIdx, err = buildPostingTableFlat(pairs, maxDF)
 		pairs = nil
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if !opts.DisablePhoneticIndex && opts.Match.EnablePhonetic {
-		pairs := collectParallel(2, func(docID int, emit func(uint64)) {
+		pairs, err := collectParallel(2, func(docID int, emit func(uint64)) {
 			d := idx.docs[docID]
 			if d.normLen == 0 || d.flags&docFlagHasCyr == 0 {
 				return
@@ -303,14 +426,20 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			norm := string(idx.normArena[d.normOff : d.normOff+d.normLen])
 			emitRuMetaFeatures(RuMetaphone(norm), emit)
 		})
-		idx.ruMetaIdx = buildPostingTableFlat(pairs, maxDF)
+		if err != nil {
+			return nil, err
+		}
+		idx.ruMetaIdx, err = buildPostingTableFlat(pairs, maxDF)
 		pairs = nil
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if !opts.DisableCrossScriptIndex && opts.Match.EnableCrossScript {
 		// Build crossKeyIdx and crossGramIdx sequentially so only one temporary []hashDoc
 		// buffer exists at a time, cutting peak build RSS significantly.
-		ckPairs := collectParallel(3, func(docID int, emit func(uint64)) {
+		ckPairs, err := collectParallel(3, func(docID int, emit func(uint64)) {
 			d := idx.docs[docID]
 			if d.normLen == 0 {
 				return
@@ -319,10 +448,16 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			ck := CrossScriptKeysWithOptions(raw, opts.Match.Normalize)
 			emitCrossKeyFeatures(ck, 8, emit, emit)
 		})
-		idx.crossKeyIdx = buildPostingTableFlat(ckPairs, maxDF)
+		if err != nil {
+			return nil, err
+		}
+		idx.crossKeyIdx, err = buildPostingTableFlat(ckPairs, maxDF)
 		ckPairs = nil
+		if err != nil {
+			return nil, err
+		}
 
-		cgPairs := collectParallel(8, func(docID int, emit func(uint64)) {
+		cgPairs, err := collectParallel(8, func(docID int, emit func(uint64)) {
 			d := idx.docs[docID]
 			if d.normLen == 0 {
 				return
@@ -331,12 +466,22 @@ func BuildIndex(corpus []string, opts IndexOptions) *Index {
 			ck := CrossScriptKeysWithOptions(raw, opts.Match.Normalize)
 			emitCrossGramFeatures(ck, 2, emit)
 		})
-		idx.crossGramIdx = buildPostingTableFlat(cgPairs, maxDF)
+		if err != nil {
+			return nil, err
+		}
+		idx.crossGramIdx, err = buildPostingTableFlat(cgPairs, maxDF)
 		cgPairs = nil
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	idx.initScratchPool()
-	return idx
+	return idx, nil
 }
 
 // Len returns the number of indexed entities.

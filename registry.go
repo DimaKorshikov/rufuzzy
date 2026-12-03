@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -149,8 +151,18 @@ func validateMinScore(ms float64) error {
 // If an index with the same name already exists, its previous byte footprint is credited
 // against MaxTotalArenaBytes before checking capacity so hot-reloading does not spuriously fail.
 func (r *Registry) Register(name string, idx *Index) (IndexMeta, error) {
+	return r.registerContext(context.Background(), name, idx)
+}
+
+func (r *Registry) registerContext(ctx context.Context, name string, idx *Index) (IndexMeta, error) {
 	if r == nil {
 		return IndexMeta{}, fmt.Errorf("%w: nil registry", ErrInvalidIndex)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return IndexMeta{}, err
 	}
 	if err := ValidateIndexName(name); err != nil {
 		return IndexMeta{}, err
@@ -172,6 +184,9 @@ func (r *Registry) Register(name string, idx *Index) (IndexMeta, error) {
 	if fp == "" {
 		return IndexMeta{}, fmt.Errorf("%w: index options/size outside canonical format limits", ErrInvalidIndex)
 	}
+	if err := ctx.Err(); err != nil {
+		return IndexMeta{}, err
+	}
 	newBytes := arenaCap + postingCap
 	meta := IndexMeta{
 		Name:                 name,
@@ -187,6 +202,12 @@ func (r *Registry) Register(name string, idx *Index) (IndexMeta, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	// Final cancellation check under r.mu so a cancelled BuildAndRegisterContext
+	// never mutates entries/totalBytes even if ctx expired while computing SHA-256 or waiting for r.mu.
+	if err := ctx.Err(); err != nil {
+		return IndexMeta{}, err
+	}
 
 	old, exists := r.entries[name]
 	if !exists && len(r.entries) >= r.opts.MaxIndexes {
@@ -214,8 +235,18 @@ func (r *Registry) Register(name string, idx *Index) (IndexMeta, error) {
 // BuildAndRegister builds a new Index from corpus outside the registry lock and atomically
 // registers or replaces name.
 func (r *Registry) BuildAndRegister(name string, corpus []string, opts IndexOptions) (IndexMeta, error) {
+	return r.BuildAndRegisterContext(context.Background(), name, corpus, opts)
+}
+
+// BuildAndRegisterContext builds a new Index from corpus outside the registry lock while honoring
+// context cancellation, then atomically registers or replaces name. If ctx is cancelled at any point
+// up to acquiring the registry lock, any previously registered index under name remains untouched.
+func (r *Registry) BuildAndRegisterContext(ctx context.Context, name string, corpus []string, opts IndexOptions) (IndexMeta, error) {
 	if r == nil {
 		return IndexMeta{}, fmt.Errorf("%w: nil registry", ErrInvalidIndex)
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	if err := ValidateIndexName(name); err != nil {
 		return IndexMeta{}, err
@@ -223,14 +254,20 @@ func (r *Registry) BuildAndRegister(name string, corpus []string, opts IndexOpti
 	if err := validateMinScore(opts.Match.MinScore); err != nil {
 		return IndexMeta{}, err
 	}
-	idx := BuildIndex(corpus, opts)
-	return r.Register(name, idx)
+	idx, err := BuildIndexContext(ctx, corpus, opts)
+	if err != nil {
+		return IndexMeta{}, err
+	}
+	return r.registerContext(ctx, name, idx)
 }
 
 // LoadAndRegister loads and SHA-256-verifies a .rfz index from path outside the registry lock
 // and atomically registers or hot-replaces name. If loading fails or limits are exceeded,
 // any previously registered index under name remains untouched.
 func (r *Registry) LoadAndRegister(name, path string) (IndexMeta, error) {
+	if r == nil {
+		return IndexMeta{}, fmt.Errorf("%w: nil registry", ErrInvalidIndex)
+	}
 	if err := ValidateIndexName(name); err != nil {
 		return IndexMeta{}, err
 	}
@@ -239,6 +276,56 @@ func (r *Registry) LoadAndRegister(name, path string) (IndexMeta, error) {
 		return IndexMeta{}, err
 	}
 	return r.Register(name, idx)
+}
+
+// LoadDir scans dir (non-recursively) in sorted filename order and loads every non-hidden regular
+// *.rfz file (including symlinks to regular files) using the filename without ".rfz" as the index name.
+// Subdirectories (including symlinks to directories), hidden entries (starting with "."), and non-.rfz
+// files are skipped. On Unix, files are opened once with O_NONBLOCK and verified via f.Stat() before
+// passing the same descriptor to LoadIndexFile, preventing FIFO stalls and TOCTOU swaps.
+// Returns metadata for all indexes loaded before completion (or before the first error).
+func (r *Registry) LoadDir(dir string) ([]IndexMeta, error) {
+	if r == nil {
+		return nil, fmt.Errorf("%w: nil registry", ErrInvalidIndex)
+	}
+	if strings.TrimSpace(dir) == "" {
+		return nil, fmt.Errorf("%w: empty directory path", ErrInvalidIndex)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	loaded := make([]IndexMeta, 0, len(entries))
+	for _, ent := range entries {
+		fname := ent.Name()
+		if ent.IsDir() || strings.HasPrefix(fname, ".") || !strings.HasSuffix(fname, ".rfz") {
+			continue
+		}
+		fullPath := filepath.Join(dir, fname)
+		f, err := openRegularReadOnlyNoBlock(fullPath)
+		if errors.Is(err, errSkipNonRegularDir) {
+			continue
+		}
+		if err != nil {
+			return loaded, fmt.Errorf("load dir %q: %w", fname, err)
+		}
+		name := strings.TrimSuffix(fname, ".rfz")
+		if err := ValidateIndexName(name); err != nil {
+			_ = f.Close()
+			return loaded, fmt.Errorf("load dir %q: %w", fname, err)
+		}
+		idx, err := LoadIndexFile(f)
+		_ = f.Close()
+		if err != nil {
+			return loaded, fmt.Errorf("load dir %q: %w", fname, err)
+		}
+		meta, err := r.Register(name, idx)
+		if err != nil {
+			return loaded, fmt.Errorf("load dir %q: %w", fname, err)
+		}
+		loaded = append(loaded, meta)
+	}
+	return loaded, nil
 }
 
 // Get returns the immutable Index and metadata registered under name.

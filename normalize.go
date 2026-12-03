@@ -258,13 +258,36 @@ func foldStringDiacritics(s string) string {
 	return b.String()
 }
 
+func isDirectHyphen(r rune) bool {
+	switch r {
+	case '-', '\u2010', '\u2011', '\u2013', '\u2014':
+		return true
+	default:
+		return false
+	}
+}
+
 // splitRawTokens splits s into alphanumeric tokens while preserving inner slashes/dots
 // in numeric dimensions/specs (e.g., "205/55", "2.0") and brand abbreviations ("м.видео").
 func splitRawTokens(s string, stripDomains bool) []string {
+	tokens, _ := splitRawTokensWithHyphen(s, stripDomains)
+	return tokens
+}
+
+// splitRawTokensWithHyphen works like splitRawTokens and additionally reports, for each
+// returned token i, whether it was separated from token i-1 by a single direct hyphen/dash
+// without surrounding spaces (e.g. "S-24V" -> hyphenBefore[1]=true, "K 220V" -> false).
+func splitRawTokensWithHyphen(s string, stripDomains bool) ([]string, []bool) {
 	var tokens []string
+	var hyphenBefore []bool
 	var cur []rune
 	rs := []rune(s)
 	n := len(rs)
+
+	justFlushed := false
+	sepCount := 0
+	sepHyphen := false
+	curHyphenBefore := false
 
 	flush := func() {
 		if len(cur) == 0 {
@@ -272,6 +295,8 @@ func splitRawTokens(s string, stripDomains bool) []string {
 		}
 		tok := string(cur)
 		cur = cur[:0]
+		hb := curHyphenBefore
+		curHyphenBefore = false
 		if stripDomains {
 			low := strings.ToLower(tok)
 			for _, dom := range domainSuffixes {
@@ -286,12 +311,23 @@ func splitRawTokens(s string, stripDomains bool) []string {
 		tok = strings.Trim(tok, ".-/'’`")
 		if tok != "" {
 			tokens = append(tokens, tok)
+			hyphenBefore = append(hyphenBefore, hb)
+			justFlushed = true
+			sepCount = 0
+			sepHyphen = true
+		} else {
+			justFlushed = false
+			sepCount = 0
+			sepHyphen = false
 		}
 	}
 
 	for i := 0; i < n; i++ {
 		r := rs[i]
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if len(cur) == 0 {
+				curHyphenBefore = justFlushed && sepCount == 1 && sepHyphen
+			}
 			cur = append(cur, r)
 			continue
 		}
@@ -333,9 +369,13 @@ func splitRawTokens(s string, stripDomains bool) []string {
 			continue
 		}
 		flush()
+		sepCount++
+		if !isDirectHyphen(r) {
+			sepHyphen = false
+		}
 	}
 	flush()
-	return tokens
+	return tokens, hyphenBefore
 }
 
 // multiCharMeasurementUnits lists unambiguous multi-character SI/IT unit suffixes that can
@@ -376,12 +416,19 @@ func splitAttachedMultiCharUnit(tok string) (num, unit string, ok bool) {
 
 // Tokenize normalizes s and returns its canonical tokens.
 func Tokenize(s string, opts NormalizeOptions) []string {
-	raw := splitRawTokens(s, opts.StripDomainSuffixes)
+	out, _ := tokenizeWithHyphen(s, opts)
+	return out
+}
+
+func tokenizeWithHyphen(s string, opts NormalizeOptions) ([]string, []bool) {
+	raw, rawHyphen := splitRawTokensWithHyphen(s, opts.StripDomainSuffixes)
 	if len(raw) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make([]string, 0, len(raw))
-	for _, tok := range raw {
+	hyphs := make([]bool, 0, len(raw))
+	droppedPrev := false
+	for i, tok := range raw {
 		if opts.FixHomoglyphs {
 			tok = fixTokenHomoglyphs(tok)
 		} else {
@@ -394,13 +441,18 @@ func Tokenize(s string, opts NormalizeOptions) []string {
 			tok = foldStringDiacritics(tok)
 		}
 		if tok != "" {
+			hb := rawHyphen[i] && !droppedPrev && len(out) > 0
 			out = append(out, tok)
+			hyphs = append(hyphs, hb)
+			droppedPrev = false
+		} else {
+			droppedPrev = true
 		}
 	}
 	if opts.StripLegalSuffixes && len(out) > 1 {
-		out = stripLegalTokens(out)
+		out, hyphs = stripLegalTokensWithHyphen(out, hyphs)
 	}
-	return out
+	return out, hyphs
 }
 
 func tokenHasDigit(s string) bool {
@@ -421,9 +473,11 @@ func tokenHasLetter(s string) bool {
 	return false
 }
 
-func stripLegalTokens(toks []string) []string {
+func stripLegalTokensWithHyphen(toks []string, hyphs []bool) ([]string, []bool) {
 	cur := make([]string, len(toks))
 	copy(cur, toks)
+	curH := make([]bool, len(hyphs))
+	copy(curH, hyphs)
 
 	// 1. Iteratively strip trailing ambiguous 2-letter legal forms (e.g. "Bosch GmbH & Co. KG",
 	// "Siemens AG") only when preceded by a non-numeric token and an alphabetic token remains.
@@ -447,18 +501,27 @@ func stripLegalTokens(toks []string) []string {
 			break
 		}
 		cur = cur[:len(cur)-1]
+		curH = curH[:len(curH)-1]
 	}
 
 	// 2. Strip unambiguous legal forms from any position, preserving at least one token.
 	if len(cur) > 1 {
 		filtered := make([]string, 0, len(cur))
-		for _, tok := range cur {
+		filteredH := make([]bool, 0, len(cur))
+		droppedPrev := false
+		for i, tok := range cur {
 			if _, isLegal := legalSuffixes[tok]; !isLegal {
+				hb := curH[i] && !droppedPrev && len(filtered) > 0
 				filtered = append(filtered, tok)
+				filteredH = append(filteredH, hb)
+				droppedPrev = false
+			} else {
+				droppedPrev = true
 			}
 		}
 		if len(filtered) > 0 {
 			cur = filtered
+			curH = filteredH
 		}
 	}
 
@@ -472,8 +535,9 @@ func stripLegalTokens(toks []string) []string {
 			break
 		}
 		cur = cur[:len(cur)-1]
+		curH = curH[:len(curH)-1]
 	}
-	return cur
+	return cur, curH
 }
 
 // Normalize applies DefaultNormalizeOptions and returns space-joined tokens.

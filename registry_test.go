@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -316,4 +318,199 @@ func TestV030AuditRegressions(t *testing.T) {
 	if _, err := tightReg.Register("ws", wsIdx); !errors.Is(err, ErrRegistryLimitExceeded) {
 		t.Fatalf("Register(10k ws in 5k budget) err = %v, want ErrRegistryLimitExceeded", err)
 	}
+}
+
+func TestRegistryBuildContextAndLoadDir(t *testing.T) {
+	reg := NewRegistry(DefaultRegistryOptions())
+	origMeta, err := reg.BuildAndRegisterContext(context.Background(), "brands", []string{"Xiaomi", "Grundfos"}, ProductIndexOptions())
+	if err != nil {
+		t.Fatalf("BuildAndRegisterContext: %v", err)
+	}
+
+	// Cancelled context must fail and preserve the existing registered index untouched.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := reg.BuildAndRegisterContext(cancelled, "brands", []string{"Bosch"}, ProductIndexOptions()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("BuildAndRegisterContext(cancelled) err = %v, want context.Canceled", err)
+	}
+	if _, curMeta, ok := reg.Get("brands"); !ok || curMeta.Fingerprint != origMeta.Fingerprint {
+		t.Fatalf("existing index altered after cancelled BuildAndRegisterContext")
+	}
+
+	// Cancelled context while waiting on r.mu during registration must NOT replace the existing index.
+	// hookErrCtx deterministically returns nil on call #2 (pre-lock check) so the goroutine is guaranteed
+	// to enter r.mu.Lock() and hit the 3rd (under-lock) ctx.Err() check after cancelWhileLocked().
+	waitCtx, cancelWhileLocked := context.WithCancel(context.Background())
+	readyBeforeLock := make(chan struct{})
+	hookCtx := &hookErrCtx{Context: waitCtx, signalOnCall: 2, ch: readyBeforeLock}
+	reg.mu.Lock()
+	var (
+		wgLock     sync.WaitGroup
+		waitRegErr error
+	)
+	wgLock.Add(1)
+	go func() {
+		defer wgLock.Done()
+		idxNew, bErr := BuildIndexContext(context.Background(), []string{"Bosch", "Makita"}, ProductIndexOptions())
+		if bErr != nil {
+			waitRegErr = bErr
+			return
+		}
+		_, waitRegErr = reg.registerContext(hookCtx, "brands", idxNew)
+	}()
+	<-readyBeforeLock
+	cancelWhileLocked()
+	reg.mu.Unlock()
+	wgLock.Wait()
+	if !errors.Is(waitRegErr, context.Canceled) {
+		t.Fatalf("registerContext cancelled while waiting for r.mu: err = %v, want context.Canceled", waitRegErr)
+	}
+	if calls := hookCtx.callCount(); calls != 3 {
+		t.Fatalf("registerContext ctx.Err() calls = %d, want 3 (pre-fp, pre-lock, under-lock)", calls)
+	}
+	if _, curMeta, ok := reg.Get("brands"); !ok || curMeta.Fingerprint != origMeta.Fingerprint {
+		t.Fatalf("existing index replaced despite cancellation while waiting for r.mu")
+	}
+
+	// LoadDir preserves exact directory path (does not trim trailing space in valid directory names).
+	t.Run("preserve_trailing_space_dir", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows path normalization strips trailing spaces from directory names")
+		}
+		trimmedDir := filepath.Join(t.TempDir(), "indexes")
+		spacedDir := filepath.Join(t.TempDir(), "indexes ")
+		if err := os.Mkdir(trimmedDir, 0o755); err != nil {
+			t.Fatalf("mkdir trimmedDir: %v", err)
+		}
+		if err := os.Mkdir(spacedDir, 0o755); err != nil {
+			t.Fatalf("mkdir spacedDir: %v", err)
+		}
+		if err := BuildIndex([]string{"Trimmed"}, DefaultIndexOptions()).Save(filepath.Join(trimmedDir, "only_trimmed.rfz")); err != nil {
+			t.Fatalf("save only_trimmed.rfz: %v", err)
+		}
+		if err := BuildIndex([]string{"Spaced"}, DefaultIndexOptions()).Save(filepath.Join(spacedDir, "only_spaced.rfz")); err != nil {
+			t.Fatalf("save only_spaced.rfz: %v", err)
+		}
+		rSpace := NewRegistry(DefaultRegistryOptions())
+		spaceMetas, err := rSpace.LoadDir(spacedDir)
+		if err != nil || len(spaceMetas) != 1 || spaceMetas[0].Name != "only_spaced" {
+			t.Fatalf("LoadDir(%q) = (%+v, %v), want [only_spaced]", spacedDir, spaceMetas, err)
+		}
+	})
+
+	// LoadDir on empty directory succeeds with 0 indexes.
+	dir := t.TempDir()
+	r2 := NewRegistry(DefaultRegistryOptions())
+	metas, err := r2.LoadDir(dir)
+	if err != nil || len(metas) != 0 {
+		t.Fatalf("LoadDir(empty) = (%v, %v), want empty, nil", metas, err)
+	}
+
+	// Populate directory with valid .rfz files, a symlink to .rfz (when supported), a hidden .rfz, a .txt file, and a subdir.
+	idxA := BuildIndex([]string{"Xiaomi", "ASUS RT-AX53U"}, ProductIndexOptions())
+	idxB := BuildIndex([]string{"ООО «Сбербанк»", "ПАО «Газпром»"}, DefaultIndexOptions())
+	if err := idxA.Save(filepath.Join(dir, "products.rfz")); err != nil {
+		t.Fatalf("save products.rfz: %v", err)
+	}
+	extDir := t.TempDir()
+	extPath := filepath.Join(extDir, "orgs-real.rfz")
+	if err := idxB.Save(extPath); err != nil {
+		t.Fatalf("save orgs-real.rfz: %v", err)
+	}
+	wantSymlinkLoaded := true
+	if err := os.Symlink(extPath, filepath.Join(dir, "orgs.rfz")); err != nil {
+		if runtime.GOOS == "windows" {
+			wantSymlinkLoaded = false
+		} else {
+			t.Fatalf("symlink orgs.rfz: %v", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".hidden.rfz"), []byte("ignored"), 0o600); err != nil {
+		t.Fatalf("write .hidden.rfz: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("ignored"), 0o600); err != nil {
+		t.Fatalf("write notes.txt: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "subdir.rfz"), 0o755); err != nil {
+		t.Fatalf("mkdir subdir.rfz: %v", err)
+	}
+
+	metas, err = r2.LoadDir(dir)
+	if err != nil {
+		t.Fatalf("LoadDir(valid): %v", err)
+	}
+	if wantSymlinkLoaded {
+		if len(metas) != 2 || metas[0].Name != "orgs" || metas[1].Name != "products" {
+			t.Fatalf("LoadDir metas = %+v, want [orgs, products]", metas)
+		}
+	} else if len(metas) != 1 || metas[0].Name != "products" {
+		t.Fatalf("LoadDir metas = %+v, want [products]", metas)
+	}
+	hits, err := r2.Search(context.Background(), "products", "ASUS RT-AX 53 U", 1, nil)
+	if err != nil || len(hits) != 1 || hits[0].Text != "ASUS RT-AX53U" || hits[0].Score < 0.99 {
+		t.Fatalf("Registry.Search(products) = (%+v, %v), want ASUS RT-AX53U ~1.0", hits, err)
+	}
+
+	// Invalid index filename in dir returns an error (does not silently ignore misnamed .rfz).
+	badDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badDir, "bad name.rfz"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("write bad name.rfz: %v", err)
+	}
+	if _, err := r2.LoadDir(badDir); !errors.Is(err, ErrInvalidIndexName) {
+		t.Fatalf("LoadDir(bad name.rfz) err = %v, want ErrInvalidIndexName", err)
+	}
+
+	// Corrupted .rfz fails cleanly while preserving valid indexes loaded earlier in alphabetical order.
+	mixDir := t.TempDir()
+	if err := idxA.Save(filepath.Join(mixDir, "a_ok.rfz")); err != nil {
+		t.Fatalf("save a_ok.rfz: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(mixDir, "z_corrupt.rfz"), []byte("corrupted"), 0o600); err != nil {
+		t.Fatalf("write z_corrupt.rfz: %v", err)
+	}
+	r3 := NewRegistry(DefaultRegistryOptions())
+	partial, err := r3.LoadDir(mixDir)
+	if err == nil || len(partial) != 1 || partial[0].Name != "a_ok" {
+		t.Fatalf("LoadDir(mixDir) = (%+v, %v), want 1 loaded + error", partial, err)
+	}
+	if _, _, ok := r3.Get("a_ok"); !ok {
+		t.Fatal("expected a_ok to remain registered after subsequent z_corrupt.rfz error")
+	}
+
+	// Nil registry and empty path errors
+	var nilReg *Registry
+	if _, err := nilReg.LoadDir(dir); !errors.Is(err, ErrInvalidIndex) {
+		t.Fatalf("nil.LoadDir err = %v, want ErrInvalidIndex", err)
+	}
+	if _, err := r3.LoadDir("   "); !errors.Is(err, ErrInvalidIndex) {
+		t.Fatalf("LoadDir(empty path) err = %v, want ErrInvalidIndex", err)
+	}
+}
+
+type hookErrCtx struct {
+	context.Context
+	signalOnCall int
+	ch           chan struct{}
+	mu           sync.Mutex
+	calls        int
+}
+
+func (h *hookErrCtx) Err() error {
+	h.mu.Lock()
+	h.calls++
+	n := h.calls
+	h.mu.Unlock()
+	if n == h.signalOnCall {
+		// Deterministically return nil on the pre-lock check so the goroutine always enters r.mu.Lock()
+		// and observes cancellation on the final under-lock ctx.Err() check (call #3).
+		close(h.ch)
+		return nil
+	}
+	return h.Context.Err()
+}
+
+func (h *hookErrCtx) callCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.calls
 }

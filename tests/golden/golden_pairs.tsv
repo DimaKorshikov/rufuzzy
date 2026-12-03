@@ -330,6 +330,11 @@ label	slice	query	target	note
 1	sku_and_units	DeWalt DCF-900N	DeWalt DCF900N	sku_3letter_suffix
 1	sku_and_units	память 16 ГБ	память 16ГБ	unit_space_cyr
 1	sku_and_units	аккумулятор 5000 mAh	аккумулятор 5000mAh	unit_space_lat
+1	sku_and_units	ASUS RT-AX 53 U	ASUS RT-AX53U	sku_space_suffix_1letter
+1	sku_and_units	DeWalt DWE 560 K	DeWalt DWE560K	sku_space_suffix_1letter
+1	sku_and_units	Фильтр Аквафор DWM 102 S	Фильтр Аквафор DWM102S	sku_space_suffix_1letter
+1	sku_and_units	Atvel F 16	Atvel F16	sku_1letter_space_2digit
+1	sku_and_units	TP-Link Archer C 50	TP-Link Archer C50	sku_1letter_space_2digit
 # --- 6. hard_negative: ложные друзья, короткие пары и ловушки чисел/моделей/ролей ---
 0	hard_negative	омск	томск	short_confusable_inbox
 0	hard_negative	Bosch	Boss	short_confusable_inbox
@@ -411,3 +416,6 @@ label	slice	query	target	note
 0	hard_negative	подшипник для мойки Huter	мойка Huter	role_accessory_vs_main
 0	hard_negative	чехол для планшета Lenovo	планшет Lenovo	role_accessory_vs_main
 0	hard_negative	СберСтрахование	СберСтрахование жизни	org_extra_word
+0	hard_negative	ASUS RT-AX 53 U	ASUS RT-AX 55 U	sku_model_diff
+0	hard_negative	DeWalt DWE 560 K	DeWalt DWE 560 B	sku_model_suffix
+0	hard_negative	Atvel F 16	Atvel F 15	sku_model_diff
