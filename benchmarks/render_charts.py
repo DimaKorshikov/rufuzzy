@@ -79,12 +79,18 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 
     # Row tuple: (mode_key, label, is_main, ov_r5, cr_r5, wd_r5, fpr, p50_ms, peak_rss_mb, is_indexed)
     chart_rows: list[tuple[str, str, bool, float, float, float, float, float | None, float | None, bool]] = []
+    ru_ver = "0.2.0"
+    scale_ver = ru_ver
     if has_rufuzzy and ru_entry is not None:
         ru_model = str(ru_entry.get("model", "rufuzzy 0.2.0 (Go)"))
         ru_ver = ru_model.split()[1] if ru_model.startswith("rufuzzy ") and len(ru_model.split()) >= 2 else "0.2.0"
+        scale_ver = ru_ver
         ru_fpr = float(ru_entry["golden_pairwise"]["fpr_at_080"])
         if has_index_mode:
             s200_ru = s200_by_key["rufuzzy_v01"]
+            s200_model = str(s200_ru.get("model", ""))
+            if s200_model.startswith("rufuzzy ") and len(s200_model.split()) >= 2:
+                scale_ver = s200_model.split()[1]
             g_ivb = ru_ivb.get("golden") or {}
             w_ivb = ru_ivb.get("wikidata_ru_to_en") or {}
             idx_g_r5 = float(g_ivb.get("index_r5", ru_entry["golden_retrieval"]["overall"]["recall_at_5"]))
@@ -166,11 +172,17 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
     H = 114 + len(chart_rows) * row_h + 56
     wd_n = results.get("datasets", {}).get("wikidata", {}).get("test_cross_en_ru", 0)
 
+    scale_reused = bool(has_index_mode and scale_ver != ru_ver)
     if has_index_mode:
         idx_wd = chart_rows[0][5]
+        idx_fpr = chart_rows[0][6]
         idx_p50 = chart_rows[0][7]
         title_txt = "Качество поиска по названиям и задержка на 200 тыс. строк"
-        pill_txt = f"Index · {idx_p50:.2f} мс · WD {idx_wd:.1f}%"
+        pill_txt = (
+            f"v{ru_ver} · WD {idx_wd:.1f}% · Golden FPR {idx_fpr:.1f}%"
+            if scale_reused
+            else f"Index · {idx_p50:.2f} мс · WD {idx_wd:.1f}%"
+        )
         pill_bg, pill_fg = t["green_soft"], t["green"]
     elif has_rufuzzy:
         ru_wd = float((q_by_key["rufuzzy_v01"].get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5", 0.0))
@@ -183,14 +195,16 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         pill_txt = f"EN↔RU у всех: 0.0–{max_wd:.1f}%"
         pill_bg, pill_fg = t["accent_soft"], t["accent"]
 
+    pill_x, pill_w = (644, 292) if scale_reused else (688, 248)
+    pill_cx = pill_x + pill_w // 2
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{esc(title_txt)}">',
         f"<title>{esc(title_txt)}</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'<text x="28" y="34" font-family="{FONT}" font-size="16.8" font-weight="700" fill="{t["ink"]}">{esc(title_txt)}</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.1" fill="{t["muted"]}">Изолированные процессы · Golden ({golden_n} пар) + Wikidata CC0 ({wd_n} test EN↔RU, 0 утечек Q-ID) + Yandex Geo Reviews MIT (200k)</text>',
-        f'<rect x="688" y="15" width="248" height="26" rx="13" fill="{pill_bg}" stroke="{pill_fg}" stroke-opacity="0.35"/>',
-        f'<text x="812" y="32" text-anchor="middle" font-family="{FONT}" font-size="11" font-weight="700" fill="{pill_fg}">{esc(pill_txt)}</text>',
+        f'<rect x="{pill_x}" y="15" width="{pill_w}" height="26" rx="13" fill="{pill_bg}" stroke="{pill_fg}" stroke-opacity="0.35"/>',
+        f'<text x="{pill_cx}" y="32" text-anchor="middle" font-family="{FONT}" font-size="11" font-weight="700" fill="{pill_fg}">{esc(pill_txt)}</text>',
     ]
 
     x_name = 28
@@ -205,14 +219,16 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 
     n_pos_slices = len(((ru_entry or {}).get("golden_retrieval") or {}).get("slices") or {}) or 5
     slices_word = "среза" if 2 <= (n_pos_slices % 10) <= 4 and not (12 <= (n_pos_slices % 100) <= 14) else "срезов"
+    lat_hdr = "200k p50*" if scale_reused else "200k p50"
+    rss_hdr = "200k Пик RSS*" if scale_reused else "200k Пик RSS"
     headers = [
         (x_name, "start", "ИНСТРУМЕНТ"),
         (x_bar, "start", f"GOLDEN R@5 ({n_pos_slices} {slices_word})"),
         (col_cross, "middle", "EN↔RU"),
         (col_wd, "middle", "WD RU→EN"),
         (col_fpr, "middle", "GOLDEN FPR"),
-        (col_lat, "middle", "200k p50"),
-        (col_rss, "middle", "200k Пик RSS"),
+        (col_lat, "middle", lat_hdr),
+        (col_rss, "middle", rss_hdr),
     ]
     for hx, anchor, title in headers:
         out.append(
@@ -270,9 +286,10 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 
         # 200k p50 latency & Peak RSS
         if p50_val is not None and rss_val is not None:
-            lat_txt = f"{p50_val:.0f} мс" if p50_val >= 100 else f"{p50_val:.1f} мс"
+            star = "*" if (is_main and scale_reused) else ""
+            lat_txt = (f"{p50_val:.0f} мс" if p50_val >= 100 else f"{p50_val:.1f} мс") + star
             lat_col = t["green"] if p50_val < 15.0 else (t["warn"] if p50_val > 80.0 else t["ink"])
-            rss_txt = f"{rss_val:.0f} МБ"
+            rss_txt = f"{rss_val:.0f} МБ" + star
             rss_col = t["warn"] if rss_val > 200 else t["ink"]
         else:
             lat_txt, lat_col = "—", t["muted"]
@@ -293,18 +310,25 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         ru_py = s200_by_key.get("rufuzzy_py_ctypes")
         ru_py_b = s200_by_key.get("rufuzzy_py_batch")
         batch_part = f" · пакет (все ядра): {ru_b200['qps']:.0f} запр/с" if ru_b200 else ""
+        go_prefix = (
+            f"*200k (замер v{scale_ver}, Go Index): "
+            if scale_reused
+            else "Go Index (200k, LoadIndex): "
+        )
         out.append(
             f'<text x="34" y="{by+16}" font-family="{FONT}" font-size="10.6" font-weight="700" fill="{t["green"]}">'
-            f'Go Index (200k, LoadIndex): p50 = {ru_s200["p50_ms"]:.2f} мс · {ru_s200["qps"]:.0f} запр/с · '
+            f'{go_prefix}p50 = {ru_s200["p50_ms"]:.2f} мс · {ru_s200["qps"]:.0f} запр/с · '
             f'пик {ru_s200["peak_rss_mb"]:.1f} МБ (база {ru_s200["base_rss_mb"]:.1f} МБ){batch_part}</text>'
         )
         if ru_py:
             py_batch_part = f" · пакет {ru_py_b['qps']:.0f} запр/с" if ru_py_b else ""
+            py_prefix = f"Python ctypes (v{scale_ver}, 200k): " if scale_reused else "Python ctypes (200k): "
+            mtk_prefix = f"MatchTopK (v{ru_ver}): " if scale_reused else "MatchTopK: "
             out.append(
                 f'<text x="34" y="{by+32}" font-family="{FONT}" font-size="10.0" fill="{t["ink"]}">'
-                f'Python ctypes (200k): p50 = {ru_py["p50_ms"]:.2f} мс · {ru_py["qps"]:.0f} запр/с · '
+                f'{py_prefix}p50 = {ru_py["p50_ms"]:.2f} мс · {ru_py["qps"]:.0f} запр/с · '
                 f'пик {ru_py["peak_rss_mb"]:.1f} МБ{py_batch_part} · '
-                f'MatchTopK: Golden {ru_g:.1f}% · WD {ru_wd:.1f}% (FPR {ru_wd_fpr:.1f}%)</text>'
+                f'{mtk_prefix}Golden {ru_g:.1f}% · WD {ru_wd:.1f}% (FPR {ru_wd_fpr:.1f}%)</text>'
             )
         else:
             out.append(
@@ -343,8 +367,20 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
 def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = None) -> str:
     W, H = 960, 316
     wasm_meta = (results or {}).get("wasm", {})
-    wasm_gz = wasm_meta.get("gzip_mib", 0.99)
-    ver = wasm_meta.get("rufuzzy_version") or "0.4.1"
+    wasm_gz = wasm_meta.get("gzip_mib", 1.03)
+    wasm_ver = wasm_meta.get("rufuzzy_version") or ""
+    ru_q = next((m for m in (results or {}).get("quality", []) if m.get("key") == "rufuzzy_v01"), None)
+    q_model = str((ru_q or {}).get("model", ""))
+    ver = (
+        q_model.split()[1]
+        if q_model.startswith("rufuzzy ") and len(q_model.split()) >= 2
+        else (wasm_ver or "0.4.2")
+    )
+    wasm_bullet = (
+        f"• WASM ({wasm_gz:.2f} МБ gz, v{wasm_ver})"
+        if wasm_ver and wasm_ver != ver
+        else f"• WebAssembly ({wasm_gz:.2f} МБ gz)"
+    )
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
         "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
@@ -402,7 +438,7 @@ def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = N
             t["green"],
             "3. КАНАЛЫ ЗАПУСКА",
             "Go, Python, CLI, WASM",
-            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", f"• WebAssembly ({wasm_gz:.2f} МБ gz)", "• Save/Load .rfz (SHA-256)", "• v0.5: PyPI и conda-forge"],
+            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", wasm_bullet, "• Save/Load .rfz (SHA-256)", "• v0.5: PyPI и conda-forge"],
         ),
     ]
 

@@ -182,23 +182,105 @@ var modelModifiers = map[string]struct{}{
 	"lite": {}, "se": {}, "air": {}, "super": {}, "xl": {}, "xxl": {},
 }
 
-// productCategoryTokens denote standalone product/device types that alter entity identity
-// even when present on only one side (e.g. "ПК Альфа" vs "Альфа", "чехол Samsung" vs "Samsung").
+// productCategoryTokens denote canonical product/device categories that alter entity identity
+// even when present on only one side (e.g. "ПК Альфа" vs "Альфа", "Планшеты Samsung Galaxy A"
+// vs "Samsung Galaxy", "чехол Samsung" vs "Samsung").
 var productCategoryTokens = map[string]struct{}{
-	"чехол": {}, "смартфон": {}, "телефон": {}, "кабель": {}, "зарядка": {}, "стекло": {},
-	"аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {}, "насадка": {}, "шланг": {},
-	"пк": {}, "ноутбук": {}, "монитор": {}, "принтер": {},
+	"чехол": {}, "смартфон": {}, "телефон": {}, "планшет": {}, "кабель": {}, "зарядка": {},
+	"стекло": {}, "пленка": {}, "аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {},
+	"насадка": {}, "шланг": {}, "пк": {}, "ноутбук": {}, "монитор": {}, "принтер": {},
+	"наушники": {}, "часы": {}, "телевизор": {}, "роутер": {}, "клавиатура": {}, "колонка": {},
+	"холодильник": {}, "ремешок": {}, "сумка": {}, "рюкзак": {}, "держатель": {}, "подставка": {},
+	"адаптер": {}, "пульт": {},
 }
 
-// distinctRoleTokens are high-signal category/division nouns that distinguish different entities
-// sharing the same brand or company stem (e.g. "чехол Samsung" vs "смартфон Samsung",
-// "Альфа-Банк" vs "Альфа-Страхование", "Яндекс Такси" vs "Яндекс Еда").
-var distinctRoleTokens = map[string]struct{}{
-	"чехол": {}, "смартфон": {}, "телефон": {}, "кабель": {}, "зарядка": {}, "стекло": {},
-	"аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {}, "насадка": {}, "шланг": {},
-	"пк": {}, "ноутбук": {}, "монитор": {}, "принтер": {},
-	"банк": {}, "страхование": {}, "нефть": {}, "такси": {}, "еда": {}, "маркет": {}, "экспресс": {},
-	"атом": {}, "флот": {}, "сити": {}, "река": {},
+// distinctRoleTokens maps high-signal Russian category/division nouns (singular and plural)
+// to a canonical role key so singular/plural forms ("планшет" / "планшеты", "чехол" / "чехлы")
+// match without conflict while different or asymmetric categories remain distinct.
+// English category equivalents live in enCategoryEquivalents and are reconciled per pair.
+var distinctRoleTokens = map[string]string{
+	"чехол": "чехол", "чехлы": "чехол",
+	"смартфон": "смартфон", "смартфоны": "смартфон",
+	"телефон": "телефон", "телефоны": "телефон",
+	"планшет": "планшет", "планшеты": "планшет",
+	"кабель": "кабель", "кабели": "кабель",
+	"зарядка": "зарядка", "зарядки": "зарядка",
+	"стекло": "стекло", "стекла": "стекло",
+	"пленка": "пленка", "пленки": "пленка",
+	"аккумулятор": "аккумулятор", "аккумуляторы": "аккумулятор",
+	"шуруповерт": "шуруповерт", "шуруповерты": "шуруповерт",
+	"фильтр": "фильтр", "фильтры": "фильтр",
+	"пылесос": "пылесос", "пылесосы": "пылесос",
+	"насадка": "насадка", "насадки": "насадка",
+	"шланг": "шланг", "шланги": "шланг",
+	"пк": "пк",
+	"ноутбук": "ноутбук", "ноутбуки": "ноутбук",
+	"монитор": "монитор", "мониторы": "монитор",
+	"принтер": "принтер", "принтеры": "принтер",
+	"наушник": "наушники", "наушники": "наушники",
+	"часы": "часы", "смартчасы": "часы",
+	"телевизор": "телевизор", "телевизоры": "телевизор",
+	"роутер": "роутер", "роутеры": "роутер",
+	"клавиатура": "клавиатура", "клавиатуры": "клавиатура",
+	"колонка": "колонка", "колонки": "колонка",
+	"холодильник": "холодильник", "холодильники": "холодильник",
+	"ремешок": "ремешок", "ремешки": "ремешок",
+	"сумка": "сумка", "сумки": "сумка",
+	"рюкзак": "рюкзак", "рюкзаки": "рюкзак",
+	"держатель": "держатель", "держатели": "держатель",
+	"подставка": "подставка", "подставки": "подставка",
+	"адаптер": "адаптер", "адаптеры": "адаптер",
+	"пульт": "пульт", "пульты": "пульт",
+	"банк": "банк", "страхование": "страхование", "нефть": "нефть",
+	"такси": "такси", "еда": "еда", "маркет": "маркет", "экспресс": "экспресс",
+	"атом": "атом", "флот": "флот", "сити": "сити", "река": "река",
+}
+
+// enCategoryEquivalents maps English product category words to their canonical Russian
+// categories ONLY for neutralizing asymmetric category penalties when the opposite side
+// explicitly carries that Russian category (e.g. "Samsung monitor" <-> "Samsung монитор",
+// "Canon printer" <-> "Canon принтер", "Apple watch" <-> "Apple часы"). Keeping them out of
+// distinctRoleTokens avoids penalizing English brand/media names transliterated into Russian
+// (e.g. "Tricolor TV" <-> "Триколор ТВ", "Cable & Wireless", "Christian Science Monitor").
+var enCategoryEquivalents = map[string]string{
+	"case": "чехол", "cases": "чехол", "cover": "чехол", "covers": "чехол",
+	"smartphone": "смартфон", "smartphones": "смартфон",
+	"phone": "телефон", "phones": "телефон",
+	"tablet": "планшет", "tablets": "планшет",
+	"cable": "кабель", "cables": "кабель",
+	"charger": "зарядка", "chargers": "зарядка",
+	"glass": "стекло",
+	"film": "пленка",
+	"battery": "аккумулятор", "batteries": "аккумулятор",
+	"drill": "шуруповерт", "drills": "шуруповерт",
+	"filter": "фильтр", "filters": "фильтр",
+	"vacuum": "пылесос",
+	"nozzle": "насадка", "nozzles": "насадка",
+	"hose": "шланг", "hoses": "шланг",
+	"pc": "пк",
+	"laptop": "ноутбук", "laptops": "ноутбук", "notebook": "ноутбук", "notebooks": "ноутбук",
+	"monitor": "монитор", "monitors": "монитор",
+	"printer": "принтер", "printers": "принтер",
+	"headphone": "наушники", "headphones": "наушники", "earbuds": "наушники", "earphones": "наушники",
+	"watch": "часы", "watches": "часы", "smartwatch": "часы",
+	"tv": "телевизор", "television": "телевизор",
+	"router": "роутер", "routers": "роутер",
+	"keyboard": "клавиатура", "keyboards": "клавиатура",
+	"speaker": "колонка", "speakers": "колонка",
+	"fridge": "холодильник", "refrigerator": "холодильник",
+	"strap": "ремешок", "straps": "ремешок",
+	"bag": "сумка", "bags": "сумка",
+	"backpack": "рюкзак", "backpacks": "рюкзак",
+	"holder": "держатель", "holders": "держатель",
+	"stand": "подставка", "stands": "подставка",
+	"adapter": "адаптер", "adapters": "адаптер",
+	"remote": "пульт", "remotes": "пульт",
+}
+
+// orgRoleSuffixes are Russian compound-organization division suffixes matched at the end
+// of fused names (e.g. "Сбербанк", "АльфаСтрахование", "Роснефть", "Росатом", "Аэрофлот").
+var orgRoleSuffixes = []string{
+	"банк", "страхование", "нефть", "такси", "еда", "маркет", "экспресс", "атом", "флот", "сити", "река",
 }
 
 // canonicalMeasurementUnits maps SI/IT measurement unit tokens (Cyrillic and Latin)
@@ -267,7 +349,11 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		bd.CrossScript = crossScriptKeysSim(pa.CrossKeys, pb.CrossKeys)
 		score := bd.CrossScript
 		if opts.GuardNumbers {
-			if pen := preparedNumericAndRolePenalty(pa, pb); pen > 0 {
+			pen := preparedNumericAndRolePenalty(pa, pb)
+			if hasAsymmetricProductCategory(pa, pb) {
+				pen = math.Max(pen, 0.30)
+			}
+			if pen > 0 {
 				bd.NumericPenalty = pen
 				score *= (1.0 - pen)
 			}
@@ -609,12 +695,65 @@ func hasAsymmetricProductCategory(pa, pb Prepared) bool {
 			cb = append(cb, r)
 		}
 	}
-	return (len(ca) > 0 || len(cb) > 0) && !sameStringSet(ca, cb)
+	if len(ca) == 0 && len(cb) == 0 {
+		return false
+	}
+	if sameStringSet(ca, cb) {
+		return false
+	}
+	relevant := make([]string, 0, len(ca)+len(cb))
+	relevant = append(relevant, ca...)
+	relevant = append(relevant, cb...)
+	effA := augmentRolesWithEnEquivalents(pa, ca, relevant)
+	effB := augmentRolesWithEnEquivalents(pb, cb, relevant)
+	return !sameStringSet(effA, effB)
+}
+
+// augmentRolesWithEnEquivalents adds canonical roles from enCategoryEquivalents found in p's
+// normalized tokens ONLY when that canonical role is already present in relevant (the union of
+// RoleTokens across the compared pair). This keeps role matching symmetric and prevents shared
+// English brand/media tokens ("Apple Watch", "Smart TV") from introducing spurious mismatches
+// while reconciling mixed-script compounds ("Apple Watch adapter" <-> "Apple Watch адаптер",
+// "кабель-адаптер" <-> "кабель-adapter").
+func augmentRolesWithEnEquivalents(p Prepared, base, relevant []string) []string {
+	if len(relevant) == 0 {
+		return base
+	}
+	toks := p.Tokens
+	if len(toks) == 0 && p.Norm != "" {
+		toks = strings.Fields(p.Norm)
+	}
+	if len(toks) == 0 {
+		return base
+	}
+	out := base
+	copied := false
+	for _, tok := range toks {
+		canon, ok := enCategoryEquivalents[tok]
+		if !ok || !containsToken(relevant, canon) || containsToken(out, canon) {
+			continue
+		}
+		if !copied {
+			dup := make([]string, len(base), len(base)+2)
+			copy(dup, base)
+			out = dup
+			copied = true
+		}
+		out = append(out, canon)
+	}
+	return out
 }
 
 func preparedConflictingRole(pa, pb Prepared) bool {
 	if len(pa.RoleTokens) > 0 && len(pb.RoleTokens) > 0 && !sameStringSet(pa.RoleTokens, pb.RoleTokens) {
-		return true
+		relevant := make([]string, 0, len(pa.RoleTokens)+len(pb.RoleTokens))
+		relevant = append(relevant, pa.RoleTokens...)
+		relevant = append(relevant, pb.RoleTokens...)
+		effA := augmentRolesWithEnEquivalents(pa, pa.RoleTokens, relevant)
+		effB := augmentRolesWithEnEquivalents(pb, pb.RoleTokens, relevant)
+		if !sameStringSet(effA, effB) {
+			return true
+		}
 	}
 	if pa.HasPrepDlya != pb.HasPrepDlya {
 		withDlya, other := pa, pb
@@ -683,11 +822,11 @@ func sharesHeadBeforeDlya(dlyaToks, otherToks []string) bool {
 func extractRoles(toks []string) []string {
 	var out []string
 	for _, t := range toks {
-		if _, ok := distinctRoleTokens[t]; ok {
-			out = append(out, t)
+		if canon, ok := distinctRoleTokens[t]; ok {
+			out = append(out, canon)
 			continue
 		}
-		for role := range distinctRoleTokens {
+		for _, role := range orgRoleSuffixes {
 			if len(t) > len(role)+2 && strings.HasSuffix(t, role) {
 				out = append(out, role)
 				break
@@ -1167,25 +1306,156 @@ func initialObstruentClass(r rune) (class byte, voiced bool, ok bool) {
 	return 0, false, false
 }
 
-// preparedCrossShortEntityPenalty guards short single-word EN<->RU pairs against false
-// collapses when initial obstruent voicing clearly conflicts before a vowel/sonorant
-// (e.g. "Дайсон" vs "Tyson", "Dyson" vs "Тайсон").
+func crossInitialCompatible(a, b byte) bool {
+	if a == b {
+		return true
+	}
+	if isPhonVowel(a) && isPhonVowel(b) {
+		return true
+	}
+	if a > b {
+		a, b = b, a
+	}
+	switch [2]byte{a, b} {
+	case [2]byte{'C', 'S'}, [2]byte{'C', 'Z'}, [2]byte{'S', 'Z'}, [2]byte{'H', 'K'}:
+		return true
+	}
+	return false
+}
+
+func stripCrossKeyVowels(k string) string {
+	var buf [64]byte
+	dst := buf[:0]
+	for i := 0; i < len(k); i++ {
+		ch := k[i]
+		if !isPhonVowel(ch) {
+			dst = append(dst, ch)
+		}
+	}
+	return string(dst)
+}
+
+func crossConsSkeletonCompatible(ca, cb string) bool {
+	if len(ca) != len(cb) {
+		return false
+	}
+	for i := 0; i < len(ca); i++ {
+		x, y := ca[i], cb[i]
+		if x == y {
+			continue
+		}
+		if x > y {
+			x, y = y, x
+		}
+		switch [2]byte{x, y} {
+		case [2]byte{'C', 'S'}, [2]byte{'C', 'Z'}, [2]byte{'S', 'Z'}, [2]byte{'H', 'K'}, [2]byte{'M', 'N'}:
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isInitialAcronymClusterProthesis(ka, kb string) bool {
+	// Handles Russian letter-name pronunciation of Latin consonant-cluster acronyms:
+	// "NVIDIA" (NFITIA) <-> "энвидиа" (INFITIA), "LG" (LK) <-> "элджи" (ILCI),
+	// "MSI" (MSI) <-> "эмэсай" (IMISAI), without affecting vowel-initial pairs like "NOAA" vs "ЯНАО".
+	check := func(acro, spelled string) bool {
+		if len(acro) < 2 || len(spelled) < 2 {
+			return false
+		}
+		if spelled[0] != 'I' || isPhonVowel(acro[0]) || isPhonVowel(acro[1]) {
+			return false
+		}
+		switch acro[0] {
+		case 'F', 'L', 'M', 'N', 'S':
+			return spelled[1] == acro[0]
+		}
+		return false
+	}
+	return check(ka, kb) || check(kb, ka)
+}
+
+func isEnglishOneInitial(pa, pb Prepared) bool {
+	return (strings.HasPrefix(pa.Norm, "one") && pb.FirstRune == 'в') ||
+		(strings.HasPrefix(pb.Norm, "one") && pa.FirstRune == 'в')
+}
+
+// preparedCrossShortEntityPenalty guards single-word EN<->RU pairs against false phonetic
+// collapses caused by:
+//  1. conflicting initial obstruent voicing before a vowel/sonorant ("Дайсон" vs "Tyson"),
+//  2. missing/added or incompatible word-initial phoneme ("Smartavia" vs "Мордовия",
+//     "ChatGPT" vs "ОДКБ", "NOAA" vs "ЯНАО", "Lada" vs "НАТО"),
+//  3. differing consonant skeletons on very short (<= 5 runes) cross-script words
+//     ("Metro" vs "Метео", "Kyodo" vs "Катар", "NASA" vs "НАТО").
 func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 	if !pa.SingleWord || !pb.SingleWord {
 		return 0.0
 	}
-	if max(pa.RuneLen, pb.RuneLen) > 7 {
-		return 0.0
+	pen := 0.0
+	maxL := max(pa.RuneLen, pb.RuneLen)
+	if maxL <= 7 {
+		ca, va, oka := initialObstruentClass(pa.FirstRune)
+		cb, vb, okb := initialObstruentClass(pb.FirstRune)
+		if oka && okb && ca == cb && va != vb && isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
+			pen = math.Max(pen, 0.25)
+		}
 	}
-	ca, va, oka := initialObstruentClass(pa.FirstRune)
-	cb, vb, okb := initialObstruentClass(pb.FirstRune)
-	if !oka || !okb || ca != cb || va == vb {
-		return 0.0
+	if len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
+		checkedInitial := false
+		initialMatch := isEnglishOneInitial(pa, pb)
+		if !initialMatch {
+			for _, ka := range pa.CrossKeys {
+				if ka == "" || ka[0] >= 0x80 {
+					continue
+				}
+				for _, kb := range pb.CrossKeys {
+					if kb == "" || kb[0] >= 0x80 {
+						continue
+					}
+					checkedInitial = true
+					if crossInitialCompatible(ka[0], kb[0]) || isInitialAcronymClusterProthesis(ka, kb) {
+						initialMatch = true
+						break
+					}
+				}
+				if initialMatch {
+					break
+				}
+			}
+		}
+		if checkedInitial && !initialMatch {
+			pen = math.Max(pen, 0.22)
+		}
+		if maxL <= 5 {
+			checkedCons := false
+			consMatch := false
+			for _, ka := range pa.CrossKeys {
+				if ka == "" || !isASCIIString(ka) {
+					continue
+				}
+				ca := stripCrossKeyVowels(ka)
+				for _, kb := range pb.CrossKeys {
+					if kb == "" || !isASCIIString(kb) {
+						continue
+					}
+					checkedCons = true
+					if crossConsSkeletonCompatible(ca, stripCrossKeyVowels(kb)) {
+						consMatch = true
+						break
+					}
+				}
+				if consMatch {
+					break
+				}
+			}
+			if checkedCons && !consMatch {
+				pen = math.Max(pen, 0.20)
+			}
+		}
 	}
-	if isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
-		return 0.25
-	}
-	return 0.0
+	return pen
 }
 
 func preparedShortEntityPenalty(pa, pb Prepared, phoneticSim float64) float64 {

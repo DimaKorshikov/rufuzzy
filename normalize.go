@@ -3,6 +3,7 @@ package rufuzzy
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // NormalizeOptions configures entity normalization prior to phonetic encoding or scoring.
@@ -76,7 +77,7 @@ var trailingLegalSuffixes = map[string]struct{}{
 	"oy": {}, "ab": {}, "as": {}, "lp": {}, "ug": {}, "од": {},
 }
 
-var domainSuffixes = []string{".ру", ".ru", ".рф", ".com", ".net", ".org"}
+var domainSuffixes = []string{".ру", ".ru", ".рф", ".su", ".com", ".net", ".org"}
 
 var latToCyrHomoglyph = map[rune]rune{
 	'a': 'а', 'c': 'с', 'e': 'е', 'h': 'н', 'k': 'к',
@@ -300,7 +301,7 @@ func splitRawTokensWithHyphen(s string, stripDomains bool) ([]string, []bool) {
 		if stripDomains {
 			low := strings.ToLower(tok)
 			for _, dom := range domainSuffixes {
-				if strings.HasSuffix(low, dom) && len(low) > len(dom)+2 {
+				if strings.HasSuffix(low, dom) && utf8.RuneCountInString(low[:len(low)-len(dom)]) >= 2 {
 					tok = tok[:len(tok)-len(dom)]
 					break
 				}
@@ -343,14 +344,35 @@ func splitRawTokensWithHyphen(s string, stripDomains bool) ([]string, []bool) {
 				cur = append(cur, r)
 				continue
 			}
-			// Preserve ".ru" / ".ру" / ".com" so stripDomains can strip it cleanly
-			if stripDomains && unicode.IsLetter(prev) && unicode.IsLetter(next) {
+			// Preserve ".ru" / ".ру" / ".su" / ".com" so stripDomains can strip it cleanly
+			if stripDomains && (unicode.IsLetter(prev) || unicode.IsDigit(prev)) && unicode.IsLetter(next) {
 				rest := strings.ToLower(string(rs[i:]))
 				isDom := false
 				for _, dom := range domainSuffixes {
-					if rest == dom || strings.HasPrefix(rest, dom+" ") || strings.HasPrefix(rest, dom+"»") || strings.HasPrefix(rest, dom+"\"") {
+					if rest == dom {
 						isDom = true
 						break
+					}
+					if strings.HasPrefix(rest, dom) {
+						tail := rest[len(dom):]
+						after, afterSize := utf8.DecodeRuneInString(tail)
+						if !unicode.IsLetter(after) && !unicode.IsDigit(after) {
+							if after != '.' {
+								isDom = true
+								break
+							}
+							// Allow sentence-ending period ("KrasnodarMedia.su." / "KrasnodarMedia.su. Далее"),
+							// while keeping interior segments of multi-part domains ("foo.ru.com") intact.
+							if len(tail) == afterSize {
+								isDom = true
+								break
+							}
+							nextAfterDot, _ := utf8.DecodeRuneInString(tail[afterSize:])
+							if !unicode.IsLetter(nextAfterDot) && !unicode.IsDigit(nextAfterDot) {
+								isDom = true
+								break
+							}
+						}
 					}
 				}
 				if isDom {

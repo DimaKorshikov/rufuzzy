@@ -138,7 +138,7 @@ func hasAnyGuardHint(tokens []string) bool {
 		if _, ok := canonicalMeasurementUnits[t]; ok {
 			return true
 		}
-		for role := range distinctRoleTokens {
+		for _, role := range orgRoleSuffixes {
 			if len(t) > len(role)+2 && strings.HasSuffix(t, role) {
 				return true
 			}
@@ -595,7 +595,7 @@ func (idx *Index) prepareDocFromArena(docID int, pq Prepared, evalOpts MatchOpti
 	}
 
 	if crossPair && evalOpts.EnableCrossScript {
-		if evalOpts.GuardShortEntities && p.SingleWord && p.RuneLen <= 7 {
+		if evalOpts.GuardShortEntities && p.SingleWord && len(norm) > 0 {
 			r1, s1 := utf8.DecodeRuneInString(norm)
 			p.FirstRune = r1
 			if s1 < len(norm) {

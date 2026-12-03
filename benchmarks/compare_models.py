@@ -1213,12 +1213,20 @@ def render_results_md(payload: dict) -> str:
     pw = payload["quality"][0]["golden_pairwise"]
     golden_n = pw["pos_n"] + pw["neg_n"]
     ru_entry = next((m for m in payload["quality"] if m["key"] == "rufuzzy_v01"), None)
-    ru_ver_tag = "v" + ru_entry["model"].split()[1] if ru_entry and len(ru_entry.get("model", "").split()) >= 2 else "базовый ориентир"
+    ru_ver = ru_entry["model"].split()[1] if ru_entry and len(ru_entry.get("model", "").split()) >= 2 else ""
+    ru_ver_tag = f"v{ru_ver}" if ru_ver else "базовый ориентир"
+    s200_ru = next((r for r in payload.get("scaling", {}).get("200000", []) if r["key"] == "rufuzzy_v01"), None)
+    scale_ver = (
+        s200_ru["model"].split()[1]
+        if s200_ru and s200_ru.get("model", "").startswith("rufuzzy ") and len(s200_ru["model"].split()) >= 2
+        else ru_ver
+    )
     q_date = payload.get("quality_date") or payload["date"]
     s_date = payload.get("scaling_date") or payload["date"]
     date_line = f"Дата замера: **{q_date}**"
-    if payload.get("scaling") and s_date != q_date:
-        date_line = f"Дата замера качества: **{q_date}** · Масштабирование конкурентов (перенесено без изменений): **{s_date}**"
+    if payload.get("scaling") and (s_date != q_date or (ru_ver and scale_ver and scale_ver != ru_ver)):
+        scale_ver_note = f" (`v{scale_ver}`)" if ru_ver and scale_ver and scale_ver != ru_ver else ""
+        date_line = f"Дата замера качества (`{ru_ver_tag}`): **{q_date}** · Масштабирование{scale_ver_note} (перенесено с чистого прогона): **{s_date}**"
     lines: list[str] = [
         f"# Результаты сравнения `rufuzzy` с конкурентами ({ru_ver_tag})",
         "",
@@ -1368,12 +1376,22 @@ def render_results_md(payload: dict) -> str:
     # Scaling tables
     if payload.get("scaling"):
         geo_meta = meta.get("yandex_geo_reviews", {})
+        scale_reuse_note = (
+            [
+                f"> Примечание: замеры масштабирования 10k/50k/200k перенесены с чистого изолированного прогона `rufuzzy v{scale_ver}` "
+                f"(дата `{s_date}`, SHA-256 справочника идентичен); скорость и память `v{ru_ver}` отдельно не перемерялись.",
+                "",
+            ]
+            if ru_ver and scale_ver and scale_ver != ru_ver
+            else []
+        )
         lines += [
             "",
             "---",
             "",
             "## 3. Масштабирование поиска Top-5: `Yandex Geo Reviews 2023` (`MIT`, 10k / 50k / 200k организаций)",
             "",
+            *scale_reuse_note,
             f"Источник справочника: `{geo_meta.get('source', 'Yandex Geo Reviews MIT')}` "
             f"(уникальных названий организаций: `{geo_meta.get('unique_name_ru', '-')}`, справочник до `200 000` записей). "
             "Все инструменты получают единый фиксированный пул из 100 реалистичных запросов (опечатка, перестановка, юрсуффикс `ООО «…»`, фонетический сдвиг, точный ввод); "
@@ -1432,10 +1450,12 @@ def render_results_md(payload: dict) -> str:
     # Optional native Go competitors section
     if payload.get("go_competitors"):
         go_c = payload["go_competitors"]
+        go_ver = go_c.get("rufuzzy_version") or ru_ver
+        go_ver_note = f" (замер `rufuzzy v{go_ver}`)" if go_ver and ru_ver and go_ver != ru_ver else ""
         lines += [
             "---",
             "",
-            "## 5. Сравнение с нативными Go-библиотеками",
+            f"## 5. Сравнение с нативными Go-библиотеками{go_ver_note}",
             "",
             "Замер выполнен в изолированном подмодуле `benchmarks/go_competitors/` (корневой `go.mod` `rufuzzy` сохраняет `0` зависимостей). "
             "Скорость (`запр/с`) вычисляется из общего времени серии запросов.",
@@ -1456,6 +1476,9 @@ def render_results_md(payload: dict) -> str:
     # Optional WebAssembly (cmd/rufuzzy-wasm) section
     if payload.get("wasm"):
         wm = payload["wasm"]
+        wm_ver = wm.get("rufuzzy_version") or ru_ver or "0.4.0"
+        wm_rules = wm.get("phonetic_rules_version")
+        wm_rules_part = f", `rules={wm_rules}`" if wm_rules is not None else ""
         chr_init = (
             f"`{wm['chromium_init_ms']:.1f} мс` (Chromium)"
             if wm.get("chromium_init_ms") is not None
@@ -1465,8 +1488,9 @@ def render_results_md(payload: dict) -> str:
         lines += [
             "---",
             "",
-            f"## 6. WebAssembly (`cmd/rufuzzy-wasm`, {wm.get('runtime', 'Node.js V8')})",
+            f"## 6. WebAssembly (`cmd/rufuzzy-wasm`, `v{wm_ver}`, {wm.get('runtime', 'Node.js V8')})",
             "",
+            f"Замер выполнен для `rufuzzy v{wm_ver}`{wm_rules_part} (`{wm.get('date', s_date)}`). "
             f"Размер бинарника `rufuzzy.wasm` (`-trimpath -ldflags=\"-s -w\"`): **`{wm['raw_mib']:.2f} МБ`** сырой / "
             f"**`{wm['gzip_mib']:.2f} МБ`** (`gzip -9`). "
             f"Холодная инициализация: `{wm['node_init_ms']:.1f} мс` (Node.js V8), {chr_init}. "
@@ -1628,6 +1652,12 @@ def main() -> int:
 
     ru_row = next((m for m in quality_rows if m["key"] == "rufuzzy_v01"), None)
     ru_ver = ru_row["model"].split()[1] if ru_row and len(ru_row.get("model", "").split()) >= 2 else "0.2.0"
+    s200_ru = next((r for r in scaling_out.get("200000", []) if r["key"] == "rufuzzy_v01"), None)
+    scale_ver = (
+        s200_ru["model"].split()[1]
+        if s200_ru and s200_ru.get("model", "").startswith("rufuzzy ") and len(s200_ru["model"].split()) >= 2
+        else ru_ver
+    )
     has_ru_scale = any(
         any(r["key"] == "rufuzzy_v01" for r in rows)
         for rows in scaling_out.values()
@@ -1636,19 +1666,25 @@ def main() -> int:
         any(r["key"] == "rufuzzy_py_ctypes" for r in rows)
         for rows in scaling_out.values()
     )
-    stage_str = (
-        f"Go-ядро, байтовый индекс и Python ctypes {ru_ver} (качество + масштабирование 10k/50k/200k)"
-        if has_ru_scale and has_py_scale
-        else (
-            f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
-            if has_ru_scale
+    if has_ru_scale and scale_ver != ru_ver:
+        stage_str = (
+            f"Качество Go-ядра и байтового индекса {ru_ver}; "
+            f"масштабирование 10k/50k/200k перенесено с {scale_ver}"
+        )
+    else:
+        stage_str = (
+            f"Go-ядро, байтовый индекс и Python ctypes {ru_ver} (качество + масштабирование 10k/50k/200k)"
+            if has_ru_scale and has_py_scale
             else (
-                f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
-                if ru_row is not None
-                else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+                f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
+                if has_ru_scale
+                else (
+                    f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"
+                    if ru_row is not None
+                    else "Базовый ориентир конкурентов (до rufuzzy v0.1.0)"
+                )
             )
         )
-    )
     today_str = date.today().isoformat()
     payload = {
         "stage": stage_str,
@@ -1674,14 +1710,14 @@ def main() -> int:
             "go_competitors" in prev
             and geo_sha
             and prev["go_competitors"].get("catalog_sha256") == geo_sha
-            and prev["go_competitors"].get("rufuzzy_version") == ru_ver
+            and (args.reuse_scaling or prev["go_competitors"].get("rufuzzy_version") == ru_ver)
         ):
             payload["go_competitors"] = prev["go_competitors"]
         if (
             "wasm" in prev
             and geo_sha
             and prev["wasm"].get("catalog_sha256") == geo_sha
-            and prev["wasm"].get("rufuzzy_version") == ru_ver
+            and (args.reuse_scaling or prev["wasm"].get("rufuzzy_version") == ru_ver)
         ):
             payload["wasm"] = prev["wasm"]
 

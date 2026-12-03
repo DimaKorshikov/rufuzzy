@@ -199,7 +199,7 @@ func crossCyrillicPrimary(norm string) string {
 			case 'а', 'о':
 				writeKey("A")
 			case 'я':
-				if i == 0 || (i > 0 && isCyrVowel(rs[i-1])) {
+				if i == 0 || (i > 0 && (isCyrVowel(rs[i-1]) || rs[i-1] == 'ь' || rs[i-1] == 'ъ')) || (i+1 < n && isCyrVowel(rs[i+1])) {
 					writeKey("IA")
 				} else {
 					writeKey("A")
@@ -306,7 +306,7 @@ func crossCyrillicToken(tok string) []string {
 		case 'а', 'о':
 			addOpts("A")
 		case 'я':
-			if i == 0 || (i > 0 && isCyrVowel(rs[i-1])) {
+			if i == 0 || (i > 0 && (isCyrVowel(rs[i-1]) || rs[i-1] == 'ь' || rs[i-1] == 'ъ')) || (i+1 < n && isCyrVowel(rs[i+1])) {
 				addOpts("IA", "A")
 			} else {
 				addOpts("A", "IA")
@@ -476,7 +476,7 @@ func crossLatinToken(tok string) []string {
 				addOpts("R")
 				i++
 				continue
-			case "ts", "tz":
+			case "ts", "tz", "dz":
 				addOpts("C")
 				i++
 				continue
@@ -542,19 +542,19 @@ func crossLatinToken(tok string) []string {
 				addOpts("A", "AI")
 				i++
 				continue
-			case "ya", "ja":
+			case "ya":
 				addOpts("IA", "A")
 				i++
 				continue
-			case "yu", "ju":
+			case "yu":
 				addOpts("U")
 				i++
 				continue
-			case "yo", "jo":
+			case "yo":
 				addOpts("A", "IA")
 				i++
 				continue
-			case "ye", "je":
+			case "ye":
 				addOpts("I")
 				i++
 				continue
@@ -638,11 +638,12 @@ func crossLatinToken(tok string) []string {
 				addOpts("K")
 			}
 		case 'j':
-			// English/French "j" -> C/Z; Spanish "j" (Navojoa) -> H; German/Slavic "j" -> I
-			addOpts("C", "H", "I")
+			// English "j" -> C; French "j" -> Z; Spanish "j" (Navojoa) -> H; German/Slavic "j" -> I
+			addOpts("C", "Z", "H", "I")
 		case 'd', 't', 'đ', 'ð', 'ď', 'ť', 'ţ', 'ț':
-			// French silent final 't' (Peugeot, Renault, Tissot)
-			if r == 't' && i == n-1 && n >= 5 {
+			// French silent final 't' after vowel/sonorant/s (Peugeot, Renault, Tissot, Laurent, Brest),
+			// never after stops such as -pt/-kt/-ft (ChatGPT, Microsoft).
+			if r == 't' && i == n-1 && n >= 5 && (isLatVowel(rs[i-1]) || rs[i-1] == 'l' || rs[i-1] == 'n' || rs[i-1] == 'r' || rs[i-1] == 's') {
 				addOpts("T", "")
 			} else {
 				addOpts("T")
@@ -663,8 +664,12 @@ func crossLatinToken(tok string) []string {
 			if i == 0 {
 				// Chinese pinyin initial 'x' (Xiaomi -> Сяоми / Ксяоми / Шаоми)
 				addOpts("S", "KS", "Z")
-			} else {
+			} else if i == n-1 && isLatVowel(rs[i-1]) {
+				// French/Romance word-final -x after a vowel (Chamonix, Croix, Max)
 				addOpts("KS", "S")
+			} else {
+				// Medial 'x' before vowels/consonants is pronounced KS (Axios, Lexus, Electrolux)
+				addOpts("KS")
 			}
 		case 'h':
 			// Silent 'h' in Honor/Grohe/Stihl/Rehau/Liebherr vs pronounced 'h' in Hyundai/Huawei/Haier
@@ -821,28 +826,11 @@ func isFrontVowel(r rune) bool {
 // CrossScriptSimilarity computes the maximum weighted similarity in [0, 1] across all
 // cross-script phonetic key variants of a and b.
 func CrossScriptSimilarity(a, b string) float64 {
-	ka := CrossScriptKeys(a)
-	kb := CrossScriptKeys(b)
-	if len(ka) == 0 || len(kb) == 0 {
-		return 0.0
-	}
-	best := 0.0
-	for _, x := range ka {
-		for _, y := range kb {
-			sim := phoneticKeySimilarity(x, y)
-			if sim > best {
-				best = sim
-				if best >= 1.0 {
-					return 1.0
-				}
-			}
-		}
-	}
-	return best
+	return crossScriptKeysSim(CrossScriptKeys(a), CrossScriptKeys(b))
 }
 
 // phoneticKeySimilarity compares two compact ASCII phonetic keys where vowel-to-vowel
-// mismatches and closely related consonant classes (C/Z, C/S, H/K, F/U) have lower cost.
+// mismatches and closely related consonant classes (C/Z, C/S, S/Z, H/K, I/L, M/N) have lower cost.
 func phoneticKeySimilarity(a, b string) float64 {
 	if a == b {
 		if a == "" {
@@ -876,17 +864,21 @@ func crossScriptKeysSim(ka, kb []string) float64 {
 	if len(ka) == 0 || len(kb) == 0 {
 		return 0.0
 	}
-	for _, x := range ka {
-		for _, y := range kb {
-			if x == y && x != "" {
-				return 1.0
-			}
-		}
-	}
 	best := 0.0
-	for _, x := range ka {
-		for _, y := range kb {
+	for i, x := range ka {
+		if x == "" {
+			continue
+		}
+		for j, y := range kb {
+			if y == "" {
+				continue
+			}
 			sim := phoneticKeySimilarity(x, y)
+			// Slightly dampen double-fallback matches where both sides had to pick a
+			// secondary/relaxed phonetic variant so primary matches strictly rank first.
+			if i > 0 && j > 0 {
+				sim *= 0.98
+			}
 			if sim > best {
 				best = sim
 				if best >= 1.0 {
@@ -1015,7 +1007,7 @@ func phonSubCost(x, y byte) float64 {
 	}
 	switch [2]byte{x, y} {
 	case [2]byte{'C', 'Z'}, [2]byte{'C', 'S'}, [2]byte{'S', 'Z'},
-		[2]byte{'H', 'K'}, [2]byte{'F', 'U'}, [2]byte{'I', 'L'}, [2]byte{'N', 'M'}:
+		[2]byte{'H', 'K'}, [2]byte{'I', 'L'}, [2]byte{'M', 'N'}:
 		return 0.45
 	}
 	return 1.0

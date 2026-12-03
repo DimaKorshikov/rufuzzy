@@ -258,6 +258,8 @@ label	slice	query	target	note
 1	cross_script	Рhilips	Philips	mixed_script_homoglyph
 1	cross_script	Сбербaнк	Сбербанк	mixed_script_homoglyph
 1	cross_script	Макитa	Макита	mixed_script_homoglyph
+1	cross_script	джабра	Jabra	cross_j_dzh
+1	cross_script	джаноме	Janome	cross_j_dzh
 # --- 4. multi_word_orgs: юрсуффиксы, кавычки, перестановки слов ---
 1	multi_word_orgs	ООО «ТехноМир»	Техномир	legal_ru_quotes
 1	multi_word_orgs	Техномир ООО	ООО "ТехноМир"	legal_word_order
@@ -299,6 +301,7 @@ label	slice	query	target	note
 1	multi_word_orgs	Toyota Motor Corporation	Toyota Motor	legal_corp
 1	multi_word_orgs	Schneider Electric SE	Schneider Electric	legal_se
 1	multi_word_orgs	Knauf Gips KG	Knauf Gips	legal_kg
+1	multi_word_orgs	ООО «ТехноЦентр.su»	ТехноЦентр	legal_domain_su
 # --- 5. sku_and_units: компактные артикулы (1–3 буквы) и единицы измерения ---
 1	sku_and_units	P-6000	P6000	sku_1letter_hyphen
 1	sku_and_units	P 6000	P6000	sku_1letter_space
@@ -419,3 +422,12 @@ label	slice	query	target	note
 0	hard_negative	ASUS RT-AX 53 U	ASUS RT-AX 55 U	sku_model_diff
 0	hard_negative	DeWalt DWE 560 K	DeWalt DWE 560 B	sku_model_suffix
 0	hard_negative	Atvel F 16	Atvel F 15	sku_model_diff
+0	hard_negative	ChatGPT	ОДКБ	cross_initial_and_final_stop
+0	hard_negative	Smartavia	Мордовия	cross_missing_initial_consonant
+0	hard_negative	KP.RU	КПРФ	cross_short_domain_vs_acronym
+0	hard_negative	NOAA	ЯНАО	cross_short_acronym_mismatch
+0	hard_negative	Axios	ЯСИА	cross_medial_x_mismatch
+0	hard_negative	Kyodo	Катар	cross_short_skeleton_mismatch
+0	hard_negative	Metro	Метео	cross_short_skeleton_mismatch
+0	hard_negative	чехлы Samsung Galaxy	планшеты Samsung Galaxy	role_plural_category_diff
+0	hard_negative	задвоить	задушить	paronym_distinct_root

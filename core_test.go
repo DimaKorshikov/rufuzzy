@@ -807,3 +807,187 @@ func TestPhoneticRulesV5(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneticRulesV6(t *testing.T) {
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	// 1. Cross-script & e-commerce false-positive regressions fixed in v0.4.2 (rules v6)
+	hardNegs := [][2]string{
+		{"ChatGPT", "ОДКБ"},
+		{"Smartavia", "Мордовия"},
+		{"KP.RU", "КПРФ"},
+		{"NOAA", "ЯНАО"},
+		{"Axios", "ЯСИА"},
+		{"Kyodo", "Катар"},
+		{"Metro", "Метео"},
+		{"Samsung Galaxy", "Планшеты Samsung Galaxy A"},
+		{"чехлы Samsung Galaxy", "планшеты Samsung Galaxy"},
+		{"наушники Apple", "часы Apple"},
+	}
+	for _, p := range hardNegs {
+		for _, opts := range []MatchOptions{ent, prod} {
+			s1 := Score(p[0], p[1], opts).Score
+			s2 := Score(p[1], p[0], opts).Score
+			if s1 >= 0.72 || s2 >= 0.72 {
+				t.Errorf("Score(%q, %q) = %.4f / %.4f, want < 0.72", p[0], p[1], s1, s2)
+			}
+		}
+		// Exact Index parity in both directions
+		for _, dir := range [][2]string{{p[0], p[1]}, {p[1], p[0]}} {
+			idx := BuildIndex([]string{dir[1]}, DefaultIndexOptions())
+			hits := idx.Search(dir[0], 1)
+			if len(hits) > 0 {
+				if hits[0].Score >= 0.72 {
+					t.Errorf("Index(%q).Search(%q) = %.4f, want < 0.72", dir[1], dir[0], hits[0].Score)
+				}
+				if want := Score(dir[0], dir[1], ent).Score; math.Abs(hits[0].Score-want) > 1e-9 {
+					t.Errorf("Index/Score parity mismatch for (%q, %q): idx=%.6f score=%.6f", dir[0], dir[1], hits[0].Score, want)
+				}
+			}
+		}
+	}
+
+	// Strict non-empty Index/Score parity in both directions on guaranteed candidate pairs
+	strictParityPairs := [][2]string{
+		{"Samsung Galaxy", "Планшеты Samsung Galaxy A"},
+		{"Smartavia", "Мордовия"},
+		{"Samsung monitor", "Samsung монитор"},
+		{"Canon printer", "Canon принтер"},
+		{"iPhone adapter", "iPhone адаптер"},
+		{"Apple Watch adapter", "Apple Watch адаптер"},
+		{"Samsung Smart TV adapter", "Samsung Smart TV адаптер"},
+		{"кабель-адаптер", "кабель-adapter"},
+		{"Apple watch", "Apple часы"},
+		{"Триколор ТВ", "Tricolor TV"},
+		{"KrasnodarMedia.su", "KrasnodarMedia"},
+	}
+	for _, p := range strictParityPairs {
+		for _, dir := range [][2]string{{p[0], p[1]}, {p[1], p[0]}} {
+			for _, opts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+				idx := BuildIndex([]string{dir[1]}, opts)
+				hits := idx.Search(dir[0], 1)
+				want := Score(dir[0], dir[1], opts.Match).Score
+				if len(hits) != 1 || math.Abs(hits[0].Score-want) > 1e-9 {
+					t.Errorf("strict Index/Score parity (%q -> %q): hits=%+v want=%.6f", dir[0], dir[1], hits, want)
+				}
+			}
+		}
+	}
+
+	// Cross-script equivalent RU/EN product categories must have NumericPenalty == 0:
+	// cognate categories score ~1.0; translated categories avoid the 0.30 asymmetric penalty.
+	for _, tc := range []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"Samsung monitor", "Samsung монитор", 0.99},
+		{"Canon printer", "Canon принтер", 0.99},
+		{"iPhone adapter", "iPhone адаптер", 0.99},
+		{"Apple Watch adapter", "Apple Watch адаптер", 0.99},
+		{"Samsung Smart TV adapter", "Samsung Smart TV адаптер", 0.99},
+		{"кабель-адаптер", "кабель-adapter", 0.99},
+		{"Lenovo tablet", "Lenovo планшет", 0.65},
+		{"Apple watch", "Apple часы", 0.65},
+	} {
+		for _, opts := range []MatchOptions{ent, prod} {
+			sr1 := Score(tc.a, tc.b, opts)
+			sr2 := Score(tc.b, tc.a, opts)
+			if sr1.Breakdown.NumericPenalty != 0 || sr2.Breakdown.NumericPenalty != 0 || sr1.Score < tc.minScr || sr2.Score < tc.minScr {
+				t.Errorf("EN<->RU category parity (%q, %q): sr1=%+v sr2=%+v, want score >= %.2f and NumericPenalty=0", tc.a, tc.b, sr1, sr2, tc.minScr)
+			}
+		}
+	}
+	// Genuine compound category conflict must still be penalized
+	if sr := Score("Apple Watch адаптер", "Apple часы", prod); sr.Breakdown.NumericPenalty == 0 {
+		t.Errorf("Apple Watch адаптер vs Apple часы must retain category conflict penalty, got %+v", sr)
+	}
+
+	// 2. Domain normalization: .su, 2-rune hosts, trailing punctuation/period, digit hosts, and 1-rune UTF-8 protection
+	normCases := [][2]string{
+		{"KrasnodarMedia.su", "krasnodarmedia"},
+		{"KrasnodarMedia.su,", "krasnodarmedia"},
+		{"KrasnodarMedia.su.", "krasnodarmedia"},
+		{"KrasnodarMedia.su. Далее", "krasnodarmedia далее"},
+		{"(KrasnodarMedia.su)", "krasnodarmedia"},
+		{"foo.ru.com", "foo ru"},
+		{"detector404.ru", "detector404"},
+		{"KP.RU", "kp"},
+		{"VK.COM", "vk"},
+		{"a.ru", "a.ru"},
+		{"я.ru", "я.ru"},
+		{"я.ru.", "я.ru"},
+		{"ж.рф", "ж.рф"},
+		{"é.com", "e.com"},
+	}
+	for _, tc := range normCases {
+		if got := NormalizeEntity(tc[0], EntityNormalizeOptions()); got != tc[1] {
+			t.Fatalf("NormalizeEntity(%q) = %q, want %q", tc[0], got, tc[1])
+		}
+	}
+
+	// 3. Cross-script positives preserved and improved (j -> C/Z/H/I, dz -> C, M<->N, French silent -lt, acronym prothesis, H<->K skeleton)
+	posPairs := []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"KrasnodarMedia.su", "KrasnodarMedia", 0.99},
+		{"detector404.ru", "Detector404", 0.99},
+		{"dzen.ru", "Дзен", 0.99},
+		{"Триколор ТВ", "Tricolor TV", 0.99},
+		{"ООО «ТехноЦентр.su»", "ТехноЦентр", 0.99},
+		{"жабра", "Jabra", 0.99},
+		{"джабра", "Jabra", 0.99},
+		{"джаноме", "Janome", 0.99},
+		{"джокари", "Jokari", 0.99},
+		{"Халапа", "Jalapa", 0.99},
+		{"Хульяка", "Juliaca", 0.99},
+		{"энвидиа", "NVIDIA", 0.85},
+		{"рено", "Renault", 0.75},
+		{"пежо", "Peugeot", 0.72},
+		{"Герат", "Herat", 0.88},
+		{"Галле", "Halle", 0.85},
+		{"Bam", "Бан", 0.84},
+		// Singular/plural of the same product category must not trigger a role conflict
+		{"планшет Samsung", "планшеты Samsung", 0.88},
+		{"чехол iPhone", "чехлы iPhone", 0.80},
+	}
+	for _, tc := range posPairs {
+		got := Score(tc.a, tc.b, ent).Score
+		if got < tc.minScr {
+			t.Errorf("Score(%q, %q) = %.4f, want >= %.2f", tc.a, tc.b, got, tc.minScr)
+		}
+	}
+	if sr := Score("Bam", "Бан", ent); sr.Breakdown.ShortPenalty != 0 {
+		t.Errorf("M<->N skeleton compatibility (Bam vs Бан): ShortPenalty=%.2f, want 0", sr.Breakdown.ShortPenalty)
+	}
+	// Primary match Xiaomi must strictly outrank double-fallback matches samet/SOMMER for "сяоми"
+	sXiaomi := Score("сяоми", "Xiaomi", ent).Score
+	for _, trap := range []string{"samet", "SOMMER", "Sammer"} {
+		if sTrap := Score("сяоми", trap, ent).Score; sTrap >= sXiaomi {
+			t.Errorf("сяоми vs %q = %.4f, must be strictly below Xiaomi (%.4f)", trap, sTrap, sXiaomi)
+		}
+	}
+	if sVal := Score("ваулина", "VALEHINO", ent).Score; sVal >= 0.99 {
+		t.Errorf("ваулина vs VALEHINO = %.4f, must not collapse to 1.0", sVal)
+	}
+	if sr := Score("чехол iPhone", "чехлы iPhone", ent); sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("singular/plural role conflict on чехол/чехлы: NumericPenalty=%.2f, want 0", sr.Breakdown.NumericPenalty)
+	}
+	if sr := Score("планшет Samsung", "планшеты Samsung", ent); sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("singular/plural role conflict on планшет/планшеты: NumericPenalty=%.2f, want 0", sr.Breakdown.NumericPenalty)
+	}
+
+	// 4. Paronym ranking-gap invariant (contrast pairs from threshold calibration)
+	for _, p := range [][2]string{{"задвоить", "задушить"}, {"фитинг", "фишинг"}, {"акция", "аукцион"}} {
+		if got := Score(p[0], p[1], ent).Score; got >= 0.80 {
+			t.Errorf("paronym Score(%q, %q) = %.4f, want < 0.80", p[0], p[1], got)
+		}
+	}
+	if gap := Score("фитинговый", "фитенговый", ent).Score - Score("фитинговый", "фишинговый", ent).Score; gap < 0.10 {
+		t.Errorf("typo vs paronym gap (фитинговый) = %.4f, want >= 0.10", gap)
+	}
+	if gap := Score("акционный", "акционый", ent).Score - Score("акционный", "аукционный", ent).Score; gap < 0.10 {
+		t.Errorf("typo vs paronym gap (акционный) = %.4f, want >= 0.10", gap)
+	}
+}
