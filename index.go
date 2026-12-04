@@ -132,6 +132,15 @@ func hasAnyGuardHint(tokens []string) bool {
 		if _, ok := modelModifiers[t]; ok {
 			return true
 		}
+		if _, ok := cyrModelModifiers[t]; ok {
+			return true
+		}
+		if t == "про" {
+			return true
+		}
+		if len(t) == 1 && t[0] >= 'a' && t[0] <= 'z' {
+			return true
+		}
 		if _, ok := distinctRoleTokens[t]; ok {
 			return true
 		}
@@ -264,7 +273,7 @@ func buildIndex(ctx context.Context, corpus []string, opts IndexOptions) (*Index
 		singleWord := len(tokens) == 1
 		hasPrepDlya := containsToken(tokens, "для")
 		hasDigit := tokenHasDigit(raw)
-		hasGuard := hasPrepDlya || hasAnyGuardHint(tokens)
+		hasGuard := hasPrepDlya || hasAnyGuardHint(tokens) || strings.IndexByte(raw, '(') >= 0
 		runeLen := utf8.RuneCountInString(norm)
 
 		idx.docs[i] = docMeta{
@@ -570,7 +579,7 @@ func (idx *Index) prepareDocFromArena(docID int, pq Prepared, evalOpts MatchOpti
 	// Exact normalized match fast path: since norm == pq.Norm under the same NormalizeOptions,
 	// phonetic and cross-script presence matches pq directly without recomputing keys.
 	if norm == pq.Norm {
-		if evalOpts.EnablePhonetic && p.HasCyr {
+		if evalOpts.EnablePhonetic && p.HasCyr && !p.HasLat && !pq.HasLat {
 			p.RuMeta = pq.RuMeta
 		}
 		if evalOpts.EnableCrossScript {
@@ -585,7 +594,10 @@ func (idx *Index) prepareDocFromArena(docID int, pq Prepared, evalOpts MatchOpti
 		(p.HasCyr && pq.HasLat && (!p.HasLat || !pq.HasCyr))
 
 	if evalOpts.EnableCrossScript {
-		if !crossPair && p.HasCyr && !p.HasLat && d.flags&docFlagHasDigit == 0 {
+		// Use the fast Cyrillic primary-key shortcut only when raw has no Latin/diacritic letters
+		// and no digits (so stripped Latin legal forms with diacritics such as "Sàrl" or
+		// compacted codes always take the exact same CrossScriptKeysWithOptions path as Prepare).
+		if !crossPair && p.HasCyr && !p.HasLat && d.flags&docFlagHasDigit == 0 && !HasLatin(raw) {
 			if k0 := crossCyrillicPrimary(norm); k0 != "" {
 				p.CrossKeys = []string{k0}
 			}
@@ -602,7 +614,7 @@ func (idx *Index) prepareDocFromArena(docID int, pq Prepared, evalOpts MatchOpti
 				p.SecondRune, _ = utf8.DecodeRuneInString(norm[s1:])
 			}
 		}
-		if evalOpts.GuardNumbers && (d.flags&(docFlagHasDigit|docFlagHasGuardHint) != 0) {
+		if evalOpts.GuardNumbers && (!p.SingleWord || d.flags&(docFlagHasDigit|docFlagHasGuardHint) != 0) {
 			p.Tokens = splitSpacesFast(norm)
 			if d.flags&docFlagHasDigit != 0 {
 				p.NumTokens = extractNumericTokensForGuard(raw)
@@ -643,7 +655,7 @@ func (idx *Index) prepareDocFromArena(docID int, pq Prepared, evalOpts MatchOpti
 		}
 		p.PhonCons = extractPhoneticConsonants(rs)
 	}
-	if evalOpts.EnablePhonetic && p.HasCyr {
+	if evalOpts.EnablePhonetic && p.HasCyr && !p.HasLat && !pq.HasLat {
 		p.RuMeta = RuMetaphone(norm)
 	}
 	// Leave p.Trigrams nil so ScorePrepared uses zero-alloc trigramMapAgainstNorm.

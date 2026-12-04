@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // MatchOptions configures hybrid fuzzy + phonetic scoring and safety guards.
@@ -182,9 +183,31 @@ var modelModifiers = map[string]struct{}{
 	"lite": {}, "se": {}, "air": {}, "super": {}, "xl": {}, "xxl": {},
 }
 
-// productCategoryTokens denote canonical product/device categories that alter entity identity
-// even when present on only one side (e.g. "ПК Альфа" vs "Альфа", "Планшеты Samsung Galaxy A"
-// vs "Samsung Galaxy", "чехол Samsung" vs "Samsung").
+// cyrModelModifiers maps unambiguous Cyrillic spellings of English model-tier modifiers
+// to their canonical Latin keys ("макс" -> "max", "ультра" -> "ultra", etc.).
+// Context-sensitive "про" (which can be a Russian preposition in "книга про космос")
+// is handled explicitly in extractModifiers.
+var cyrModelModifiers = map[string]string{
+	"макс":   "max",
+	"плюс":   "plus",
+	"ультра": "ultra",
+	"мини":   "mini",
+	"лайт":   "lite",
+	"супер":  "super",
+	"эйр":    "air",
+	"эир":    "air",
+}
+
+// mediaRoleTokens are platform/media container nouns that change entity identity both
+// asymmetrically ("Telegram-канал" vs "Telegram") and when qualified by a specific channel
+// name ("Telegram-канал Baza" vs "Telegram-канал").
+var mediaRoleTokens = map[string]struct{}{
+	"канал": {}, "бот": {}, "чат": {},
+}
+
+// productCategoryTokens denote canonical product/device/media categories that alter entity
+// identity even when present on only one side (e.g. "ПК Альфа" vs "Альфа", "Планшеты Samsung
+// Galaxy A" vs "Samsung Galaxy", "чехол Samsung" vs "Samsung", "Telegram-канал" vs "Telegram").
 var productCategoryTokens = map[string]struct{}{
 	"чехол": {}, "смартфон": {}, "телефон": {}, "планшет": {}, "кабель": {}, "зарядка": {},
 	"стекло": {}, "пленка": {}, "аккумулятор": {}, "шуруповерт": {}, "фильтр": {}, "пылесос": {},
@@ -192,45 +215,50 @@ var productCategoryTokens = map[string]struct{}{
 	"наушники": {}, "часы": {}, "телевизор": {}, "роутер": {}, "клавиатура": {}, "колонка": {},
 	"холодильник": {}, "ремешок": {}, "сумка": {}, "рюкзак": {}, "держатель": {}, "подставка": {},
 	"адаптер": {}, "пульт": {},
+	"канал": {}, "бот": {}, "чат": {},
 }
 
-// distinctRoleTokens maps high-signal Russian category/division nouns (singular and plural)
-// to a canonical role key so singular/plural forms ("планшет" / "планшеты", "чехол" / "чехлы")
-// match without conflict while different or asymmetric categories remain distinct.
+// distinctRoleTokens maps high-signal Russian category/division nouns (singular, plural,
+// and genitive forms used after "для") to a canonical role key so inflected forms
+// ("планшет"/"планшеты"/"планшета", "смартфон"/"смартфона", "чехол"/"чехлы") match without
+// false conflict while different or asymmetric categories remain distinct.
 // English category equivalents live in enCategoryEquivalents and are reconciled per pair.
 var distinctRoleTokens = map[string]string{
-	"чехол": "чехол", "чехлы": "чехол",
-	"смартфон": "смартфон", "смартфоны": "смартфон",
-	"телефон": "телефон", "телефоны": "телефон",
-	"планшет": "планшет", "планшеты": "планшет",
-	"кабель": "кабель", "кабели": "кабель",
-	"зарядка": "зарядка", "зарядки": "зарядка",
-	"стекло": "стекло", "стекла": "стекло",
-	"пленка": "пленка", "пленки": "пленка",
-	"аккумулятор": "аккумулятор", "аккумуляторы": "аккумулятор",
-	"шуруповерт": "шуруповерт", "шуруповерты": "шуруповерт",
-	"фильтр": "фильтр", "фильтры": "фильтр",
-	"пылесос": "пылесос", "пылесосы": "пылесос",
-	"насадка": "насадка", "насадки": "насадка",
-	"шланг": "шланг", "шланги": "шланг",
+	"чехол": "чехол", "чехлы": "чехол", "чехла": "чехол", "чехлов": "чехол",
+	"смартфон": "смартфон", "смартфоны": "смартфон", "смартфона": "смартфон", "смартфонов": "смартфон",
+	"телефон": "телефон", "телефоны": "телефон", "телефона": "телефон", "телефонов": "телефон",
+	"планшет": "планшет", "планшеты": "планшет", "планшета": "планшет", "планшетов": "планшет",
+	"кабель": "кабель", "кабели": "кабель", "кабеля": "кабель", "кабелей": "кабель",
+	"зарядка": "зарядка", "зарядки": "зарядка", "зарядок": "зарядка",
+	"стекло": "стекло", "стекла": "стекло", "стекол": "стекло",
+	"пленка": "пленка", "пленки": "пленка", "пленок": "пленка",
+	"аккумулятор": "аккумулятор", "аккумуляторы": "аккумулятор", "аккумулятора": "аккумулятор", "аккумуляторов": "аккумулятор",
+	"шуруповерт": "шуруповерт", "шуруповерты": "шуруповерт", "шуруповерта": "шуруповерт", "шуруповертов": "шуруповерт",
+	"фильтр": "фильтр", "фильтры": "фильтр", "фильтра": "фильтр", "фильтров": "фильтр",
+	"пылесос": "пылесос", "пылесосы": "пылесос", "пылесоса": "пылесос", "пылесосов": "пылесос",
+	"насадка": "насадка", "насадки": "насадка", "насадок": "насадка",
+	"шланг": "шланг", "шланги": "шланг", "шланга": "шланг", "шлангов": "шланг",
 	"пк": "пк",
-	"ноутбук": "ноутбук", "ноутбуки": "ноутбук",
-	"монитор": "монитор", "мониторы": "монитор",
-	"принтер": "принтер", "принтеры": "принтер",
-	"наушник": "наушники", "наушники": "наушники",
-	"часы": "часы", "смартчасы": "часы",
-	"телевизор": "телевизор", "телевизоры": "телевизор",
-	"роутер": "роутер", "роутеры": "роутер",
-	"клавиатура": "клавиатура", "клавиатуры": "клавиатура",
-	"колонка": "колонка", "колонки": "колонка",
-	"холодильник": "холодильник", "холодильники": "холодильник",
-	"ремешок": "ремешок", "ремешки": "ремешок",
-	"сумка": "сумка", "сумки": "сумка",
-	"рюкзак": "рюкзак", "рюкзаки": "рюкзак",
-	"держатель": "держатель", "держатели": "держатель",
-	"подставка": "подставка", "подставки": "подставка",
-	"адаптер": "адаптер", "адаптеры": "адаптер",
-	"пульт": "пульт", "пульты": "пульт",
+	"ноутбук": "ноутбук", "ноутбуки": "ноутбук", "ноутбука": "ноутбук", "ноутбуков": "ноутбук",
+	"монитор": "монитор", "мониторы": "монитор", "монитора": "монитор", "мониторов": "монитор",
+	"принтер": "принтер", "принтеры": "принтер", "принтера": "принтер", "принтеров": "принтер",
+	"наушник": "наушники", "наушники": "наушники", "наушника": "наушники", "наушников": "наушники",
+	"часы": "часы", "часов": "часы", "смартчасы": "часы", "смартчасов": "часы",
+	"телевизор": "телевизор", "телевизоры": "телевизор", "телевизора": "телевизор", "телевизоров": "телевизор",
+	"роутер": "роутер", "роутеры": "роутер", "роутера": "роутер", "роутеров": "роутер",
+	"клавиатура": "клавиатура", "клавиатуры": "клавиатура", "клавиатур": "клавиатура",
+	"колонка": "колонка", "колонки": "колонка", "колонок": "колонка",
+	"холодильник": "холодильник", "холодильники": "холодильник", "холодильника": "холодильник", "холодильников": "холодильник",
+	"ремешок": "ремешок", "ремешки": "ремешок", "ремешка": "ремешок", "ремешков": "ремешок",
+	"сумка": "сумка", "сумки": "сумка", "сумок": "сумка",
+	"рюкзак": "рюкзак", "рюкзаки": "рюкзак", "рюкзака": "рюкзак", "рюкзаков": "рюкзак",
+	"держатель": "держатель", "держатели": "держатель", "держателя": "держатель", "держателей": "держатель",
+	"подставка": "подставка", "подставки": "подставка", "подставок": "подставка",
+	"адаптер": "адаптер", "адаптеры": "адаптер", "адаптера": "адаптер", "адаптеров": "адаптер",
+	"пульт": "пульт", "пульты": "пульт", "пульта": "пульт", "пультов": "пульт",
+	"канал": "канал", "каналы": "канал", "канала": "канал", "каналов": "канал",
+	"бот": "бот", "боты": "бот", "бота": "бот",
+	"чат": "чат", "чаты": "чат", "чата": "чат",
 	"банк": "банк", "страхование": "страхование", "нефть": "нефть",
 	"такси": "такси", "еда": "еда", "маркет": "маркет", "экспресс": "экспресс",
 	"атом": "атом", "флот": "флот", "сити": "сити", "река": "река",
@@ -275,6 +303,9 @@ var enCategoryEquivalents = map[string]string{
 	"stand": "подставка", "stands": "подставка",
 	"adapter": "адаптер", "adapters": "адаптер",
 	"remote": "пульт", "remotes": "пульт",
+	"channel": "канал", "channels": "канал",
+	"bot": "бот", "bots": "бот",
+	"chat": "чат", "chats": "чат",
 }
 
 // orgRoleSuffixes are Russian compound-organization division suffixes matched at the end
@@ -328,7 +359,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		bd := ScoreBreakdown{
 			Edit: 1.0, JaroWinkler: 1.0, Trigram: 1.0, TokenSort: 1.0, TokenSet: 1.0,
 		}
-		if opts.EnablePhonetic && pa.RuMeta != "" && pb.RuMeta != "" {
+		if opts.EnablePhonetic && pa.RuMeta != "" && pb.RuMeta != "" && !pa.HasLat && !pb.HasLat {
 			bd.Phonetic = 1.0
 		}
 		if opts.EnableCrossScript && len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
@@ -349,9 +380,25 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		bd.CrossScript = crossScriptKeysSim(pa.CrossKeys, pb.CrossKeys)
 		score := bd.CrossScript
 		if opts.GuardNumbers {
-			pen := preparedNumericAndRolePenalty(pa, pb)
+			pen := preparedNumericAndRolePenalty(pa, pb, true)
 			if hasAsymmetricProductCategory(pa, pb) {
 				pen = math.Max(pen, 0.30)
+			}
+			ta, tb := preparedTokens(pa), preparedTokens(pb)
+			if len(ta) != len(tb) {
+				if extra, isMedia := hasRoleOrgExtraQualifier(pa, pb, opts); extra {
+					if isMedia {
+						pen = math.Max(pen, 0.25)
+					} else {
+						pen = math.Max(pen, 0.22)
+					}
+				}
+			}
+			if hasAsymmetricParenQualifier(pa, pb, opts) {
+				pen = math.Max(pen, 0.22)
+			}
+			if rPen := residualTokenConflictPenalty(pa, pb, opts, true); rPen > pen {
+				pen = rPen
 			}
 			if pen > 0 {
 				bd.NumericPenalty = pen
@@ -359,7 +406,11 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 			}
 		}
 		if opts.GuardShortEntities {
-			if pen := preparedCrossShortEntityPenalty(pa, pb); pen > 0 {
+			pen := preparedCrossShortEntityPenalty(pa, pb)
+			if vPen := spelledAcronymVoicingPenalty(pa, pb); vPen > pen {
+				pen = vPen
+			}
+			if pen > 0 {
 				bd.ShortPenalty = pen
 				score *= (1.0 - pen)
 			}
@@ -391,8 +442,11 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		bd.TokenSet = tokenSetRatioFromTokens(pa.Tokens, pb.Tokens, opts.Weights, bd.TokenSort)
 	}
 
-	// Russian Metaphone
-	if opts.EnablePhonetic && pa.RuMeta != "" && pb.RuMeta != "" {
+	// Russian Metaphone covers Cyrillic tokens only; skip it when either side contains Latin
+	// tokens so shared Russian category prefixes ("Чехол для смартфона POCO" vs "Nike",
+	// "Аэрогриль DEMIAND Duos" vs "Sanders", "Telegram-канал Baza" vs "Telegram-канал") never
+	// produce a spurious Phonetic=1.0 boost that ignores differing Latin brand/model names.
+	if opts.EnablePhonetic && pa.RuMeta != "" && pb.RuMeta != "" && !pa.HasLat && !pb.HasLat {
 		if pa.RuMeta == pb.RuMeta {
 			bd.Phonetic = 1.0
 		} else {
@@ -415,9 +469,19 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		}
 	}
 
+	hasExtraRoleQual := false
+	hasExtraMediaQual := false
+	hasParenQual := false
+	if opts.GuardNumbers {
+		if len(pa.Tokens) != len(pb.Tokens) {
+			hasExtraRoleQual, hasExtraMediaQual = hasRoleOrgExtraQualifier(pa, pb, opts)
+		}
+		hasParenQual = hasAsymmetricParenQualifier(pa, pb, opts)
+	}
+
 	surface := math.Max(bd.Edit, bd.TokenSort)
 	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
-		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb) && !hasRoleOrgExtraQualifier(pa, pb)) {
+		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb) && !hasExtraRoleQual && !hasParenQual) {
 			surface = 0.35*surface + 0.65*bd.TokenSet
 		}
 	}
@@ -434,14 +498,30 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 	}
 
 	if opts.GuardNumbers {
-		if pen := preparedNumericAndRolePenalty(pa, pb); pen > 0 {
+		pen := preparedNumericAndRolePenalty(pa, pb, false)
+		if hasExtraMediaQual {
+			pen = math.Max(pen, 0.22)
+		}
+		if hasParenQual {
+			pen = math.Max(pen, 0.22)
+		}
+		if rPen := residualTokenConflictPenalty(pa, pb, opts, false); rPen > pen {
+			pen = rPen
+		}
+		if pen > 0 {
 			bd.NumericPenalty = pen
 			score *= (1.0 - pen)
 		}
 	}
 
 	if opts.GuardShortEntities {
-		if pen := preparedShortEntityPenalty(pa, pb, bd.Phonetic); pen > 0 {
+		pen := preparedShortEntityPenalty(pa, pb, bd.Phonetic)
+		if opts.EnableCrossScript {
+			if vPen := spelledAcronymVoicingPenalty(pa, pb); vPen > pen {
+				pen = vPen
+			}
+		}
+		if pen > 0 {
 			bd.ShortPenalty = pen
 			score *= (1.0 - pen)
 		}
@@ -629,7 +709,42 @@ func tokenSetRatioFromTokens(ta, tb []string, w WeightOptions, tokenSortHint flo
 	return best
 }
 
-func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
+func preparedTokens(p Prepared) []string {
+	if len(p.Tokens) > 0 || p.Norm == "" {
+		return p.Tokens
+	}
+	return splitSpacesFast(p.Norm)
+}
+
+func sameTokenMultiset(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	var saStack, sbStack [16]string
+	var sa, sb []string
+	if len(a) <= len(saStack) {
+		sa = saStack[:len(a)]
+		sb = sbStack[:len(b)]
+	} else {
+		sa = make([]string, len(a))
+		sb = make([]string, len(b))
+	}
+	copy(sa, a)
+	copy(sb, b)
+	sort.Strings(sa)
+	sort.Strings(sb)
+	for i := range sa {
+		if sa[i] != sb[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func preparedNumericAndRolePenalty(pa, pb Prepared, crossPair bool) float64 {
 	pen := 0.0
 	if len(pa.NumTokens) > 0 && len(pb.NumTokens) > 0 {
 		if !sameStringSet(pa.NumTokens, pb.NumTokens) {
@@ -641,8 +756,23 @@ func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
 	if (len(pa.UnitTokens) > 0 || len(pb.UnitTokens) > 0) && !sameStringSet(pa.UnitTokens, pb.UnitTokens) {
 		pen = math.Max(pen, 0.35)
 	}
-	if (len(pa.ModTokens) > 0 || len(pb.ModTokens) > 0) && !sameStringSet(pa.ModTokens, pb.ModTokens) {
+	if !(crossPair && pa.SingleWord && pb.SingleWord && (len(pa.ModTokens) == 0 || len(pb.ModTokens) == 0)) &&
+		(len(pa.ModTokens) > 0 || len(pb.ModTokens) > 0) && !sameStringSet(pa.ModTokens, pb.ModTokens) {
 		pen = math.Max(pen, 0.35)
+	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if !sameTokenMultiset(ta, tb) {
+		sa := extractSeriesTokens(ta)
+		sb := extractSeriesTokens(tb)
+		if len(sa) > 0 && len(sb) > 0 {
+			if !sameStringSet(sa, sb) {
+				pen = math.Max(pen, 0.38)
+			}
+		} else if !crossPair && (len(sa) > 0) != (len(sb) > 0) {
+			if !isJoinedSeriesTokenMatch(ta, tb) {
+				pen = math.Max(pen, 0.25)
+			}
+		}
 	}
 	if preparedConflictingRole(pa, pb) {
 		pen = math.Max(pen, 0.42)
@@ -650,37 +780,864 @@ func preparedNumericAndRolePenalty(pa, pb Prepared) float64 {
 	return pen
 }
 
-// hasRoleOrgExtraQualifier prevents TokenSet from inflating asymmetric subsidiary/division names
-// that already carry a role noun (e.g. "СберСтрахование" vs "СберСтрахование жизни"),
-// while still allowing harmless repetition of the same role noun ("Газпромбанк" vs "банк Газпромбанк").
-func hasRoleOrgExtraQualifier(pa, pb Prepared) bool {
-	if len(pa.RoleTokens) == 0 || len(pb.RoleTokens) == 0 {
+func hasMediaRole(roles []string) bool {
+	for _, r := range roles {
+		if _, ok := mediaRoleTokens[r]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// seriesPrecedingMarkers lists words after which a following single Latin letter "a"
+// denotes a series/connector/tier rather than the English indefinite article
+// (e.g. "USB Type A Cable", "Samsung Galaxy A", "Vitamin A").
+var seriesPrecedingMarkers = map[string]struct{}{
+	"type": {}, "class": {}, "series": {}, "model": {}, "gen": {}, "usb": {},
+	"galaxy": {}, "grade": {}, "tier": {}, "plan": {}, "group": {}, "version": {},
+	"size": {}, "vitamin": {}, "category": {},
+	"серия": {}, "класс": {}, "тип": {}, "модель": {}, "версия": {}, "размер": {}, "группа": {},
+}
+
+// isSeriesLetterAt is the single classifier shared by extractSeriesTokens and
+// isJoinedSeriesTokenMatch for single-letter Latin series qualifiers.
+func isSeriesLetterAt(toks []string, i int) bool {
+	if i < 1 || i >= len(toks) {
 		return false
 	}
-	if len(pa.Tokens) == len(pb.Tokens) || (len(pa.Tokens) != 1 && len(pb.Tokens) != 1) {
+	t := toks[i]
+	if len(t) != 1 || t[0] < 'a' || t[0] > 'z' {
 		return false
 	}
-	single, multi := pa.Tokens[0], pb.Tokens
-	singleRoles := pa.RoleTokens
-	if len(pb.Tokens) == 1 {
-		single, multi = pb.Tokens[0], pa.Tokens
-		singleRoles = pb.RoleTokens
+	prev := toks[i-1]
+	if isPureQuantityNumber(prev) && isUnitToken(t) {
+		return false
 	}
-	matched := false
-	hasExtraSubstantial := false
-	for _, tok := range multi {
-		if tok == single {
-			matched = true
-			continue
-		}
-		if containsToken(singleRoles, tok) {
-			continue
-		}
-		if len([]rune(tok)) >= 4 {
-			hasExtraSubstantial = true
+	if t == "x" && isPureQuantityNumber(prev) && i+1 < len(toks) && isPureQuantityNumber(toks[i+1]) {
+		return false
+	}
+	if t == "a" && i+1 < len(toks) {
+		next := toks[i+1]
+		// Treat "a" as an English article only between two ordinary Latin words when the
+		// preceding word is not a series/type marker ("Rent a Car" vs "USB Type A черный").
+		if HasLatin(prev) && !HasCyrillic(prev) && !tokenHasDigit(prev) &&
+			HasLatin(next) && !HasCyrillic(next) && !tokenHasDigit(next) {
+			if _, isMarker := seriesPrecedingMarkers[prev]; !isMarker {
+				return false
+			}
 		}
 	}
-	return matched && hasExtraSubstantial
+	return true
+}
+
+// extractSeriesTokens extracts single-letter Latin series/lineup qualifiers following a brand
+// or model word (e.g. "realme P" vs "Realme B", "Samsung Galaxy A" vs "Samsung Galaxy S",
+// "USB Type A черный" vs "USB Type черный", "USB A" vs "USB C").
+func extractSeriesTokens(toks []string) []string {
+	if len(toks) < 2 {
+		return nil
+	}
+	var out []string
+	for i := 1; i < len(toks); i++ {
+		if isSeriesLetterAt(toks, i) {
+			out = append(out, toks[i])
+		}
+	}
+	return out
+}
+
+// isJoinedSeriesTokenMatch reports whether every single-letter Latin series token in one side
+// joins with an adjacent token (either right: "Часы G-Shock" <-> "Часы GShock", or left:
+// "Кабель USB-C" <-> "Кабель USBC") to form an existing token on the other side.
+func isJoinedSeriesTokenMatch(ta, tb []string) bool {
+	check := func(split, joined []string) bool {
+		found := false
+		for i := 1; i < len(split); i++ {
+			if !isSeriesLetterAt(split, i) {
+				continue
+			}
+			found = true
+			t := split[i]
+			rightJoined := i+1 < len(split) && containsToken(joined, t+split[i+1])
+			leftJoined := containsToken(joined, split[i-1]+t)
+			if !rightJoined && !leftJoined {
+				return false
+			}
+		}
+		return found
+	}
+	return check(ta, tb) || check(tb, ta)
+}
+
+func initialLetterEquiv(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	if b >= 'а' && b <= 'я' && a >= 'a' && a <= 'z' {
+		a, b = b, a
+	}
+	if a < 'а' || a > 'я' || b < 'a' || b > 'z' {
+		return false
+	}
+	switch a {
+	case 'а':
+		return b == 'a'
+	case 'б':
+		return b == 'b'
+	case 'в':
+		return b == 'v' || b == 'w'
+	case 'г':
+		return b == 'g' || b == 'h'
+	case 'д':
+		return b == 'd'
+	case 'е', 'э':
+		return b == 'e'
+	case 'ж':
+		return b == 'z' || b == 'j'
+	case 'з':
+		return b == 'z'
+	case 'и':
+		return b == 'i'
+	case 'й':
+		return b == 'y' || b == 'j' || b == 'i'
+	case 'к':
+		return b == 'k' || b == 'c' || b == 'q'
+	case 'л':
+		return b == 'l'
+	case 'м':
+		return b == 'm'
+	case 'н':
+		return b == 'n'
+	case 'о':
+		return b == 'o'
+	case 'п':
+		return b == 'p'
+	case 'р':
+		return b == 'r'
+	case 'с':
+		return b == 's' || b == 'c'
+	case 'т':
+		return b == 't'
+	case 'у':
+		return b == 'u'
+	case 'ф':
+		return b == 'f'
+	case 'х':
+		return b == 'h' || b == 'x' || b == 'k'
+	case 'ц':
+		return b == 'c' || b == 't'
+	case 'ч':
+		return b == 'c'
+	case 'ш', 'щ':
+		return b == 's'
+	case 'ы':
+		return b == 'y'
+	case 'ю':
+		return b == 'y' || b == 'u'
+	case 'я':
+		return b == 'y'
+	}
+	return false
+}
+
+// isAcronymOfTokens reports whether cand is an initialism/acronym formed from the leading
+// letters of baseToks (e.g. "ap" for ["associated", "press"], "мгу" or "mgu" for ["московский",
+// "государственный", "университет"], "срнц" or "srnc").
+func isAcronymOfTokens(cand string, baseToks []string) bool {
+	cr := []rune(cand)
+	if len(cr) < 2 || len(cr) > len(baseToks) {
+		return false
+	}
+	var initials []rune
+	for _, bt := range baseToks {
+		if _, skip := residualFunctionWords[bt]; skip {
+			continue
+		}
+		r, _ := utf8.DecodeRuneInString(bt)
+		if r != utf8.RuneError {
+			initials = append(initials, r)
+		}
+	}
+	if len(cr) == len(initials) {
+		match := true
+		for i := range cr {
+			if !initialLetterEquiv(cr[i], initials[i]) {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	if len(cr) == len(baseToks) {
+		for i, bt := range baseToks {
+			r, _ := utf8.DecodeRuneInString(bt)
+			if !initialLetterEquiv(cr[i], r) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func tokenCanonRole(tok string, relevant []string) string {
+	if c, ok := distinctRoleTokens[tok]; ok {
+		return c
+	}
+	if len(relevant) > 0 {
+		if c, ok := enCategoryEquivalents[tok]; ok && containsToken(relevant, c) {
+			return c
+		}
+	}
+	return ""
+}
+
+func guardTokenEquivSim(a, b string, opts MatchOptions) (float64, bool) {
+	if a == b {
+		return 1.0, true
+	}
+	aCyr, aLat := HasCyrillic(a), HasLatin(a)
+	bCyr, bLat := HasCyrillic(b), HasLatin(b)
+	crossTok := (aCyr && !aLat && bLat && !bCyr) || (bCyr && !bLat && aLat && !aCyr)
+	if crossTok {
+		if !opts.EnableCrossScript {
+			return 0.0, false
+		}
+		sim := residualTokenCompat(a, b, opts)
+		return sim, sim >= 0.75
+	}
+	if utf8.RuneCountInString(a) >= 4 && utf8.RuneCountInString(b) >= 4 {
+		sim := WeightedDamerau(a, b, opts.Weights)
+		return sim, sim >= 0.82
+	}
+	return 0.0, false
+}
+
+// matchShorterTokensOneToOne matches every token of shorter 1-to-1 into longer using linear-time
+// exact multiset matching first, followed by optional canonical role equivalents and bounded
+// greedy cross-script or high-similarity near-typo matching on any remaining tokens (<= maxResidualTokens
+// per side) with order-independent tie-breaking.
+func matchShorterTokensOneToOne(shorter, longer, relevantRoles []string, opts MatchOptions) ([]bool, bool) {
+	if len(shorter) == 0 || len(shorter) > len(longer) {
+		return nil, false
+	}
+	var usedSStack [maxResidualTokens]bool
+	var usedS []bool
+	if len(shorter) <= len(usedSStack) {
+		usedS = usedSStack[:len(shorter)]
+	} else {
+		usedS = make([]bool, len(shorter))
+	}
+	usedL := make([]bool, len(longer))
+
+	// Pass 1: exact 1-to-1 matches across the full slices before bounding fuzzy passes.
+	matchedCount := 0
+	if len(longer) <= maxResidualTokens {
+		for i, st := range shorter {
+			for j, lt := range longer {
+				if !usedL[j] && lt == st {
+					usedS[i] = true
+					usedL[j] = true
+					matchedCount++
+					break
+				}
+			}
+		}
+	} else {
+		posByTok := make(map[string][]int, len(longer))
+		for j, lt := range longer {
+			posByTok[lt] = append(posByTok[lt], j)
+		}
+		for i, st := range shorter {
+			if idxs := posByTok[st]; len(idxs) > 0 {
+				j := idxs[0]
+				posByTok[st] = idxs[1:]
+				usedS[i] = true
+				usedL[j] = true
+				matchedCount++
+			}
+		}
+	}
+	if matchedCount == len(shorter) {
+		return usedL, true
+	}
+	if len(shorter)-matchedCount > maxResidualTokens || len(longer)-matchedCount > maxResidualTokens {
+		return nil, false
+	}
+
+	// Pass 2: canonical role equivalents across inflections or RU<->EN (e.g. "канал" <-> "channel").
+	if len(relevantRoles) > 0 {
+		for i, st := range shorter {
+			if usedS[i] {
+				continue
+			}
+			rc := tokenCanonRole(st, relevantRoles)
+			if rc == "" {
+				continue
+			}
+			for j, lt := range longer {
+				if !usedL[j] && tokenCanonRole(lt, relevantRoles) == rc {
+					usedS[i] = true
+					usedL[j] = true
+					matchedCount++
+					break
+				}
+			}
+		}
+		if matchedCount == len(shorter) {
+			return usedL, true
+		}
+	}
+
+	// Pass 3: cross-script phonetic or high-similarity typo matches, strictly symmetric.
+	var candsStack [32]residualPair
+	cands := candsStack[:0]
+	for i, st := range shorter {
+		if usedS[i] {
+			continue
+		}
+		for j, lt := range longer {
+			if usedL[j] {
+				continue
+			}
+			if sim, ok := guardTokenEquivSim(st, lt, opts); ok {
+				lo, hi := st, lt
+				if hi < lo {
+					lo, hi = hi, lo
+				}
+				cands = append(cands, residualPair{i: i, j: j, sim: sim, lo: lo, hi: hi})
+			}
+		}
+	}
+	if len(cands) > 1 {
+		sort.Slice(cands, func(x, y int) bool {
+			if cands[x].sim != cands[y].sim {
+				return cands[x].sim > cands[y].sim
+			}
+			if cands[x].lo != cands[y].lo {
+				return cands[x].lo < cands[y].lo
+			}
+			return cands[x].hi < cands[y].hi
+		})
+	}
+	for _, p := range cands {
+		if usedS[p.i] || usedL[p.j] {
+			continue
+		}
+		usedS[p.i] = true
+		usedL[p.j] = true
+		matchedCount++
+	}
+	if matchedCount != len(shorter) {
+		return nil, false
+	}
+	return usedL, true
+}
+
+// enMediaRoleTokens are unambiguous English media container nouns reconciled symmetrically
+// when BOTH sides carry a media role ("Telegram Channel" vs "Telegram Channel RT") without
+// exposing ambiguous English product nouns ("Watch", "Monitor", "Cable", "TV").
+var enMediaRoleTokens = map[string]string{
+	"channel": "канал", "channels": "канал",
+	"bot": "бот", "bots": "бот",
+	"chat": "чат", "chats": "чат",
+}
+
+func extractEnMediaRoles(toks []string) []string {
+	var out []string
+	for _, t := range toks {
+		if canon, ok := enMediaRoleTokens[t]; ok && !containsToken(out, canon) {
+			out = append(out, canon)
+		}
+	}
+	return out
+}
+
+// hasRoleOrgExtraQualifier prevents TokenSet and cross-script subset matches from inflating
+// asymmetric subsidiary, division, or media-channel names that already carry a role noun
+// (e.g. "СберСтрахование" vs "СберСтрахование жизни", "Telegram-канал" vs "Telegram-канал Baza",
+// "Телеграм-канал" vs "Telegram-канал RT", "Telegram Channel" vs "Telegram Channel RT"), while
+// still allowing harmless repetition of the same role noun ("Газпромбанк" vs "банк Газпромбанк"),
+// articles, and acronyms.
+func hasRoleOrgExtraQualifier(pa, pb Prepared, opts MatchOptions) (bool, bool) {
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) == len(tb) || len(ta) == 0 || len(tb) == 0 {
+		return false, false
+	}
+	var effA, effB, relevant []string
+	if len(pa.RoleTokens) > 0 || len(pb.RoleTokens) > 0 {
+		relevant = make([]string, 0, len(pa.RoleTokens)+len(pb.RoleTokens))
+		relevant = append(relevant, pa.RoleTokens...)
+		relevant = append(relevant, pb.RoleTokens...)
+		effA = augmentRolesWithEnEquivalents(pa, pa.RoleTokens, relevant)
+		effB = augmentRolesWithEnEquivalents(pb, pb.RoleTokens, relevant)
+	} else {
+		// Recognize shared English media roles ("Telegram Channel" vs "Telegram Channel RT")
+		// strictly when BOTH sides carry a media container noun.
+		effA = extractEnMediaRoles(ta)
+		if len(effA) == 0 {
+			return false, false
+		}
+		effB = extractEnMediaRoles(tb)
+		if len(effB) == 0 {
+			return false, false
+		}
+		relevant = make([]string, 0, len(effA)+len(effB))
+		relevant = append(relevant, effA...)
+		relevant = append(relevant, effB...)
+	}
+	if len(effA) == 0 || len(effB) == 0 {
+		return false, false
+	}
+	shorterToks, longerToks := ta, tb
+	shorterRoles := effA
+	if len(tb) < len(ta) {
+		shorterToks, longerToks = tb, ta
+		shorterRoles = effB
+	}
+	usedL, ok := matchShorterTokensOneToOne(shorterToks, longerToks, relevant, opts)
+	if !ok {
+		return false, false
+	}
+	var matchedLongStack [maxResidualTokens]string
+	matchedLong := matchedLongStack[:0]
+	for j, tok := range longerToks {
+		if usedL[j] {
+			matchedLong = append(matchedLong, tok)
+		}
+	}
+	isMedia := hasMediaRole(shorterRoles) || hasMediaRole(effA) || hasMediaRole(effB)
+	for j, tok := range longerToks {
+		if usedL[j] {
+			continue
+		}
+		if containsToken(shorterToks, tok) || containsToken(shorterRoles, tok) {
+			continue
+		}
+		if rc := tokenCanonRole(tok, relevant); rc != "" && containsToken(shorterRoles, rc) {
+			continue
+		}
+		if _, fn := residualFunctionWords[tok]; fn {
+			continue
+		}
+		if isAcronymOfTokens(tok, shorterToks) || isAcronymOfTokens(tok, matchedLong) {
+			continue
+		}
+		rlen := utf8.RuneCountInString(tok)
+		if rlen >= 4 || (isMedia && rlen >= 2) {
+			return true, isMedia
+		}
+	}
+	return false, false
+}
+
+func isLegalQualifierToken(tok string) bool {
+	k := foldStringDiacritics(tok)
+	if _, ok := legalSuffixes[k]; ok {
+		return true
+	}
+	if _, ok := trailingLegalSuffixes[k]; ok {
+		return true
+	}
+	return false
+}
+
+// splitParenTokens splits raw in a single depth-tracking pass into normalized tokens outside
+// parentheses and normalized tokens inside parenthetical groups (including nested or unclosed
+// trailing groups).
+func splitParenTokens(raw string, normOpts NormalizeOptions) (outsideToks, parenToks []string) {
+	if strings.IndexByte(raw, '(') < 0 {
+		return tokenizeAndCompactModelCodes(raw, normOpts), nil
+	}
+	var outBuf strings.Builder
+	outBuf.Grow(len(raw))
+	depth := 0
+	start := -1
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		switch ch {
+		case '(':
+			if depth == 0 {
+				outBuf.WriteByte(' ')
+				start = i + 1
+			}
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+				if depth == 0 && start >= 0 {
+					parenToks = append(parenToks, tokenizeAndCompactModelCodes(raw[start:i], normOpts)...)
+					outBuf.WriteByte(' ')
+					start = -1
+				}
+			} else {
+				outBuf.WriteByte(' ')
+			}
+		default:
+			if depth == 0 {
+				outBuf.WriteByte(ch)
+			}
+		}
+	}
+	if depth > 0 && start >= 0 && start < len(raw) {
+		parenToks = append(parenToks, tokenizeAndCompactModelCodes(raw[start:], normOpts)...)
+	}
+	outsideToks = tokenizeAndCompactModelCodes(outBuf.String(), normOpts)
+	return outsideToks, parenToks
+}
+
+// parenTokenEquiv checks whether two parenthetical qualifier tokens represent the same
+// entity/spelling (exact match, cross-script equivalent, or pure vowel/spelling variant with
+// identical leading letter and phonetic consonant skeleton such as "тумэн" <-> "тумен"), while
+// keeping distinct near-spelling place names separate ("Малиновка" != "Калиновка",
+// "Ульяновск" != "Ульяновка").
+func parenTokenEquiv(t, o string, opts MatchOptions) bool {
+	if t == o {
+		return true
+	}
+	tCyr, tLat := HasCyrillic(t), HasLatin(t)
+	oCyr, oLat := HasCyrillic(o), HasLatin(o)
+	if (tCyr && !tLat && oLat && !oCyr) || (oCyr && !oLat && tLat && !tCyr) {
+		return opts.EnableCrossScript && residualTokenCompat(t, o, opts) >= 0.75
+	}
+	rt, ro := []rune(t), []rune(o)
+	if len(rt) >= 4 && len(ro) >= 4 && rt[0] == ro[0] &&
+		extractPhoneticConsonants(rt) == extractPhoneticConsonants(ro) {
+		return WeightedDamerau(t, o, opts.Weights) >= 0.88
+	}
+	return false
+}
+
+// hasAsymmetricParenQualifier detects when either side of a multi-word pair with matching
+// base names carries a non-acronym, non-legal parenthetical qualifier absent on the other side
+// (e.g. "Государственное Собрание" vs "Государственное Собрание (Ил Тумэн)",
+// "... (СРНЦ)" vs "... (СРНЦ) (London)", "... (СРНЦ)" vs "... (Восток)", nested
+// "((МГЗС) Восток)", or unclosed "(Ил Тумэн"), while allowing shared parenthetical groups,
+// legal forms such as "(ПАО)" / "(GmbH)", and initialisms such as "Associated Press (AP)" or
+// "... (СРНЦ)".
+func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
+	if strings.IndexByte(pa.Raw, '(') < 0 && strings.IndexByte(pb.Raw, '(') < 0 {
+		return false
+	}
+	baseA, parenA := splitParenTokens(pa.Raw, opts.Normalize)
+	baseB, parenB := splitParenTokens(pb.Raw, opts.Normalize)
+	if len(parenA) == 0 && len(parenB) == 0 {
+		return false
+	}
+	if len(baseA) < 2 || len(baseB) < 2 {
+		return false
+	}
+	shorterBase, longerBase := baseA, baseB
+	if len(baseB) < len(baseA) {
+		shorterBase, longerBase = baseB, baseA
+	}
+	if _, ok := matchShorterTokensOneToOne(shorterBase, longerBase, nil, opts); !ok {
+		return false
+	}
+	if len(parenA) > maxResidualTokens {
+		parenA = parenA[:maxResidualTokens]
+	}
+	if len(parenB) > maxResidualTokens {
+		parenB = parenB[:maxResidualTokens]
+	}
+
+	hasExtra := func(parenSrc, baseSrc, baseOther, parenOther []string) bool {
+		extraToks := 0
+		extraRunes := 0
+		var seenStack [16]string
+		seen := seenStack[:0]
+		for _, t := range parenSrc {
+			if containsToken(seen, t) {
+				continue
+			}
+			seen = append(seen, t)
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if isAcronymOfTokens(t, baseSrc) || isAcronymOfTokens(t, baseOther) || isLegalQualifierToken(t) {
+				continue
+			}
+			matched := false
+			for _, o := range baseOther {
+				if parenTokenEquiv(t, o, opts) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				for _, o := range parenOther {
+					if parenTokenEquiv(t, o, opts) {
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
+				continue
+			}
+			extraToks++
+			extraRunes += utf8.RuneCountInString(t)
+		}
+		return extraToks >= 1 && extraRunes >= 2
+	}
+	return hasExtra(parenA, baseA, baseB, parenB) || hasExtra(parenB, baseB, baseA, parenA)
+}
+
+var residualFunctionWords = map[string]struct{}{
+	"для": {}, "на": {}, "в": {}, "во": {}, "с": {}, "со": {}, "к": {}, "ко": {},
+	"по": {}, "из": {}, "от": {}, "до": {}, "за": {}, "под": {}, "над": {}, "при": {},
+	"без": {}, "о": {}, "об": {}, "и": {}, "а": {}, "но": {}, "или": {},
+	"the": {}, "of": {}, "for": {}, "on": {}, "in": {}, "at": {}, "to": {}, "by": {},
+	"and": {}, "a": {}, "an": {},
+}
+
+func hasPrefixAbbrev(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) > len(rb) {
+		ra, rb = rb, ra
+	}
+	if len(ra) < 3 || len(ra) == len(rb) {
+		return false
+	}
+	for i := range ra {
+		if ra[i] != rb[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func preparedCrossSingleToken(tok string, keys []string) Prepared {
+	p := Prepared{
+		Raw:        tok,
+		Norm:       tok,
+		SingleWord: true,
+		RuneLen:    utf8.RuneCountInString(tok),
+		CrossKeys:  keys,
+	}
+	if len(tok) > 0 {
+		r1, s1 := utf8.DecodeRuneInString(tok)
+		p.FirstRune = r1
+		if s1 < len(tok) {
+			p.SecondRune, _ = utf8.DecodeRuneInString(tok[s1:])
+		}
+	}
+	return p
+}
+
+func residualTokenCompat(a, b string, opts MatchOptions) float64 {
+	if a == b {
+		return 1.0
+	}
+	if hasPrefixAbbrev(a, b) {
+		return 0.75
+	}
+	aCyr, aLat := HasCyrillic(a), HasLatin(a)
+	bCyr, bLat := HasCyrillic(b), HasLatin(b)
+	crossTok := (aCyr && !aLat && bLat && !bCyr) || (bCyr && !bLat && aLat && !aCyr)
+	if crossTok && opts.EnableCrossScript {
+		ka, kb := crossTokenKeys(a), crossTokenKeys(b)
+		sim := crossScriptKeysSim(ka, kb)
+		if opts.GuardShortEntities {
+			pa := preparedCrossSingleToken(a, ka)
+			pb := preparedCrossSingleToken(b, kb)
+			if pen := preparedCrossShortEntityPenalty(pa, pb); pen > 0 {
+				sim *= (1.0 - pen)
+			}
+		}
+		return sim
+	}
+	best := WeightedDamerau(a, b, opts.Weights)
+	if opts.EnablePhonetic && aCyr && bCyr && !aLat && !bLat {
+		ma, mb := RuMetaphone(a), RuMetaphone(b)
+		if ma != "" && mb != "" {
+			if s := DamerauSimilarity(ma, mb); s > best {
+				// Avoid letting RuMetaphone mask distinct short Russian roots ("дом" vs "том").
+				ra, rb := []rune(a), []rune(b)
+				if max(len(ra), len(rb)) > 5 || extractPhoneticConsonants(ra) == extractPhoneticConsonants(rb) {
+					best = s
+				}
+			}
+		}
+	}
+	return best
+}
+
+func hasProductCategoryRole(roles []string) bool {
+	for _, r := range roles {
+		if _, ok := productCategoryTokens[r]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func sliceHasLatin(toks []string) bool {
+	for _, t := range toks {
+		if HasLatin(t) {
+			return true
+		}
+	}
+	return false
+}
+
+const maxResidualTokens = 32
+
+type residualPair struct {
+	i   int
+	j   int
+	sim float64
+	lo  string
+	hi  string
+}
+
+// residualTokenConflictPenalty penalizes multi-word pairs (both same-script and mixed/cross-script)
+// that share a category/brand prefix while their remaining brand/model tokens are completely
+// unrelated (e.g. "Чехол для смартфона POCO" vs "Чехол для смартфона Nike" or "... Найк",
+// "Аэрогриль DEMIAND Duos" vs "Аэрогриль Demiand Sanders", "Xiaomi Dual Zone" vs "Smart",
+// "SHOCK G-Shock" vs "Souvenirclock"), while preserving cross-script brand equivalents
+// ("Чехол для смартфона POCO" <-> "... Поко"), pure-Cyrillic rewordings ("Почта Греции" <->
+// "Греческая почта"), typos, inflections ("смартфона" <-> "смартфон"), joined spellings
+// ("Dual Zone" <-> "DualZone"), and prefix abbreviations.
+//
+// Each residual token pair compatibility is computed at most once (bounded to maxResidualTokens
+// per side) and matched in descending similarity order with symmetric tie-breaking.
+func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair bool) float64 {
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) < 2 || len(tb) < 2 {
+		return 0.0
+	}
+	bothProductCat := hasProductCategoryRole(pa.RoleTokens) && hasProductCategoryRole(pb.RoleTokens)
+	if !crossPair && !bothProductCat && (!pa.HasLat || !pb.HasLat) {
+		return 0.0
+	}
+	var diffAStack, diffBStack [16]string
+	diffA := diffAStack[:0]
+	diffB := diffBStack[:0]
+	hasShared := false
+	sharedHasCyr := false
+	for _, t := range ta {
+		if containsToken(tb, t) {
+			hasShared = true
+			if HasCyrillic(t) {
+				sharedHasCyr = true
+			}
+			continue
+		}
+		if _, fn := residualFunctionWords[t]; fn {
+			continue
+		}
+		if !containsToken(diffA, t) {
+			diffA = append(diffA, t)
+		}
+	}
+	if !hasShared || len(diffA) == 0 {
+		return 0.0
+	}
+	for _, t := range tb {
+		if containsToken(ta, t) {
+			continue
+		}
+		if _, fn := residualFunctionWords[t]; fn {
+			continue
+		}
+		if !containsToken(diffB, t) {
+			diffB = append(diffB, t)
+		}
+	}
+	if len(diffB) == 0 {
+		return 0.0
+	}
+	if len(diffA) > maxResidualTokens {
+		diffA = diffA[:maxResidualTokens]
+	}
+	if len(diffB) > maxResidualTokens {
+		diffB = diffB[:maxResidualTokens]
+	}
+
+	appliesTo := func(remA, remB []string) bool {
+		if bothProductCat {
+			return true
+		}
+		if crossPair {
+			return sharedHasCyr && (sliceHasLatin(remA) || sliceHasLatin(remB))
+		}
+		return sliceHasLatin(remA) && sliceHasLatin(remB)
+	}
+
+	if len(diffA) == 1 && len(diffB) == 1 {
+		if !appliesTo(diffA, diffB) {
+			return 0.0
+		}
+		if residualTokenCompat(diffA[0], diffB[0], opts) < 0.48 {
+			return 0.35
+		}
+		return 0.0
+	}
+
+	// Compute compatibility once per pair, keep pairs >= 0.55, and greedily match in
+	// descending similarity order with order-independent tie-breaking for strict symmetry.
+	var candsStack [32]residualPair
+	cands := candsStack[:0]
+	for i, a := range diffA {
+		for j, b := range diffB {
+			if s := residualTokenCompat(a, b, opts); s >= 0.55 {
+				lo, hi := a, b
+				if hi < lo {
+					lo, hi = hi, lo
+				}
+				cands = append(cands, residualPair{i: i, j: j, sim: s, lo: lo, hi: hi})
+			}
+		}
+	}
+	if len(cands) > 1 {
+		sort.Slice(cands, func(x, y int) bool {
+			if cands[x].sim != cands[y].sim {
+				return cands[x].sim > cands[y].sim
+			}
+			if cands[x].lo != cands[y].lo {
+				return cands[x].lo < cands[y].lo
+			}
+			return cands[x].hi < cands[y].hi
+		})
+	}
+
+	var usedAStack, usedBStack [maxResidualTokens]bool
+	usedA := usedAStack[:len(diffA)]
+	usedB := usedBStack[:len(diffB)]
+	for _, p := range cands {
+		if usedA[p.i] || usedB[p.j] {
+			continue
+		}
+		usedA[p.i] = true
+		usedB[p.j] = true
+	}
+
+	var remAStack, remBStack [maxResidualTokens]string
+	remA := remAStack[:0]
+	remB := remBStack[:0]
+	for i, a := range diffA {
+		if !usedA[i] {
+			remA = append(remA, a)
+		}
+	}
+	for j, b := range diffB {
+		if !usedB[j] {
+			remB = append(remB, b)
+		}
+	}
+	if len(remA) == 0 || len(remB) == 0 {
+		return 0.0
+	}
+	if !appliesTo(remA, remB) {
+		return 0.0
+	}
+	if residualTokenCompat(strings.Join(remA, ""), strings.Join(remB, ""), opts) < 0.48 {
+		return 0.35
+	}
+	return 0.0
 }
 
 func hasAsymmetricProductCategory(pa, pb Prepared) bool {
@@ -761,13 +1718,22 @@ func preparedConflictingRole(pa, pb Prepared) bool {
 			withDlya, other = pb, pa
 		}
 		// Asymmetric "для" indicates an accessory/compatibility mismatch when:
-		// 1) the "для"-side contains a product/role noun ("чехол для Samsung" vs "Samsung"),
+		// 1) the sides carry mismatched product/role sets (e.g. "чехол для Samsung" vs "Samsung",
+		//    "чехол для смартфона POCO" vs "смартфон POCO"),
 		// 2) the phrase starts with "для" ("для iPhone" vs "iPhone"), or
 		// 3) none of the head tokens before "для" match any token on the other side
-		//    ("держалка для iPhone" vs "iPhone"), whereas synonymous dative phrases share
-		//    the head noun ("подарки для женщин" vs "подарки женщинам").
+		//    ("держалка для iPhone" vs "iPhone", "подсветка для телевизора" vs "телевизор"),
+		//    whereas synonymous phrases share both the head noun and role set
+		//    ("подарки для женщин" vs "подарки женщинам", "чехол для смартфона POCO" vs "чехол на смартфон POCO").
 		if len(withDlya.RoleTokens) > 0 || len(other.RoleTokens) > 0 {
-			return true
+			relevant := make([]string, 0, len(withDlya.RoleTokens)+len(other.RoleTokens))
+			relevant = append(relevant, withDlya.RoleTokens...)
+			relevant = append(relevant, other.RoleTokens...)
+			effA := augmentRolesWithEnEquivalents(withDlya, withDlya.RoleTokens, relevant)
+			effB := augmentRolesWithEnEquivalents(other, other.RoleTokens, relevant)
+			if !sameStringSet(effA, effB) {
+				return true
+			}
 		}
 		toks := withDlya.Tokens
 		if len(toks) == 0 && withDlya.Norm != "" {
@@ -796,9 +1762,15 @@ func sharesHeadBeforeDlya(dlyaToks, otherToks []string) bool {
 		if len(tr) < 3 {
 			continue
 		}
+		tRole, hasTRole := distinctRoleTokens[t]
 		for _, o := range otherToks {
 			if t == o {
 				return true
+			}
+			if hasTRole {
+				if oRole, ok := distinctRoleTokens[o]; ok && oRole == tRole {
+					return true
+				}
 			}
 			or := []rune(o)
 			if len(or) >= 3 && min(len(tr), len(or)) >= 4 {
@@ -1218,11 +2190,41 @@ func extractQuantityUnits(toks []string) []string {
 	return out
 }
 
+func isAnyModifierWord(tok string) bool {
+	if _, ok := modelModifiers[tok]; ok {
+		return true
+	}
+	if _, ok := cyrModelModifiers[tok]; ok {
+		return true
+	}
+	return false
+}
+
 func extractModifiers(toks []string) []string {
 	var out []string
-	for _, t := range toks {
+	for i, t := range toks {
 		if _, ok := modelModifiers[t]; ok {
 			out = append(out, t)
+			continue
+		}
+		if canon, ok := cyrModelModifiers[t]; ok {
+			out = append(out, canon)
+			continue
+		}
+		// Cyrillic "про" acts as the model-tier modifier "pro" at the end of a multi-word
+		// entity ("чехол на поко х7 про", "сиа про"), immediately after an alphanumeric or
+		// multi-digit model code ("поко х7 про черный", "айфон 15 про черный"), after a
+		// single digit followed by a spec/modifier ("серия 5 про 256 гб"), or before another
+		// tier modifier ("айфон 15 про макс"), while preserving the Russian preposition "про"
+		// ("книга про космос", "книга 2 про космос").
+		if t == "про" && i > 0 {
+			prev := toks[i-1]
+			prevIsModelCode := tokenHasDigit(prev) && (tokenHasLetter(prev) || len(prev) >= 2)
+			nextIsMod := i+1 < len(toks) && isAnyModifierWord(toks[i+1])
+			nextIsSpec := i+1 < len(toks) && (tokenHasDigit(toks[i+1]) || HasLatin(toks[i+1]))
+			if i == len(toks)-1 || prevIsModelCode || nextIsMod || (tokenHasDigit(prev) && nextIsSpec) {
+				out = append(out, "pro")
+			}
 		}
 	}
 	return out
@@ -1382,6 +2384,316 @@ func isEnglishOneInitial(pa, pb Prepared) bool {
 		(strings.HasPrefix(pb.Norm, "one") && pa.FirstRune == 'в')
 }
 
+func isShortLatinAcronymToken(tok string) ([]rune, bool) {
+	if len(tok) < 1 || len(tok) > 5 {
+		return nil, false
+	}
+	var buf [5]rune
+	rs := buf[:0]
+	for i := 0; i < len(tok); i++ {
+		ch := tok[i]
+		if ch < 'a' || ch > 'z' {
+			return nil, false
+		}
+		rs = append(rs, rune(ch))
+	}
+	if len(rs) == 1 || isLatinAcronym(rs) {
+		return rs, true
+	}
+	return nil, false
+}
+
+func latinSpelledVoicedSeq(rs []rune) string {
+	var buf [12]byte
+	dst := buf[:0]
+	for _, r := range rs {
+		switch r {
+		case 'b':
+			dst = append(dst, 'b')
+		case 'p':
+			dst = append(dst, 'p')
+		case 'd':
+			dst = append(dst, 'd')
+		case 't':
+			dst = append(dst, 't')
+		case 'v':
+			dst = append(dst, 'v')
+		case 'f':
+			dst = append(dst, 'f')
+		case 'g', 'j':
+			dst = append(dst, 'j')
+		case 'c', 's':
+			dst = append(dst, 's')
+		case 'z':
+			dst = append(dst, 'z')
+		case 'k', 'q':
+			dst = append(dst, 'k')
+		case 'h':
+			dst = append(dst, 'c')
+		case 'l':
+			dst = append(dst, 'l')
+		case 'm':
+			dst = append(dst, 'm')
+		case 'n':
+			dst = append(dst, 'n')
+		case 'r':
+			dst = append(dst, 'r')
+		case 'x':
+			dst = append(dst, 'k', 's')
+		}
+	}
+	return string(dst)
+}
+
+func cyrSpelledVoicedSeq(tok string) string {
+	rs := []rune(tok)
+	var buf [24]byte
+	dst := buf[:0]
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == 'д' && i+1 < len(rs) && rs[i+1] == 'ж' {
+			dst = append(dst, 'j')
+			i++
+			continue
+		}
+		switch r {
+		case 'б':
+			dst = append(dst, 'b')
+		case 'п':
+			dst = append(dst, 'p')
+		case 'д':
+			dst = append(dst, 'd')
+		case 'т':
+			dst = append(dst, 't')
+		case 'в':
+			dst = append(dst, 'v')
+		case 'ф':
+			dst = append(dst, 'f')
+		case 'г':
+			dst = append(dst, 'g')
+		case 'к':
+			dst = append(dst, 'k')
+		case 'з':
+			dst = append(dst, 'z')
+		case 'с':
+			dst = append(dst, 's')
+		case 'ж':
+			dst = append(dst, 'z')
+		case 'ш', 'щ':
+			dst = append(dst, 's')
+		case 'ц', 'ч':
+			dst = append(dst, 'c')
+		case 'л':
+			dst = append(dst, 'l')
+		case 'м':
+			dst = append(dst, 'm')
+		case 'н':
+			dst = append(dst, 'n')
+		case 'р':
+			dst = append(dst, 'r')
+		case 'х':
+			dst = append(dst, 'h')
+		}
+	}
+	return string(dst)
+}
+
+// spelledVoicedSeqMatches reports whether Cyrillic voiced consonant sequence cyrSeq
+// matches Latin letter-name voiced consonant sequence latSeq (allowing Russian "зед" -> "zd"
+// as well as "зи" -> "z" for letter 'z').
+func spelledVoicedSeqMatches(latSeq, cyrSeq string) bool {
+	i, j := 0, 0
+	for i < len(latSeq) && j < len(cyrSeq) {
+		if latSeq[i] != cyrSeq[j] {
+			return false
+		}
+		if latSeq[i] == 'z' && j+1 < len(cyrSeq) && cyrSeq[j+1] == 'd' &&
+			(i+1 >= len(latSeq) || latSeq[i+1] != 'd') {
+			j += 2
+		} else {
+			j++
+		}
+		i++
+	}
+	return i == len(latSeq) && j == len(cyrSeq)
+}
+
+func spelledAcronymCompare(lat string, rs []rune, cyr string) (usedSpelled bool, voicedMatch bool) {
+	spelled := latinAcronymSpelledKey(rs)
+	if spelled == "" {
+		return false, false
+	}
+	cyrKeys := crossCyrillicToken(cyr)
+	if len(cyrKeys) == 0 {
+		return false, false
+	}
+	spelledSim := crossScriptKeysSim([]string{spelled}, cyrKeys)
+	if spelledSim < 0.72 {
+		return false, false
+	}
+	allLat := crossLatinToken(lat)
+	var nonSpelledStack [maxTokenCrossVariants]string
+	nonSpelled := nonSpelledStack[:0]
+	for _, k := range allLat {
+		if k != spelled {
+			nonSpelled = append(nonSpelled, k)
+		}
+	}
+	if len(nonSpelled) > 0 && crossScriptKeysSim(nonSpelled, cyrKeys) >= spelledSim {
+		return false, false
+	}
+	return true, spelledVoicedSeqMatches(latinSpelledVoicedSeq(rs), cyrSpelledVoicedSeq(cyr))
+}
+
+// spelledAcronymVoicingPenalty guards both standalone and multi-word matches that rely on
+// letter-by-letter Russian pronunciation of short Latin acronyms ("BBC" -> PIPISI, "DC" -> TISI,
+// "GT" -> CITI) against voicing/consonant collisions at ANY letter position ("BBC" != "биписи",
+// "BPC" != "бибиси", "USB DC" != "USB Тиси", "USB GT" != "USB Сити", "USB BB" != "USB Пепе")
+// while preserving exact voiced readings ("BBC" == "бибиси", "BPC" == "биписи", "USB BB" == "USB Биби").
+func spelledAcronymVoicingPenalty(pa, pb Prepared) float64 {
+	if !(pa.HasLat && pb.HasCyr) && !(pb.HasLat && pa.HasCyr) {
+		return 0.0
+	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) == 0 || len(tb) == 0 {
+		return 0.0
+	}
+	// Compute exact 1-to-1 multiset differences across the FULL token slices first so shared
+	// context never truncates trailing acronym syllables before cancellation, while preserving
+	// exact syllable order and multiplicity ("Би-би-си" -> ["би", "би", "си"]).
+	var diffAStack, diffBStack [maxResidualTokens]string
+	diffA := diffAStack[:0]
+	diffB := diffBStack[:0]
+	if len(ta) <= maxResidualTokens && len(tb) <= maxResidualTokens {
+		var usedBStack [maxResidualTokens]bool
+		usedB := usedBStack[:len(tb)]
+		for _, t := range ta {
+			found := false
+			for j, bt := range tb {
+				if !usedB[j] && bt == t {
+					usedB[j] = true
+					found = true
+					break
+				}
+			}
+			if !found {
+				diffA = append(diffA, t)
+			}
+		}
+		if len(diffA) == 0 {
+			return 0.0
+		}
+		for j, bt := range tb {
+			if !usedB[j] {
+				diffB = append(diffB, bt)
+			}
+		}
+	} else {
+		countsB := make(map[string]int, len(tb))
+		for _, t := range tb {
+			countsB[t]++
+		}
+		matched := make(map[string]int, min(len(ta), len(tb)))
+		for _, t := range ta {
+			if countsB[t] > 0 {
+				countsB[t]--
+				matched[t]++
+			} else if len(diffA) < maxResidualTokens {
+				diffA = append(diffA, t)
+			}
+		}
+		if len(diffA) == 0 {
+			return 0.0
+		}
+		for _, t := range tb {
+			if matched[t] > 0 {
+				matched[t]--
+			} else if len(diffB) < maxResidualTokens {
+				diffB = append(diffB, t)
+			}
+		}
+	}
+	if len(diffB) == 0 {
+		return 0.0
+	}
+
+	checkDir := func(latSide, cyrSide []string) bool {
+		// Fast skip when cyrSide has no Cyrillic tokens; also mark short Cyrillic letter-name
+		// syllables (<= 4 runes: "би", "пи", "си", "эйч", "джи", "джей") for contiguous runs.
+		cyrCount := 0
+		var isSyllableStack [maxResidualTokens]bool
+		isSyllable := isSyllableStack[:len(cyrSide)]
+		for i, c := range cyrSide {
+			if HasCyrillic(c) && !HasLatin(c) {
+				cyrCount++
+				if utf8.RuneCountInString(c) <= 4 {
+					isSyllable[i] = true
+				}
+			}
+		}
+		if cyrCount == 0 {
+			return false
+		}
+		for _, lt := range latSide {
+			rs, ok := isShortLatinAcronymToken(lt)
+			if !ok {
+				continue
+			}
+			hadSpelledConflict := false
+			hadVoicedMatch := false
+			for _, ct := range cyrSide {
+				if !HasCyrillic(ct) || HasLatin(ct) {
+					continue
+				}
+				usedSpelled, vMatch := spelledAcronymCompare(lt, rs, ct)
+				if !usedSpelled {
+					continue
+				}
+				if vMatch {
+					hadVoicedMatch = true
+					break
+				}
+				hadSpelledConflict = true
+			}
+			// Match hyphenated/spaced Russian letter-name runs of length 2..len(rs) inside
+			// multi-word translated phrases ("BBC Radio" <-> "Би-би-си Радио" / "Би-пи-си Радио").
+			if !hadVoicedMatch && len(rs) >= 2 && cyrCount >= 2 {
+				maxSpan := min(len(rs), len(cyrSide))
+				for start := 0; start < len(cyrSide) && !hadVoicedMatch; start++ {
+					if !isSyllable[start] {
+						continue
+					}
+					var runBuf strings.Builder
+					runBuf.WriteString(cyrSide[start])
+					for span := 2; span <= maxSpan && start+span <= len(cyrSide); span++ {
+						nextIdx := start + span - 1
+						if !isSyllable[nextIdx] {
+							break
+						}
+						runBuf.WriteString(cyrSide[nextIdx])
+						if usedSpelled, vMatch := spelledAcronymCompare(lt, rs, runBuf.String()); usedSpelled {
+							if vMatch {
+								hadVoicedMatch = true
+								break
+							}
+							hadSpelledConflict = true
+						}
+					}
+				}
+			}
+			if hadSpelledConflict && !hadVoicedMatch {
+				return true
+			}
+		}
+		return false
+	}
+
+	if checkDir(diffA, diffB) || checkDir(diffB, diffA) {
+		return 0.28
+	}
+	return 0.0
+}
+
 // preparedCrossShortEntityPenalty guards single-word EN<->RU pairs against false phonetic
 // collapses caused by:
 //  1. conflicting initial obstruent voicing before a vowel/sonorant ("Дайсон" vs "Tyson"),
@@ -1398,8 +2710,21 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 	if maxL <= 7 {
 		ca, va, oka := initialObstruentClass(pa.FirstRune)
 		cb, vb, okb := initialObstruentClass(pb.FirstRune)
-		if oka && okb && ca == cb && va != vb && isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
-			pen = math.Max(pen, 0.25)
+		if oka && okb && ca == cb && va != vb {
+			aVoiced := isVoicedInitialContext(pa.SecondRune) || (pa.HasLat && !pa.HasCyr && isLatinAcronym([]rune(pa.Norm)))
+			bVoiced := isVoicedInitialContext(pb.SecondRune) || (pb.HasLat && !pb.HasCyr && isLatinAcronym([]rune(pb.Norm)))
+			if aVoiced && bVoiced {
+				pen = math.Max(pen, 0.25)
+			}
+		}
+		if maxL <= 5 {
+			// Guard short spelled Latin g/j acronyms ("gt" -> CITI) against colliding with
+			// Cyrillic words starting with plain с/з ("сити" -> SITI).
+			gVsS := ((pa.FirstRune == 'g' || pa.FirstRune == 'j') && (pb.FirstRune == 'с' || pb.FirstRune == 'з')) ||
+				((pb.FirstRune == 'g' || pb.FirstRune == 'j') && (pa.FirstRune == 'с' || pa.FirstRune == 'з'))
+			if gVsS {
+				pen = math.Max(pen, 0.22)
+			}
 		}
 	}
 	if len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
@@ -1452,6 +2777,36 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 			}
 			if checkedCons && !consMatch {
 				pen = math.Max(pen, 0.20)
+			}
+		} else if maxL >= 9 {
+			// Guard long vowel-rich single words (e.g. glued domains like "progoroduhta" vs
+			// "прокуратура") where shared vowels dilute multiple hard consonant mismatches.
+			checkedLongCons := false
+			bestConsSim := 0.0
+			for _, ka := range pa.CrossKeys {
+				if ka == "" || !isASCIIString(ka) {
+					continue
+				}
+				ca := stripCrossKeyVowels(ka)
+				if len(ca) < 5 {
+					continue
+				}
+				for _, kb := range pb.CrossKeys {
+					if kb == "" || !isASCIIString(kb) {
+						continue
+					}
+					cb := stripCrossKeyVowels(kb)
+					if len(cb) < 5 || max(len(ca), len(cb)) < 6 {
+						continue
+					}
+					checkedLongCons = true
+					if s := weightedASCIIKeySim(ca, cb); s > bestConsSim {
+						bestConsSim = s
+					}
+				}
+			}
+			if checkedLongCons && bestConsSim < 0.75 {
+				pen = math.Max(pen, 0.15)
 			}
 		}
 	}

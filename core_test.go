@@ -991,3 +991,517 @@ func TestPhoneticRulesV6(t *testing.T) {
 		t.Errorf("typo vs paronym gap (акционный) = %.4f, want >= 0.10", gap)
 	}
 }
+
+func TestPhoneticRulesV7(t *testing.T) {
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	// 1. False positives resolved in v0.4.3 (rules v7):
+	//    single-letter series modifiers, residual Latin/category brand conflicts,
+	//    mixed-script RuMetaphone blindness, media channel roles, parenthetical regional
+	//    qualifiers, multi-word cross-script media vs city, long consonant skeletons,
+	//    and medial 'h' + Cyrillic 'ау'.
+	hardNegs := []struct {
+		a, b   string
+		maxScr float64
+	}{
+		{"realme P", "Realme B", 0.70},
+		{"Samsung Galaxy A", "Samsung Galaxy S", 0.70},
+		{"realme P", "realme", 0.72},
+		{"USB A", "USB C", 0.70},
+		{"Аэрогриль DEMIAND Duos", "Аэрогриль Demiand Sanders", 0.70},
+		{"Аэрогриль Xiaomi Dual Zone Air Fryer", "Аэрогриль Xiaomi Smart Air Fryer", 0.70},
+		{"Наручные часы SHOCK G-Shock", "Наручные часы Souvenirclock", 0.70},
+		{"Чехол для смартфона POCO", "Чехол для смартфона Nike", 0.70},
+		{"Чехол для смартфона POCO", "Чехол на смартфон Nike", 0.70},
+		{"Чехол для смартфона POCO", "Смартфон POCO", 0.50},
+		{"Чехол для смартфона Самсунг", "Чехол для смартфона Сяоми", 0.70},
+		{"Telegram-канал", "Telegram", 0.70},
+		{"Telegram-канал Baza", "Telegram-канал", 0.72},
+		{"Telegram-канал RT", "Telegram-канал", 0.78},
+		{"The Washington Post", "Вашингтон", 0.78},
+		{"The New York Times", "Нью-Йорк", 0.78},
+		{"progoroduhta.ru", "прокуратура", 0.72},
+		{"Государственное Собрание", "Государственное Собрание (Ил Тумэн)", 0.72},
+		{"ваулина", "VALEHINO", 0.76},
+		{"айфон 15 про", "айфон 15", 0.65},
+		{"X5", "S5", 0.40},
+	}
+	for _, tc := range hardNegs {
+		for _, opts := range []MatchOptions{ent, prod} {
+			s1 := Score(tc.a, tc.b, opts).Score
+			s2 := Score(tc.b, tc.a, opts).Score
+			if s1 >= tc.maxScr || s2 >= tc.maxScr {
+				t.Errorf("Score(%q, %q) = %.4f / %.4f, want < %.2f", tc.a, tc.b, s1, s2, tc.maxScr)
+			}
+			if math.Abs(s1-s2) > 1e-9 {
+				t.Errorf("Score symmetry mismatch (%q, %q): %.6f vs %.6f", tc.a, tc.b, s1, s2)
+			}
+		}
+		for _, dir := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+			idx := BuildIndex([]string{dir[1]}, DefaultIndexOptions())
+			hits := idx.Search(dir[0], 1)
+			if len(hits) > 0 {
+				if hits[0].Score >= tc.maxScr {
+					t.Errorf("Index(%q).Search(%q) = %.4f, want < %.2f", dir[1], dir[0], hits[0].Score, tc.maxScr)
+				}
+				if want := Score(dir[0], dir[1], ent).Score; math.Abs(hits[0].Score-want) > 1e-9 {
+					t.Errorf("Index/Score parity mismatch for (%q, %q): idx=%.6f score=%.6f", dir[0], dir[1], hits[0].Score, want)
+				}
+			}
+		}
+	}
+
+	// 2. Positives & control pairs resolved or protected in v0.4.3 (rules v7)
+	posPairs := []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"Чехол для смартфона POCO", "Чехол на смартфон POCO", 0.82},
+		{"Чехол для планшета Lenovo", "Чехол на планшет Lenovo", 0.82},
+		{"Чехол Sony на смартфон POCO", "Чехол Sony на смартфон поко", 0.82},
+		{"чехол на поко х7 про", "Чехол на POCO X7 Pro", 0.99},
+		{"сиа про", "Sea Pro", 0.99},
+		{"айфон 15 про макс", "iPhone 15 Pro Max", 0.99},
+		{"Макс Фактор", "Max Factor", 0.99},
+		{"книга про космос", "книга космос", 0.82},
+		{"Telegram channel", "Telegram-канал", 0.95},
+		{"The Washington Post", "Вашингтон Пост", 0.90},
+		{"The Independent", "Индепендент", 0.90},
+		{"Associated Press (AP)", "Associated Press", 0.90},
+		{"Московский государственный университет (МГУ)", "Московский государственный университет", 0.90},
+		{"Х5 group", "X5 Group", 0.99},
+		{"Х5", "X5", 0.99},
+		{"БМВ Х5", "BMW X5", 0.99},
+		{"Huawei", "Хуавей", 0.99},
+		{"Kawasaki", "Кавасаки", 0.99},
+		{"Rehau", "Рехау", 0.99},
+		{"Honor", "Хонор", 0.99},
+		{"Grohe", "Гроэ", 0.99},
+		{"Часы G-Shock", "Часы GShock", 0.88},
+		{"Смартфон T-Mobile", "Смартфон TMobile", 0.88},
+		{"Аэрогриль Xiaomi Dual Zone", "Аэрогриль Xiaomi DualZone", 0.90},
+		{"Московский государственный университет", "Московский гос университет", 0.70},
+	}
+	for _, tc := range posPairs {
+		for _, opts := range []MatchOptions{ent, prod} {
+			sr1 := Score(tc.a, tc.b, opts)
+			sr2 := Score(tc.b, tc.a, opts)
+			if sr1.Score < tc.minScr || sr2.Score < tc.minScr {
+				t.Errorf("Score(%q, %q) = %.4f / %.4f (bd=%+v), want >= %.2f", tc.a, tc.b, sr1.Score, sr2.Score, sr1.Breakdown, tc.minScr)
+			}
+			if math.Abs(sr1.Score-sr2.Score) > 1e-9 {
+				t.Errorf("Score symmetry mismatch (%q, %q): %.6f vs %.6f", tc.a, tc.b, sr1.Score, sr2.Score)
+			}
+		}
+	}
+
+	// Ensure pure-Cyrillic rewordings, prefix abbreviations, joined compounds, and preposition 'про' get NumericPenalty == 0
+	for _, p := range [][2]string{
+		{"Почта Греции", "Греческая почта"},
+		{"книга про космос", "книга космос"},
+		{"Часы G-Shock", "Часы GShock"},
+		{"Аэрогриль Xiaomi Dual Zone", "Аэрогриль Xiaomi DualZone"},
+		{"Московский государственный университет", "Московский гос университет"},
+	} {
+		if sr := Score(p[0], p[1], ent); sr.Breakdown.NumericPenalty != 0 {
+			t.Errorf("Score(%q, %q) must not receive NumericPenalty, got %+v", p[0], p[1], sr)
+		}
+	}
+
+	// 3. Strict non-empty Index/Score parity in both directions across key v0.4.3 pairs
+	strictParityPairs := [][2]string{
+		{"realme P", "Realme B"},
+		{"Аэрогриль DEMIAND Duos", "Аэрогриль Demiand Sanders"},
+		{"Чехол для смартфона POCO", "Чехол для смартфона Nike"},
+		{"Чехол для смартфона POCO", "Чехол на смартфон POCO"},
+		{"чехол на поко х7 про", "Чехол на POCO X7 Pro"},
+		{"Telegram-канал", "Telegram"},
+		{"Telegram-канал Baza", "Telegram-канал"},
+		{"Telegram channel", "Telegram-канал"},
+		{"The Washington Post", "Вашингтон"},
+		{"Государственное Собрание", "Государственное Собрание (Ил Тумэн)"},
+		{"Associated Press (AP)", "Associated Press"},
+		{"Х5 group", "X5 Group"},
+		{"Х5", "X5"},
+		{"сиа про", "Sea Pro"},
+	}
+	for _, p := range strictParityPairs {
+		for _, dir := range [][2]string{{p[0], p[1]}, {p[1], p[0]}} {
+			for _, opts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+				idx := BuildIndex([]string{dir[1]}, opts)
+				hits := idx.Search(dir[0], 1)
+				want := Score(dir[0], dir[1], opts.Match).Score
+				if len(hits) != 1 || math.Abs(hits[0].Score-want) > 1e-9 {
+					t.Errorf("strict Index/Score parity (%q -> %q): hits=%+v want=%.6f", dir[0], dir[1], hits, want)
+				}
+			}
+		}
+	}
+
+	// 4. crossCyrillicPrimary must stay in exact lockstep with CrossKeys[0]
+	for _, w := range []string{"х5", "х7", "ваулина", "рехау", "ауди", "хоум", "ватч", "матч", "кидс", "подс", "дсд"} {
+		p := Prepare(w, ent)
+		prim := crossCyrillicPrimary(p.Norm)
+		if len(p.CrossKeys) == 0 || prim != p.CrossKeys[0] {
+			t.Errorf("crossCyrillicPrimary(%q) = %q != CrossKeys[0] %v", w, prim, p.CrossKeys)
+		}
+	}
+
+	// 5. EN<->RU phonetic rules (spelled acronyms, -ds/-дс, consonant acronym c/x/g, dg/ng/kn/wh/wr/eu/sch/cer/тч/Louis/one)
+	enRuPos := []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"эрджиби", "RGB", 0.99},
+		{"диджиай", "DJI", 0.99},
+		{"эйчдиэмай", "HDMI", 0.99},
+		{"бибикей", "BBK", 0.99},
+		{"тисиэл", "TCL", 0.99},
+		{"элджи", "LG", 0.99},
+		{"лджи", "LG", 0.85},
+		{"диджей", "DJ", 0.95},
+		{"джити", "GT", 0.99},
+		{"диси", "DC", 0.99},
+		{"биби", "BB", 0.99},
+		{"кидс", "kids", 0.99},
+		{"кидз", "kids", 0.99},
+		{"подс", "pods", 0.99},
+		{"фудс", "foods", 0.99},
+		{"бидс", "beads", 0.99},
+		{"родс", "rods", 0.99},
+		{"хендс", "hands", 0.90},
+		{"бердс", "birds", 0.99},
+		{"врх", "WRX", 0.99},
+		{"дсд", "DCD", 0.95},
+		{"смх", "CMX", 0.99},
+		{"атх", "ATX", 0.99},
+		{"мтх", "MTX", 0.99},
+		{"смс", "CMS", 0.99},
+		{"сбд", "CBD", 0.99},
+		{"сбр", "CBR", 0.99},
+		{"жпс", "GPS", 0.99},
+		{"лсд", "LCD", 0.99},
+		{"нфс", "NFC", 0.99},
+		{"ссм", "CCM", 0.99},
+		{"ван", "one", 0.99},
+		{"уан", "one", 0.99},
+		{"эдгар", "Edgar", 0.99},
+		{"найт", "knight", 0.99},
+		{"нит", "knit", 0.99},
+		{"уайт", "white", 0.99},
+		{"евро", "euro", 0.99},
+		{"луи", "Louis", 0.99},
+		{"пари", "Paris", 0.99},
+		{"ватч", "watch", 0.99},
+		{"ренж", "range", 0.90},
+		{"монж", "monge", 0.99},
+		{"скул", "school", 0.99},
+		{"керамик", "ceramic", 0.99},
+		{"керсанит", "Cersanit", 0.99},
+		{"хбокс", "Xbox", 0.99},
+		{"иксбокс", "Xbox", 0.99},
+		{"кнорр", "Knorr", 0.99},
+		{"онега", "Onega", 0.99},
+		{"про", "Pro", 0.99},
+		{"айр", "Air", 0.99},
+		{"лайт", "Light", 0.99},
+		{"се", "SE", 0.99},
+		{"бибиси", "BBC", 0.99},
+		{"Би-би-си", "BBC", 0.99},
+		{"би би си", "BBC", 0.99},
+		{"USB Би-би-си", "USB BBC", 0.99},
+		{"Би-би-си Радио", "BBC Radio", 0.90},
+		{"биписи", "BPC", 0.99},
+		{"USB Биби", "USB BB", 0.99},
+		{"USB Диси", "USB DC", 0.99},
+		{"USB Бибиси Биписи", "USB BBC BPC", 0.99},
+	}
+	for _, tc := range enRuPos {
+		for _, iopts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+			s1 := Score(tc.a, tc.b, iopts.Match)
+			s2 := Score(tc.b, tc.a, iopts.Match)
+			if s1.Score < tc.minScr || s2.Score < tc.minScr {
+				t.Errorf("EN<->RU pos (%q, %q) = %.4f / %.4f (bd=%+v), want >= %.2f", tc.a, tc.b, s1.Score, s2.Score, s1.Breakdown, tc.minScr)
+			}
+			if math.Abs(s1.Score-s2.Score) > 1e-9 {
+				t.Errorf("EN<->RU symmetry (%q, %q): %.6f vs %.6f", tc.a, tc.b, s1.Score, s2.Score)
+			}
+			for _, dir := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+				idx := BuildIndex([]string{dir[1]}, iopts)
+				hits := idx.Search(dir[0], 1)
+				if len(hits) != 1 || math.Abs(hits[0].Score-s1.Score) > 1e-9 {
+					t.Errorf("EN<->RU Index parity (%q -> %q): hits=%+v want=%.6f", dir[0], dir[1], hits, s1.Score)
+				}
+			}
+		}
+	}
+
+	// 6. Short-word and acronym FP guards must hold in both Score and Index.Search (both directions)
+	enRuNeg := []struct {
+		a, b   string
+		maxScr float64
+	}{
+		{"gt", "сити", 0.78},
+		{"bb", "пепе", 0.78},
+		{"dc", "тиси", 0.78},
+		{"g", "си", 0.78},
+		{"BBC", "биписи", 0.78},
+		{"BBC", "Би-пи-си", 0.78},
+		{"BBC", "би пи си", 0.78},
+		{"USB BBC", "USB Би-пи-си", 0.78},
+		{"BBC Radio", "Би-пи-си Радио", 0.78},
+		{"BPC", "бибиси", 0.78},
+		{"USB DC", "USB Тиси", 0.78},
+		{"USB BBC", "USB Биписи", 0.78},
+		{"USB GT", "USB Сити", 0.78},
+		{"USB BB", "USB Пепе", 0.78},
+		{"Кабель USB DC", "Кабель USB Тиси", 0.78},
+		{"cat", "сат", 0.70},
+		{"cat", "сад", 0.70},
+		{"cola", "сало", 0.70},
+		{"poco", "база", 0.70},
+		{"code", "сад", 0.70},
+		{"box", "бах", 0.70},
+		{"city", "кити", 0.70},
+		{"cent", "кент", 0.70},
+		{"Radar", "Рада", 0.75},
+		{"XL", "XXL", 0.70},
+		{"KP.RU", "КПРФ", 0.60},
+		{"Dior", "АТОР", 0.70},
+		{"ESPN", "Испания", 0.80},
+	}
+	for _, tc := range enRuNeg {
+		for _, iopts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+			s1 := Score(tc.a, tc.b, iopts.Match)
+			s2 := Score(tc.b, tc.a, iopts.Match)
+			if s1.Score >= tc.maxScr || s2.Score >= tc.maxScr {
+				t.Errorf("EN<->RU neg (%q, %q) = %.4f / %.4f (bd=%+v), want < %.2f", tc.a, tc.b, s1.Score, s2.Score, s1.Breakdown, tc.maxScr)
+			}
+			if math.Abs(s1.Score-s2.Score) > 1e-9 {
+				t.Errorf("EN<->RU neg symmetry (%q, %q): %.6f vs %.6f", tc.a, tc.b, s1.Score, s2.Score)
+			}
+			for _, dir := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+				idx := BuildIndex([]string{dir[1]}, iopts)
+				min80 := iopts.Match
+				min80.MinScore = 0.80
+				if hits := idx.SearchWithOptions(dir[0], 1, min80); len(hits) != 0 {
+					t.Errorf("Index MinScore=0.80 must reject (%q -> %q), got %+v", dir[0], dir[1], hits)
+				}
+			}
+		}
+	}
+}
+
+func TestPhoneticRulesV7AuditRegressions(t *testing.T) {
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	// P1 #1: Cross-script alphabet switch must not bypass residual, channel-name, or paren guards,
+	// including shared parenthetical acronyms paired with an additional non-acronym qualifier.
+	crossNegs := []struct {
+		a, b   string
+		maxScr float64
+	}{
+		{"Чехол для смартфона POCO", "Чехол для смартфона Найк", 0.70},
+		{"Аэрогриль DEMIAND Duos", "Аэрогриль Демианд Сандерс", 0.70},
+		{"Телеграм-канал", "Телеграм-канал RT", 0.78},
+		{"Телеграм-канал", "Telegram-канал RT", 0.78},
+		{"Телеграм-канал", "Telegram channel RT", 0.78},
+		{"Telegram-канал", "Телеграм-канал RT", 0.78},
+		{"Telegram Channel", "Telegram Channel RT", 0.78},
+		{"Official Telegram Channel", "Official Telegram Channel RT", 0.78},
+		{"Official Telegram Channel for International News", "Official Telegram Channel for International News RT", 0.78},
+		{
+			"Official Telegram Channel for International News and Analysis from the United Nations Department of Economic and Social Affairs covering Sustainable Development Climate Policy Global Health Education Human Rights and International Trade Research",
+			"Official Telegram Channel for International News and Analysis from the United Nations Department of Economic and Social Affairs covering Sustainable Development Climate Policy Global Health Education Human Rights and International Trade Research RT",
+			0.79,
+		},
+		{"Северный региональный научный центр", "Северный региональный научный центр (London)", 0.78},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (СРНЦ) (London)", 0.78},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (СРНЦ) (Восток)", 0.78},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (СРНЦ) (Юг)", 0.78},
+		{"Северный региональный научный центр (Москва)", "Северный региональный научный центр (Омск)", 0.78},
+		{"Детская поликлиника (Малиновка)", "Детская поликлиника (Калиновка)", 0.78},
+		{"Городская больница (Ульяновск)", "Городская больница (Ульяновка)", 0.78},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (Восток)", 0.78},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (SRNC) (London)", 0.78},
+	}
+	for _, tc := range crossNegs {
+		for _, opts := range []MatchOptions{ent, prod} {
+			s1 := Score(tc.a, tc.b, opts)
+			s2 := Score(tc.b, tc.a, opts)
+			if s1.Score >= tc.maxScr || s2.Score >= tc.maxScr {
+				t.Errorf("cross guard bypass (%q, %q): %.4f / %.4f, want < %.2f (bd=%+v)", tc.a, tc.b, s1.Score, s2.Score, tc.maxScr, s1.Breakdown)
+			}
+			if math.Abs(s1.Score-s2.Score) > 1e-9 {
+				t.Errorf("symmetry mismatch (%q, %q): %.6f vs %.6f", tc.a, tc.b, s1.Score, s2.Score)
+			}
+		}
+		for _, dir := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+			for _, iopts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+				idx := BuildIndex([]string{dir[1]}, iopts)
+				hits := idx.Search(dir[0], 1)
+				want := Score(dir[0], dir[1], iopts.Match)
+				if len(hits) != 1 || math.Abs(hits[0].Score-want.Score) > 1e-9 || hits[0].Breakdown != want.Breakdown {
+					t.Errorf("Index/Score parity (%q -> %q): hits=%+v want=%+v", dir[0], dir[1], hits, want)
+				}
+				min80 := iopts.Match
+				min80.MinScore = 0.80
+				if filtered := idx.SearchWithOptions(dir[0], 1, min80); len(filtered) != 0 {
+					t.Errorf("MinScore=0.80 must reject (%q -> %q), got %+v", dir[0], dir[1], filtered)
+				}
+			}
+		}
+	}
+	// Positive cross-script and parenthetical acronym controls must remain above threshold in both directions & Index
+	for _, tc := range []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"Чехол для смартфона POCO", "Чехол для смартфона Поко", 0.99},
+		{"Телеграм-канал", "Telegram-канал", 0.99},
+		{"Телеграм-канал", "Telegram channel", 0.90},
+		{"Северный региональный научный центр", "Северный региональный научный центр (СРНЦ)", 0.90},
+		{"Северный региональный научный центр (СРНЦ)", "Северный региональный научный центр (SRNC)", 0.90},
+		{"Государственное Собрание (Ил Тумэн)", "Государственное Собрание (Ил Тумен)", 0.90},
+	} {
+		for _, iopts := range []IndexOptions{DefaultIndexOptions(), ProductIndexOptions()} {
+			for _, dir := range [][2]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+				sr := Score(dir[0], dir[1], iopts.Match)
+				idx := BuildIndex([]string{dir[1]}, iopts)
+				hits := idx.Search(dir[0], 1)
+				if sr.Score < tc.minScr || sr.Breakdown.NumericPenalty != 0 || len(hits) != 1 || math.Abs(hits[0].Score-sr.Score) > 1e-9 {
+					t.Errorf("positive control (%q -> %q): sr=%+v hits=%+v, want >= %.2f with NumericPenalty=0", dir[0], dir[1], sr, hits, tc.minScr)
+				}
+			}
+		}
+	}
+
+	// P1 #2: Diacritic legal suffix ("Газпрон Sàrl") must yield bit-identical ScoreResult across
+	// Score, ScorePrepared(Prepare), ScorePrepared(Prepared{Raw}), and Index.Search (incl. MinScore=0.83).
+	{
+		q, doc := "Газпром", "Газпрон Sàrl"
+		srDirect := Score(q, doc, ent)
+		srPrep := ScorePrepared(Prepare(q, ent), Prepare(doc, ent), ent)
+		srRaw := ScorePrepared(Prepared{Raw: q}, Prepared{Raw: doc}, ent)
+		idx := BuildIndex([]string{doc}, DefaultIndexOptions())
+		hits := idx.Search(q, 1)
+		if len(hits) != 1 {
+			t.Fatalf("Index(%q).Search(%q) returned %d hits, want 1", doc, q, len(hits))
+		}
+		if srDirect != srPrep || srDirect != srRaw ||
+			math.Abs(hits[0].Score-srDirect.Score) > 1e-12 || hits[0].Breakdown != srDirect.Breakdown {
+			t.Errorf("diacritic legal suffix parity mismatch: direct=%+v prep=%+v raw=%+v idx=%+v",
+				srDirect, srPrep, srRaw, hits[0])
+		}
+		filterOpts := ent
+		filterOpts.MinScore = 0.83
+		hits83 := idx.SearchWithOptions(q, 1, filterOpts)
+		want83 := srDirect.Score >= 0.83
+		if (len(hits83) == 1) != want83 {
+			t.Errorf("MinScore=0.83 filter mismatch: idx hits=%d wantMatch=%v (score=%.6f)", len(hits83), want83, srDirect.Score)
+		}
+	}
+
+	// P1 #3: Bidirectional series join ("Кабель USB-C" <-> "Кабель USBC"), word-order invariance
+	// ("J Smith" <-> "Smith J"), and context-aware "Type A" vs English article "Rent a Car".
+	for _, tc := range []struct {
+		a, b   string
+		minScr float64
+	}{
+		{"Кабель USB-C", "Кабель USBC", 0.88},
+		{"Кабель Type-C", "Кабель TypeC", 0.88},
+		{"J Smith", "Smith J", 0.90},
+		{"Rent a Car", "Rent a Car", 0.99},
+	} {
+		for _, opts := range []MatchOptions{ent, prod} {
+			sr := Score(tc.a, tc.b, opts)
+			if sr.Score < tc.minScr || sr.Breakdown.NumericPenalty != 0 {
+				t.Errorf("series positive (%q, %q): got %+v, want >= %.2f and NumericPenalty=0", tc.a, tc.b, sr, tc.minScr)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		a, b   string
+		maxScr float64
+	}{
+		{"Кабель USB Type A черный", "Кабель USB Type черный", 0.78},
+		{"USB Type A Cable", "USB Type C Cable", 0.70},
+		{"USB A", "USB C", 0.65},
+	} {
+		for _, opts := range []MatchOptions{ent, prod} {
+			sr := Score(tc.a, tc.b, opts)
+			if sr.Score >= tc.maxScr || sr.Breakdown.NumericPenalty == 0 {
+				t.Errorf("series negative (%q, %q): got %+v, want < %.2f with penalty", tc.a, tc.b, sr, tc.maxScr)
+			}
+		}
+	}
+
+	// P2 #1 & #2: Nested/unclosed parens, legal suffix in parens under product profile, and "про" after single digit.
+	if sr := Score(
+		"Московское государственное законодательное собрание",
+		"Московское государственное законодательное собрание ((МГЗС) Восток)",
+		ent,
+	); sr.Score >= 0.78 || sr.Breakdown.NumericPenalty == 0 {
+		t.Errorf("nested paren qualifier must be penalized, got %+v", sr)
+	}
+	if sr := Score("Государственное Собрание", "Государственное Собрание (Ил Тумэн", ent); sr.Score >= 0.75 || sr.Breakdown.NumericPenalty == 0 {
+		t.Errorf("unclosed paren qualifier must be penalized, got %+v", sr)
+	}
+	if sr := Score("Beta Association (GmbH)", "Beta Association", prod); sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("legal form in parens under product profile must not trigger paren penalty, got %+v", sr)
+	}
+	if sr := Score("Книга 2 про космос", "Книга 2 о космосе", ent); sr.Breakdown.NumericPenalty != 0 || sr.Score < 0.78 {
+		t.Errorf("preposition 'про' after single digit must not trigger modifier penalty, got %+v", sr)
+	}
+	if sr := Score("поко х7 про черный", "POCO X7 Pro черный", prod); sr.Score < 0.99 || sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("model code + 'про' + color must match without penalty, got %+v", sr)
+	}
+
+	// P1 #4: Bounded residual matching stays symmetric and fast on 16/32/64 differing tokens
+	// both in direct Score and in Index reranking.
+	for _, n := range []int{16, 32, 64} {
+		var ba, bb strings.Builder
+		ba.WriteString("brand")
+		bb.WriteString("brand")
+		for i := 0; i < n; i++ {
+			ba.WriteString(" tok")
+			ba.WriteByte(byte('a' + (i % 26)))
+			ba.WriteByte(byte('0' + (i / 10)))
+			ba.WriteByte(byte('0' + (i % 10)))
+			bb.WriteString(" tok")
+			bb.WriteByte(byte('a' + (i % 26)))
+			bb.WriteByte(byte('0' + (i / 10)))
+			bb.WriteByte(byte('0' + (i % 10)))
+			ba.WriteByte('x')
+			bb.WriteByte('y')
+		}
+		a, b := ba.String(), bb.String()
+		s1 := Score(a, b, prod)
+		s2 := Score(b, a, prod)
+		if math.Abs(s1.Score-s2.Score) > 1e-9 {
+			t.Errorf("long residual symmetry (n=%d): %.6f vs %.6f", n, s1.Score, s2.Score)
+		}
+		idx := BuildIndex([]string{b}, ProductIndexOptions())
+		hits := idx.Search(a, 1)
+		if len(hits) != 1 || math.Abs(hits[0].Score-s1.Score) > 1e-9 {
+			t.Errorf("long residual Index/Score parity (n=%d): hits=%+v want=%.6f", n, hits, s1.Score)
+		}
+	}
+
+	// Spelled acronym after 30+ shared tokens must cancel shared tokens before checking syllables.
+	{
+		shared := "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega north south east west central global"
+		posA, posB := shared+" BBC", shared+" Би-би-си"
+		negB := shared + " Би-пи-си"
+		for _, opts := range []MatchOptions{ent, prod} {
+			if sr := Score(posA, posB, opts); sr.Score < 0.99 || sr.Breakdown.ShortPenalty != 0 {
+				t.Errorf("long shared + BBC vs Би-би-си must match cleanly, got %+v", sr)
+			}
+			if sr := Score(posA, negB, opts); sr.Score >= 0.78 || sr.Breakdown.ShortPenalty == 0 {
+				t.Errorf("long shared + BBC vs Би-пи-си must be penalized, got %+v", sr)
+			}
+		}
+	}
+}

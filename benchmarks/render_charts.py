@@ -374,7 +374,7 @@ def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = N
     ver = (
         q_model.split()[1]
         if q_model.startswith("rufuzzy ") and len(q_model.split()) >= 2
-        else (wasm_ver or "0.4.2")
+        else (wasm_ver or "0.4.3")
     )
     wasm_bullet = (
         f"• WASM ({wasm_gz:.2f} МБ gz, v{wasm_ver})"

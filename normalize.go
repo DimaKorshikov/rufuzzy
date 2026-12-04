@@ -442,6 +442,43 @@ func Tokenize(s string, opts NormalizeOptions) []string {
 	return out
 }
 
+// tokenizeForCrossScript tokenizes s while preserving raw diacritics on entity words so
+// umlauts and háčeks inform phonetic projection, while still stripping legal forms whose
+// diacritic-folded spelling matches legalSuffixes/trailingLegalSuffixes when opts.FoldDiacritics
+// and opts.StripLegalSuffixes are enabled (e.g. "Газпрон Sàrl" -> "газпрон", matching Tokenize).
+func tokenizeForCrossScript(s string, opts NormalizeOptions) []string {
+	foldLegal := opts.FoldDiacritics
+	raw, rawHyphen := splitRawTokensWithHyphen(s, opts.StripDomainSuffixes)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	hyphs := make([]bool, 0, len(raw))
+	droppedPrev := false
+	for i, tok := range raw {
+		if opts.FixHomoglyphs {
+			tok = fixTokenHomoglyphs(tok)
+		} else {
+			tok = strings.ToLower(tok)
+		}
+		if !opts.KeepYo {
+			tok = strings.ReplaceAll(tok, "ё", "е")
+		}
+		if tok != "" {
+			hb := rawHyphen[i] && !droppedPrev && len(out) > 0
+			out = append(out, tok)
+			hyphs = append(hyphs, hb)
+			droppedPrev = false
+		} else {
+			droppedPrev = true
+		}
+	}
+	if opts.StripLegalSuffixes && len(out) > 1 {
+		out, _ = stripLegalTokensWithHyphenFold(out, hyphs, foldLegal)
+	}
+	return out
+}
+
 func tokenizeWithHyphen(s string, opts NormalizeOptions) ([]string, []bool) {
 	raw, rawHyphen := splitRawTokensWithHyphen(s, opts.StripDomainSuffixes)
 	if len(raw) == 0 {
@@ -472,7 +509,7 @@ func tokenizeWithHyphen(s string, opts NormalizeOptions) ([]string, []bool) {
 		}
 	}
 	if opts.StripLegalSuffixes && len(out) > 1 {
-		out, hyphs = stripLegalTokensWithHyphen(out, hyphs)
+		out, hyphs = stripLegalTokensWithHyphenFold(out, hyphs, false)
 	}
 	return out, hyphs
 }
@@ -495,7 +532,13 @@ func tokenHasLetter(s string) bool {
 	return false
 }
 
-func stripLegalTokensWithHyphen(toks []string, hyphs []bool) ([]string, []bool) {
+func stripLegalTokensWithHyphenFold(toks []string, hyphs []bool, foldLegal bool) ([]string, []bool) {
+	legalKey := func(tok string) string {
+		if foldLegal {
+			return foldStringDiacritics(tok)
+		}
+		return tok
+	}
 	cur := make([]string, len(toks))
 	copy(cur, toks)
 	curH := make([]bool, len(hyphs))
@@ -504,7 +547,7 @@ func stripLegalTokensWithHyphen(toks []string, hyphs []bool) ([]string, []bool) 
 	// 1. Iteratively strip trailing ambiguous 2-letter legal forms (e.g. "Bosch GmbH & Co. KG",
 	// "Siemens AG") only when preceded by a non-numeric token and an alphabetic token remains.
 	for len(cur) > 1 {
-		last := cur[len(cur)-1]
+		last := legalKey(cur[len(cur)-1])
 		if _, isTrail := trailingLegalSuffixes[last]; !isTrail {
 			break
 		}
@@ -532,7 +575,7 @@ func stripLegalTokensWithHyphen(toks []string, hyphs []bool) ([]string, []bool) 
 		filteredH := make([]bool, 0, len(cur))
 		droppedPrev := false
 		for i, tok := range cur {
-			if _, isLegal := legalSuffixes[tok]; !isLegal {
+			if _, isLegal := legalSuffixes[legalKey(tok)]; !isLegal {
 				hb := curH[i] && !droppedPrev && len(filtered) > 0
 				filtered = append(filtered, tok)
 				filteredH = append(filteredH, hb)
@@ -549,7 +592,7 @@ func stripLegalTokensWithHyphen(toks []string, hyphs []bool) ([]string, []bool) 
 
 	// 3. One final trailing pass for forms revealed after stripping middle tokens (e.g. "Co. Ltd.").
 	for len(cur) > 1 {
-		last := cur[len(cur)-1]
+		last := legalKey(cur[len(cur)-1])
 		if _, isTrail := trailingLegalSuffixes[last]; !isTrail {
 			break
 		}

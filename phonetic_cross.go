@@ -37,8 +37,7 @@ func CrossScriptKeys(s string) []string {
 // CrossScriptKeysWithOptions returns 1..N compact cross-script phonetic keys for s respecting
 // opts (while keeping raw diacritics prior to phonetic projection so umlauts and háčeks inform sound).
 func CrossScriptKeysWithOptions(s string, opts NormalizeOptions) []string {
-	opts.FoldDiacritics = false
-	toks := Tokenize(s, opts)
+	toks := tokenizeForCrossScript(s, opts)
 	if len(toks) == 0 {
 		return nil
 	}
@@ -174,7 +173,7 @@ func crossCyrillicPrimary(norm string) string {
 				r2 := rs[i+1]
 				matched := true
 				switch {
-				case (r == 'д' && (r2 == 'ж' || r2 == 'з' || r2 == 'с' || r2 == 'ц')) || (r == 'т' && r2 == 'с'):
+				case (r == 'д' && (r2 == 'ж' || r2 == 'з' || r2 == 'с' || r2 == 'ц')) || (r == 'т' && (r2 == 'с' || r2 == 'ч')):
 					writeKey("C")
 				case r == 'к' && r2 == 'с':
 					writeKey("KS")
@@ -273,8 +272,12 @@ func crossCyrillicToken(tok string) []string {
 		if i+1 < n {
 			pair := string(rs[i : i+2])
 			switch pair {
-			case "дж", "дз", "тс", "дс", "дц":
+			case "дж", "дз", "дц", "тч":
 				addOpts("C")
+				i++
+				continue
+			case "дс", "тс":
+				addOpts("C", "TS")
 				i++
 				continue
 			case "кс":
@@ -293,7 +296,11 @@ func crossCyrillicToken(tok string) []string {
 				addOpts("AI", "I")
 				i++
 				continue
-			case "ау", "оу":
+			case "ау":
+				addOpts("AU")
+				i++
+				continue
+			case "оу":
 				addOpts("AU", "A")
 				i++
 				continue
@@ -334,7 +341,11 @@ func crossCyrillicToken(tok string) []string {
 		case 'ц', 'ч':
 			addOpts("C")
 		case 'х':
-			addOpts("H")
+			if (i == 0 && i+1 < n && unicode.IsDigit(rs[i+1])) || n == 1 {
+				addOpts("H", "KS")
+			} else {
+				addOpts("H")
+			}
 		case 'л':
 			addOpts("L")
 		case 'м':
@@ -353,7 +364,183 @@ func crossCyrillicToken(tok string) []string {
 	return dedupCompressed(branches, maxTokenCrossVariants)
 }
 
+func isPronounceableEnOnset(c1, c2 rune) bool {
+	switch c1 {
+	case 'b', 'p', 'f', 'g':
+		return c2 == 'l' || c2 == 'r'
+	case 'c':
+		return c2 == 'h' || c2 == 'l' || c2 == 'r'
+	case 'd':
+		return c2 == 'r' || c2 == 'w'
+	case 'k':
+		return c2 == 'h' || c2 == 'n' || c2 == 'r' || c2 == 'l'
+	case 's':
+		return c2 == 'c' || c2 == 'h' || c2 == 'k' || c2 == 'l' || c2 == 'm' || c2 == 'n' || c2 == 'p' || c2 == 'q' || c2 == 't' || c2 == 'v' || c2 == 'w'
+	case 't':
+		return c2 == 'h' || c2 == 'r' || c2 == 'w'
+	case 'w':
+		return c2 == 'h' || c2 == 'r'
+	case 'z':
+		return c2 == 'h' || c2 == 'v'
+	}
+	return false
+}
+
+func isPronounceableEnCoda(c1, c2 rune) bool {
+	if c1 == c2 {
+		return c1 == 'l' || c1 == 's' || c1 == 'f' || c1 == 'n' || c1 == 'd' || c1 == 'g' || c1 == 'p' || c1 == 'z'
+	}
+	switch c1 {
+	case 'c':
+		return c2 == 'k' || c2 == 't' || c2 == 'h'
+	case 'f':
+		return c2 == 't'
+	case 'l':
+		return c2 == 'd' || c2 == 'f' || c2 == 'k' || c2 == 'm' || c2 == 'p' || c2 == 't' || c2 == 's'
+	case 'm':
+		return c2 == 'p' || c2 == 's'
+	case 'n':
+		return c2 == 'd' || c2 == 'g' || c2 == 'k' || c2 == 't' || c2 == 's' || c2 == 'c'
+	case 'p':
+		return c2 == 't' || c2 == 's'
+	case 'r':
+		return c2 == 'b' || c2 == 'c' || c2 == 'd' || c2 == 'f' || c2 == 'g' || c2 == 'k' || c2 == 'l' || c2 == 'm' || c2 == 'n' || c2 == 'p' || c2 == 's' || c2 == 't'
+	case 's':
+		return c2 == 'k' || c2 == 'p' || c2 == 't' || c2 == 'h'
+	case 't':
+		return c2 == 'h' || c2 == 's'
+	case 'w':
+		return c2 == 'n' || c2 == 'l'
+	}
+	return false
+}
+
+// isLatinAcronym reports whether a short pure-ASCII Latin letter token (2..5 letters)
+// has a consonant-only or phonotactically unpronounceable acronym shape (e.g. "rgb", "bbk",
+// "tcl", "lcd", "nfc", "cms", "wrx", "dji", "hdmi", "ibm", "usb", "amd", "cpu", "gpu",
+// "atx", "ufc", "espn") rather than an ordinary pronounceable word ("cat", "pro", "and", "sky").
+func isLatinAcronym(rs []rune) bool {
+	n := len(rs)
+	if n < 2 || n > 5 {
+		return false
+	}
+	vowels := 0
+	vowelIdx := -1
+	for i, r := range rs {
+		if r < 'a' || r > 'z' {
+			return false
+		}
+		if r == 'a' || r == 'e' || r == 'i' || r == 'o' || r == 'u' || r == 'y' {
+			vowels++
+			vowelIdx = i
+		}
+	}
+	if vowels == 0 {
+		return true
+	}
+	if vowels > 1 || n < 3 {
+		return false
+	}
+	if vowelIdx == n-1 {
+		if n >= 4 {
+			if n == 4 {
+				s3 := string(rs[:3])
+				if s3 == "str" || s3 == "spr" || s3 == "scr" || s3 == "spl" || s3 == "sch" || s3 == "shr" || s3 == "thr" {
+					return false
+				}
+			}
+			return true
+		}
+		return !isPronounceableEnOnset(rs[0], rs[1])
+	}
+	if vowelIdx == 0 {
+		if n == 4 && (rs[3] == 's' || rs[3] == 't' || rs[3] == 'd' || rs[3] == 'h') && isPronounceableEnCoda(rs[1], rs[2]) {
+			return false
+		}
+		if n >= 4 {
+			return true
+		}
+		return !isPronounceableEnCoda(rs[1], rs[2])
+	}
+	return false
+}
+
+// latinLetterSpelledKey returns the compact unified phonetic key of the Russian letter-by-letter
+// pronunciation of an ASCII Latin letter ('a'..'z'). Letters whose Russian reading is multi-word
+// ('w' -> "дабл-ю") return "" so callers skip spelled expansion.
+func latinLetterSpelledKey(r rune) string {
+	switch r {
+	case 'a':
+		return "AI"
+	case 'b':
+		return "PI"
+	case 'c':
+		return "SI"
+	case 'd':
+		return "TI"
+	case 'e':
+		return "I"
+	case 'f':
+		return "IF"
+	case 'g':
+		return "CI"
+	case 'h':
+		return "AIC"
+	case 'i':
+		return "AI"
+	case 'j':
+		return "CI"
+	case 'k':
+		return "KAI"
+	case 'l':
+		return "IL"
+	case 'm':
+		return "IM"
+	case 'n':
+		return "IN"
+	case 'o':
+		return "A"
+	case 'p':
+		return "PI"
+	case 'q':
+		return "KU"
+	case 'r':
+		return "IR"
+	case 's':
+		return "IS"
+	case 't':
+		return "TI"
+	case 'u':
+		return "U"
+	case 'v':
+		return "FI"
+	case 'x':
+		return "IKS"
+	case 'y':
+		return "UAI"
+	case 'z':
+		return "SIT"
+	}
+	return ""
+}
+
+func latinAcronymSpelledKey(rs []rune) string {
+	var b strings.Builder
+	b.Grow(len(rs) * 3)
+	for _, r := range rs {
+		k := latinLetterSpelledKey(r)
+		if k == "" {
+			return ""
+		}
+		b.WriteString(k)
+	}
+	return compressASCII(b.String())
+}
+
 func crossLatinToken(tok string) []string {
+	if tok == "one" {
+		return []string{"AN", "FAN", "UAN"}
+	}
 	rs := []rune(tok)
 	branches := []string{""}
 	addOpts := func(opts ...string) {
@@ -361,6 +548,7 @@ func crossLatinToken(tok string) []string {
 	}
 
 	n := len(rs)
+	isAcro := isLatinAcronym(rs)
 	for i := 0; i < n; i++ {
 		r := rs[i]
 		if unicode.IsDigit(r) {
@@ -392,7 +580,12 @@ func crossLatinToken(tok string) []string {
 			s3 := string(rs[i : i+3])
 			switch s3 {
 			case "sch":
-				addOpts("Z")
+				// English/Greek "sch" before vowel (school -> скул, scheme -> ским) vs German "sch" -> Z (Bosch, Scholl)
+				if i+3 < n && isLatVowel(rs[i+3]) {
+					addOpts("Z", "SK")
+				} else {
+					addOpts("Z")
+				}
 				i += 2
 				continue
 			case "tch", "dge":
@@ -469,21 +662,42 @@ func crossLatinToken(tok string) []string {
 				i++
 				continue
 			case "wh":
-				addOpts("F")
+				addOpts("F", "U")
 				i++
 				continue
 			case "wr":
-				addOpts("R")
-				i++
-				continue
-			case "ts", "tz", "dz":
+				// Silent English initial/pre-vocalic 'w' (write, wrap); preserve 'w' in consonant acronyms (wrx, wr).
+				if i+2 < n && isLatVowel(rs[i+2]) {
+					addOpts("R")
+					i++
+					continue
+				}
+			case "kn":
+				// Silent English word-initial 'k' (knight -> найт, knit -> нит); keep KN primary for German brands (Knorr, Knauf).
+				if i == 0 && i+2 < n && isLatVowel(rs[i+2]) {
+					addOpts("KN", "N")
+					i++
+					continue
+				}
+			case "ts", "dz", "ds":
 				addOpts("C")
 				i++
 				continue
-			case "dg", "dj":
+			case "tz":
+				addOpts("C", "TS")
+				i++
+				continue
+			case "dj":
 				addOpts("C")
 				i++
 				continue
+			case "dg":
+				// English "dg" -> /dʒ/ (C) only before a front vowel (gadget, bridge, budget), not before a/o/u (Edgar).
+				if i+2 < n && isFrontVowel(rs[i+2]) {
+					addOpts("C")
+					i++
+					continue
+				}
 			case "nj":
 				// Slavic Gorenje -> N; English/Japanese Ninja -> NC
 				addOpts("N", "NC")
@@ -494,26 +708,38 @@ func crossLatinToken(tok string) []string {
 				i++
 				continue
 			case "ng":
-				// Retain NK for Russian transcriptions like Samsung/Kingston and add N for Chinese/English final -ng
-				if i+2 == n || (i+2 < n && !isLatVowel(rs[i+2])) {
-					addOpts("NK", "N")
-				} else {
-					addOpts("NK")
+				// Word-final "-nge" (range, monge, orange, lounge, change) is always palatalized
+				// /ndʒ/ (NC) or French /nʒ/ (NZ), never hard /ŋg/, so keep both NC and NZ in the
+				// top 2 keys indexed by crossGramIdx. Before other front vowels (finger, messenger)
+				// fall through to n -> N + g -> K|C|Z; elsewhere retain NK (and final/pre-consonantal N).
+				if i+3 == n && rs[i+2] == 'e' {
+					addOpts("NC", "NZ", "NK")
+					i++
+					continue
 				}
-				i++
-				continue
+				if !(i+2 < n && isFrontVowel(rs[i+2])) {
+					if i+2 == n || (i+2 < n && !isLatVowel(rs[i+2])) {
+						addOpts("NK", "N")
+					} else {
+						addOpts("NK")
+					}
+					i++
+					continue
+				}
 			case "cs":
 				addOpts("KS", "C")
 				i++
 				continue
 			case "cc":
-				if i+2 < n && isFrontVowel(rs[i+2]) {
-					addOpts("C", "K")
-				} else {
-					addOpts("K")
+				if !isAcro {
+					if i+2 < n && isFrontVowel(rs[i+2]) {
+						addOpts("C", "K")
+					} else {
+						addOpts("K")
+					}
+					i++
+					continue
 				}
-				i++
-				continue
 			case "ee", "ie":
 				addOpts("I")
 				i++
@@ -526,12 +752,23 @@ func crossLatinToken(tok string) []string {
 				addOpts("U")
 				i++
 				continue
-			case "au", "aw":
+			case "au":
 				addOpts("AU", "A")
 				i++
 				continue
+			case "aw":
+				if i+2 == n || !isLatVowel(rs[i+2]) {
+					addOpts("AU", "A")
+					i++
+					continue
+				}
 			case "eu":
-				addOpts("I", "U")
+				// Word-initial "eu-" is routinely transcribed as "ев-/эв-" in Russian (Euro -> Евро, Eurasia -> Евразия).
+				if i == 0 {
+					addOpts("I", "IF", "U")
+				} else {
+					addOpts("I", "U")
+				}
 				i++
 				continue
 			case "ai", "ay", "ei", "ey":
@@ -627,12 +864,19 @@ func crossLatinToken(tok string) []string {
 			addOpts("K")
 		case 'c':
 			if i+1 < n && isFrontVowel(rs[i+1]) {
-				addOpts("S", "C")
+				if rs[i+1] == 'e' && i+2 < n && rs[i+2] == 'r' {
+					addOpts("S", "C", "K")
+				} else {
+					addOpts("S", "C")
+				}
+			} else if isAcro {
+				// Consonant-heavy Latin acronyms (LCD -> лсд, NFC -> нфс, CMS -> смс, CBD -> сбд, DCD -> дсд)
+				addOpts("K", "S")
 			} else {
 				addOpts("K")
 			}
 		case 'g', 'ğ', 'ĝ', 'ġ', 'ģ':
-			if i+1 < n && isFrontVowel(rs[i+1]) {
+			if (i+1 < n && isFrontVowel(rs[i+1])) || isAcro {
 				addOpts("K", "C", "Z")
 			} else {
 				addOpts("K")
@@ -652,8 +896,11 @@ func crossLatinToken(tok string) []string {
 			if i == 0 && i+1 < n && (rs[i+1] == 't' || rs[i+1] == 'p' || rs[i+1] == 'k') {
 				// German/Czech initial st-/sp-/sk- (Stihl -> Штиль, Skoda -> Шкода)
 				addOpts("S", "Z")
-			} else if i == n-1 && n >= 4 && rs[i-1] == 'e' {
-				// French silent final -s (Yves -> Ив, Louis -> Луи)
+			} else if i == 0 && i+2 < n && rs[i+1] == 'u' && (rs[i+2] == 'g' || rs[i+2] == 'r') {
+				// English initial palatalized su- (sugar -> шуга, sure -> шуа)
+				addOpts("S", "Z")
+			} else if i == n-1 && ((n >= 4 && rs[i-1] == 'e') || (n >= 5 && rs[i-1] == 'i')) {
+				// French silent final -s (Yves -> Ив, Louis -> Луи, Paris -> Пари)
 				addOpts("S", "")
 			} else {
 				addOpts("S")
@@ -661,9 +908,18 @@ func crossLatinToken(tok string) []string {
 		case 'z':
 			addOpts("S", "C")
 		case 'x':
-			if i == 0 {
+			if (i == 0 && i+1 < n && unicode.IsDigit(rs[i+1])) || n == 1 {
+				// Alphanumeric model/brand code ("X5" <-> "Х5", "X7" <-> "Х7", "X-Trail" <-> "Х-Трейл")
+				addOpts("KS", "H")
+			} else if i == 0 && i+1 < n && !isLatVowel(rs[i+1]) {
+				// Consonant-following initial x- (Xbox -> хбокс/иксбокс, Xray -> хрей, Xros -> хрос)
+				addOpts("KS", "H", "IKS")
+			} else if i == 0 {
 				// Chinese pinyin initial 'x' (Xiaomi -> Сяоми / Ксяоми / Шаоми)
 				addOpts("S", "KS", "Z")
+			} else if isAcro {
+				// Visual/code acronym x -> H (WRX -> врх, CMX -> смх, ATX -> атх, MTX -> мтх, XL -> хл)
+				addOpts("KS", "H")
 			} else if i == n-1 && isLatVowel(rs[i-1]) {
 				// French/Romance word-final -x after a vowel (Chamonix, Croix, Max)
 				addOpts("KS", "S")
@@ -672,8 +928,19 @@ func crossLatinToken(tok string) []string {
 				addOpts("KS")
 			}
 		case 'h':
-			// Silent 'h' in Honor/Grohe/Stihl/Rehau/Liebherr vs pronounced 'h' in Hyundai/Huawei/Haier
-			addOpts("H", "")
+			// Silent 'h' occurs word-initially (Honor, Hermes), word-finally (Sarah, Utah),
+			// in final "-he" (Grohe), as lengthening 'h' before sonorants l/m/n/r (Stihl, Kohl,
+			// Lehmann, Bahnhof), or after a consonant (Liebherr, Sennheiser).
+			// Intervocalic medial 'h' (VALEHINO, Yamaha) and 'h' before stops (progoroduhta) stay 'H'.
+			silentH := i == 0 || i == n-1 ||
+				(i+1 == n-1 && rs[i+1] == 'e') ||
+				(i > 0 && !isLatVowel(rs[i-1])) ||
+				(i+1 < n && (rs[i+1] == 'l' || rs[i+1] == 'm' || rs[i+1] == 'n' || rs[i+1] == 'r'))
+			if silentH {
+				addOpts("H", "")
+			} else {
+				addOpts("H")
+			}
 		case 'l':
 			addOpts("L")
 		case 'm':
@@ -689,7 +956,19 @@ func crossLatinToken(tok string) []string {
 		}
 	}
 
-	return dedupCompressed(branches, maxTokenCrossVariants)
+	out := dedupCompressed(branches, maxTokenCrossVariants)
+	if n == 1 || isAcro {
+		if spelled := latinAcronymSpelledKey(rs); spelled != "" {
+			if !containsToken(out, spelled) {
+				if len(out) < maxTokenCrossVariants {
+					out = append(out, spelled)
+				} else {
+					out[maxTokenCrossVariants-1] = spelled
+				}
+			}
+		}
+	}
+	return out
 }
 
 func crossMixedToken(tok string) []string {
@@ -987,7 +1266,15 @@ func phoneticTokenSetSim(ta, tb []string) float64 {
 		unmatchedLen = 0
 	}
 	const unmatchedPenalty = 0.25
-	return matchedMass / (baseMass + unmatchedPenalty*unmatchedLen)
+	sim := matchedMass / (baseMass + unmatchedPenalty*unmatchedLen)
+	// When one side carries 2+ extra tokens on a 3+ word name (e.g. "Вашингтон" vs
+	// "The Washington Post", "Нью-Йорк" vs "The New York Times"), smoothly compress scores
+	// above 0.70 so partial subset matches stay below the 0.80 match threshold while
+	// preserving full Top-5 retrieval ranking for partial translations and aliases.
+	if max(na, nb) >= 3 && max(na, nb)-min(na, nb) >= 2 && sim > 0.70 {
+		sim = 0.70 + 0.30*(sim-0.70)
+	}
+	return sim
 }
 
 func isPhonVowel(ch byte) bool {
@@ -1015,9 +1302,6 @@ func phonSubCost(x, y byte) float64 {
 
 func phonInsDelCost(ch byte) float64 {
 	if isPhonVowel(ch) {
-		return 0.55
-	}
-	if ch == 'H' {
 		return 0.55
 	}
 	return 1.0

@@ -260,6 +260,21 @@ label	slice	query	target	note
 1	cross_script	Макитa	Макита	mixed_script_homoglyph
 1	cross_script	джабра	Jabra	cross_j_dzh
 1	cross_script	джаноме	Janome	cross_j_dzh
+1	cross_script	чехол на поко х7 про	Чехол на POCO X7 Pro	cross_cyr_modifier_pro
+1	cross_script	Х5 group	X5 Group	cross_cyr_x_digit
+1	cross_script	БМВ Х5	BMW X5	cross_cyr_x_digit_brand
+1	cross_script	эрджиби	RGB	cross_acronym_spelled
+1	cross_script	диджиай	DJI	cross_acronym_spelled
+1	cross_script	эйчдиэмай	HDMI	cross_acronym_spelled
+1	cross_script	бибикей	BBK	cross_acronym_spelled
+1	cross_script	тисиэл	TCL	cross_acronym_spelled
+1	cross_script	кидс	Kids	cross_en_ds_ending
+1	cross_script	эдгар	Edgar	cross_en_hard_dg
+1	cross_script	уайт	White	cross_en_wh_u
+1	cross_script	евро	Euro	cross_eu_ev
+1	cross_script	луи	Louis	cross_french_silent_is
+1	cross_script	ватч	Watch	cross_en_tch_ru
+1	cross_script	врх	WRX	cross_acronym_code_x
 # --- 4. multi_word_orgs: юрсуффиксы, кавычки, перестановки слов ---
 1	multi_word_orgs	ООО «ТехноМир»	Техномир	legal_ru_quotes
 1	multi_word_orgs	Техномир ООО	ООО "ТехноМир"	legal_word_order
@@ -338,6 +353,8 @@ label	slice	query	target	note
 1	sku_and_units	Фильтр Аквафор DWM 102 S	Фильтр Аквафор DWM102S	sku_space_suffix_1letter
 1	sku_and_units	Atvel F 16	Atvel F16	sku_1letter_space_2digit
 1	sku_and_units	TP-Link Archer C 50	TP-Link Archer C50	sku_1letter_space_2digit
+1	sku_and_units	Чехол для смартфона POCO	Чехол на смартфон POCO	prep_dlya_na_same_head
+1	sku_and_units	айфон 15 про макс	iPhone 15 Pro Max	cyr_model_modifiers
 # --- 6. hard_negative: ложные друзья, короткие пары и ловушки чисел/моделей/ролей ---
 0	hard_negative	омск	томск	short_confusable_inbox
 0	hard_negative	Bosch	Boss	short_confusable_inbox
@@ -431,3 +448,20 @@ label	slice	query	target	note
 0	hard_negative	Metro	Метео	cross_short_skeleton_mismatch
 0	hard_negative	чехлы Samsung Galaxy	планшеты Samsung Galaxy	role_plural_category_diff
 0	hard_negative	задвоить	задушить	paronym_distinct_root
+0	hard_negative	realme P	Realme B	series_letter_diff
+0	hard_negative	Samsung Galaxy A	Samsung Galaxy S	series_letter_diff
+0	hard_negative	Аэрогриль DEMIAND Duos	Аэрогриль Demiand Sanders	residual_brand_lineup_diff
+0	hard_negative	Аэрогриль Xiaomi Dual Zone Air Fryer	Аэрогриль Xiaomi Smart Air Fryer	residual_model_qualifier_diff
+0	hard_negative	Наручные часы SHOCK G-Shock	Наручные часы Souvenirclock	residual_brand_long_prefix
+0	hard_negative	Чехол для смартфона POCO	Чехол для смартфона Nike	residual_brand_category_prefix
+0	hard_negative	Telegram-канал	Telegram	role_media_channel_asymmetric
+0	hard_negative	Telegram-канал Baza	Telegram-канал	role_media_extra_name
+0	hard_negative	The Washington Post	Вашингтон	cross_multiword_media_vs_city
+0	hard_negative	progoroduhta.ru	прокуратура	cross_long_consonant_mismatch
+0	hard_negative	Государственное Собрание	Государственное Собрание (Ил Тумэн)	paren_regional_qualifier
+0	hard_negative	ваулина	VALEHINO	cross_medial_h_and_au
+0	hard_negative	gt	сити	cross_short_spelled_acronym_fp
+0	hard_negative	bb	пепе	cross_short_acronym_voicing_fp
+0	hard_negative	dc	тиси	cross_short_acronym_voicing_fp
+0	hard_negative	Телеграм-канал	Telegram-канал RT	role_media_cross_script_extra
+0	hard_negative	Северный региональный научный центр (СРНЦ)	Северный региональный научный центр (СРНЦ) (London)	paren_shared_acronym_extra_qualifier

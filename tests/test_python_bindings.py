@@ -61,10 +61,10 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertEqual(info["library_version"], rufuzzy.__version__)
         self.assertEqual(info["abi_version"], 1)
         self.assertEqual(info["index_schema_version"], 1)
-        self.assertEqual(info["phonetic_rules_version"], 6)
+        self.assertEqual(info["phonetic_rules_version"], 7)
         self.assertGreater(info["capabilities"], 0)
 
-        checked = check_version(min_version="0.4.2", expected_abi=1, expected_schema=1, expected_rules=6)
+        checked = check_version(min_version="0.4.3", expected_abi=1, expected_schema=1, expected_rules=7)
         self.assertEqual(checked["library_version"], info["library_version"])
 
         with self.assertRaises(RuFuzzyVersionError):
@@ -85,7 +85,7 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertGreaterEqual(s_cross.score, 0.99)
         self.assertTrue(s_cross.breakdown.cross_script_pair)
 
-        # v0.3.0 / v0.4.0 / v0.4.1 / v0.4.2 SKU compaction, cross-script & guard cases via score_batch
+        # v0.3.0 / v0.4.0 / v0.4.1 / v0.4.2 / v0.4.3 SKU compaction, cross-script & guard cases via score_batch
         pairs = [
             ("P-6000", "P6000"),
             ("BM-2300W", "BM2300W"),
@@ -113,6 +113,17 @@ class TestNativePythonBindings(unittest.TestCase):
             ("detector404.ru", "Detector404"),
             ("dzen.ru", "Дзен"),
             ("Триколор ТВ", "Tricolor TV"),
+            ("realme P", "Realme B"),
+            ("Чехол для смартфона POCO", "Чехол для смартфона Nike"),
+            ("Чехол для смартфона POCO", "Чехол на смартфон POCO"),
+            ("чехол на поко х7 про", "Чехол на POCO X7 Pro"),
+            ("Telegram-канал", "Telegram"),
+            ("Telegram-канал Baza", "Telegram-канал"),
+            ("The Washington Post", "Вашингтон"),
+            ("progoroduhta.ru", "прокуратура"),
+            ("Государственное Собрание", "Государственное Собрание (Ил Тумэн)"),
+            ("Х5 group", "X5 Group"),
+            ("ваулина", "VALEHINO"),
         ]
         batch = eng.score_batch(pairs, profile="product", workers=4)
         self.assertEqual(len(batch), len(pairs))
@@ -142,6 +153,17 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertAlmostEqual(batch[23].score, 1.0, places=4)
         self.assertAlmostEqual(batch[24].score, 1.0, places=4)
         self.assertAlmostEqual(batch[25].score, 1.0, places=4)
+        self.assertLess(batch[26].score, 0.70)
+        self.assertLess(batch[27].score, 0.70)
+        self.assertGreater(batch[28].score, 0.82)
+        self.assertAlmostEqual(batch[29].score, 1.0, places=4)
+        self.assertLess(batch[30].score, 0.70)
+        self.assertLess(batch[31].score, 0.72)
+        self.assertLess(batch[32].score, 0.78)
+        self.assertLess(batch[33].score, 0.72)
+        self.assertLess(batch[34].score, 0.72)
+        self.assertAlmostEqual(batch[35].score, 1.0, places=4)
+        self.assertLess(batch[36].score, 0.76)
 
         with self.assertRaises(ValueError):
             eng.normalize("bad\x00nul")
