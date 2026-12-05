@@ -1,20 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 599" width="960" height="599" role="img" aria-label="Качество поиска по названиям и задержка на 200 тыс. строк">
-<title>Качество поиска по названиям и задержка на 200 тыс. строк</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 599" width="960" height="599" role="img" aria-label="Качество поиска по названиям и задержка на 200 тыс. строк (rufuzzy v0.5.1)">
+<title>Качество поиска по названиям и задержка на 200 тыс. строк (rufuzzy v0.5.1)</title>
 <rect width="960" height="599" rx="14" fill="#14171A" stroke="#2F353B" stroke-width="1"/>
 <text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16.8" font-weight="700" fill="#E7E3DA">Качество поиска по названиям и задержка на 200 тыс. строк</text>
 <text x="28" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.1" fill="#969B97">Изолированные процессы · Golden (455 пар) + Wikidata CC0 (1748 test EN↔RU, 0 утечек Q-ID) + Yandex Geo Reviews MIT (200k)</text>
 <rect x="644" y="15" width="292" height="26" rx="13" fill="#192B22" stroke="#77B390" stroke-opacity="0.35"/>
-<text x="790" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#77B390">v0.4.3 · WD 91.7% · Golden FPR 0.0%</text>
+<text x="790" y="32" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#77B390">v0.5.1 · 1.47 мс · WD 91.7%</text>
 <text x="28" y="86" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">ИНСТРУМЕНТ</text>
 <text x="222" y="86" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">GOLDEN R@5 (5 срезов)</text>
 <text x="468" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">EN↔RU</text>
 <text x="556" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">WD RU→EN</text>
 <text x="650" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">GOLDEN FPR</text>
-<text x="768" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k p50*</text>
-<text x="884" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k Пик RSS*</text>
+<text x="768" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k p50</text>
+<text x="884" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.1" font-weight="700" fill="#969B97">200k Пик RSS</text>
 <line x1="24" y1="96" x2="936" y2="96" stroke="#2F353B" stroke-width="1"/>
 <rect x="20" y="100" width="920" height="31" rx="8" fill="#332119"/>
-<text x="28" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#DF7E58">rufuzzy 0.4.3 (Index)</text>
+<text x="28" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#DF7E58">rufuzzy 0.5.1 (Index)</text>
 <rect x="222" y="108" width="172" height="17" rx="4" fill="#24292E"/>
 <rect x="222" y="108" width="170.5" height="17" rx="4" fill="#DF7E58"/>
 <text x="385.5" y="120" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#FFFFFF">99.1%</text>
@@ -24,10 +24,10 @@
 <text x="556" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">91.7%</text>
 <rect x="620" y="106" width="60" height="21" rx="10.5" fill="#192B22"/>
 <text x="650" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">0.0%</text>
-<text x="768" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">1.2 мс*</text>
-<text x="884" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">74 МБ*</text>
+<text x="768" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">1.5 мс</text>
+<text x="884" y="120" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">80 МБ</text>
 <rect x="20" y="133" width="920" height="31" rx="8" fill="#1B2A35" fill-opacity="0.65"/>
-<text x="28" y="153" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#74A3C2">rufuzzy 0.4.3 (MatchTopK)</text>
+<text x="28" y="153" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#74A3C2">rufuzzy 0.5.1 (MatchTopK)</text>
 <rect x="222" y="141" width="172" height="17" rx="4" fill="#24292E"/>
 <rect x="222" y="141" width="172.0" height="17" rx="4" fill="#74A3C2"/>
 <text x="387.0" y="153" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.2" font-weight="700" fill="#FFFFFF">100.0%</text>
@@ -49,7 +49,7 @@
 <text x="556" y="186" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">87.6%</text>
 <rect x="620" y="172" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="186" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">42.2%</text>
-<text x="768" y="186" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">11.1 мс</text>
+<text x="768" y="186" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">16.6 мс</text>
 <text x="884" y="186" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">81 МБ</text>
 <rect x="20" y="199" width="920" height="31" rx="6" fill="#1B1F23" fill-opacity="0.6"/>
 <text x="28" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">RapidFuzz WRatio</text>
@@ -62,7 +62,7 @@
 <text x="556" y="219" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">0.7%</text>
 <rect x="620" y="205" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="219" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">45.9%</text>
-<text x="768" y="219" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">487 мс</text>
+<text x="768" y="219" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">735 мс</text>
 <text x="884" y="219" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">87 МБ</text>
 <text x="28" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">RapidFuzz ratio</text>
 <rect x="222" y="240" width="172" height="17" rx="4" fill="#24292E"/>
@@ -74,7 +74,7 @@
 <text x="556" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">1.5%</text>
 <rect x="620" y="238" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">40.4%</text>
-<text x="768" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">25.6 мс</text>
+<text x="768" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">150 мс</text>
 <text x="884" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">86 МБ</text>
 <rect x="20" y="265" width="920" height="31" rx="6" fill="#1B1F23" fill-opacity="0.6"/>
 <text x="28" y="285" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">RapidFuzz Damerau-Lev</text>
@@ -87,7 +87,7 @@
 <text x="556" y="285" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">2.2%</text>
 <rect x="620" y="271" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="285" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">33.0%</text>
-<text x="768" y="285" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">318 мс</text>
+<text x="768" y="285" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">895 мс</text>
 <text x="884" y="285" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">86 МБ</text>
 <text x="28" y="318" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">RapidFuzz Jaro-Winkler</text>
 <rect x="222" y="306" width="172" height="17" rx="4" fill="#24292E"/>
@@ -99,8 +99,8 @@
 <text x="556" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">1.2%</text>
 <rect x="620" y="304" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">60.6%</text>
-<text x="768" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">26.1 мс</text>
-<text x="884" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">86 МБ</text>
+<text x="768" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">45.5 мс</text>
+<text x="884" y="318" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">87 МБ</text>
 <rect x="20" y="331" width="920" height="31" rx="6" fill="#1B1F23" fill-opacity="0.6"/>
 <text x="28" y="351" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">jellyfish Jaro-Winkler</text>
 <rect x="222" y="339" width="172" height="17" rx="4" fill="#24292E"/>
@@ -112,8 +112,8 @@
 <text x="556" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">1.1%</text>
 <rect x="620" y="337" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">60.6%</text>
-<text x="768" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">252 мс</text>
-<text x="884" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">78 МБ</text>
+<text x="768" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">428 мс</text>
+<text x="884" y="351" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">79 МБ</text>
 <text x="28" y="384" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">thefuzz WRatio (v0.22)</text>
 <rect x="222" y="372" width="172" height="17" rx="4" fill="#24292E"/>
 <rect x="222" y="372" width="93.9" height="17" rx="4" fill="#485058"/>
@@ -124,8 +124,8 @@
 <text x="556" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">0.8%</text>
 <rect x="620" y="370" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">45.9%</text>
-<text x="768" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">915 мс</text>
-<text x="884" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">129 МБ</text>
+<text x="768" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">1265 мс</text>
+<text x="884" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">128 МБ</text>
 <rect x="20" y="397" width="920" height="31" rx="6" fill="#1B1F23" fill-opacity="0.6"/>
 <text x="28" y="417" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">difflib (pure Python)</text>
 <rect x="222" y="405" width="172" height="17" rx="4" fill="#24292E"/>
@@ -137,7 +137,7 @@
 <text x="556" y="417" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">2.8%</text>
 <rect x="620" y="403" width="60" height="21" rx="10.5" fill="#381E1B"/>
 <text x="650" y="417" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">40.4%</text>
-<text x="768" y="417" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">3404 мс</text>
+<text x="768" y="417" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">6510 мс</text>
 <text x="884" y="417" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">94 МБ</text>
 <text x="28" y="450" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">RuMetaphone (2002)</text>
 <rect x="222" y="438" width="172" height="17" rx="4" fill="#24292E"/>
@@ -149,7 +149,7 @@
 <text x="556" y="450" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">0.0%</text>
 <rect x="620" y="436" width="60" height="21" rx="10.5" fill="#24292E"/>
 <text x="650" y="450" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E7E3DA">13.8%</text>
-<text x="768" y="450" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">0.4 мс</text>
+<text x="768" y="450" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">1.4 мс</text>
 <text x="884" y="450" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">115 МБ</text>
 <rect x="20" y="463" width="920" height="31" rx="6" fill="#1B1F23" fill-opacity="0.6"/>
 <text x="28" y="483" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">3-граммы (Python)</text>
@@ -162,7 +162,7 @@
 <text x="556" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">1.1%</text>
 <rect x="620" y="469" width="60" height="21" rx="10.5" fill="#192B22"/>
 <text x="650" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#77B390">1.8%</text>
-<text x="768" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">10.6 мс</text>
+<text x="768" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E07A68">147 мс</text>
 <text x="884" y="483" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E7E3DA">108 МБ</text>
 <text x="28" y="516" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#E7E3DA">sklearn TF-IDF 3-gram</text>
 <rect x="222" y="504" width="172" height="17" rx="4" fill="#24292E"/>
@@ -174,9 +174,9 @@
 <text x="556" y="516" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E07A68">1.0%</text>
 <rect x="620" y="502" width="60" height="21" rx="10.5" fill="#24292E"/>
 <text x="650" y="516" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" font-weight="700" fill="#E7E3DA">11.9%</text>
-<text x="768" y="516" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#77B390">14.8 мс</text>
+<text x="768" y="516" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.3" font-weight="700" fill="#E7E3DA">17.0 мс</text>
 <text x="884" y="516" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.1" fill="#E07A68">216 МБ</text>
 <rect x="20" y="538" width="920" height="40" rx="10" fill="#192B22" stroke="#77B390" stroke-opacity="0.35"/>
-<text x="34" y="554" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.6" font-weight="700" fill="#77B390">*200k (замер v0.4.1, Go Index): p50 = 1.21 мс · 544 запр/с · пик 74.0 МБ (база 50.5 МБ) · пакет (все ядра): 3538 запр/с</text>
-<text x="34" y="570" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.0" fill="#E7E3DA">Python ctypes (v0.4.1, 200k): p50 = 1.75 мс · 429 запр/с · пик 100.9 МБ · пакет 3171 запр/с · MatchTopK (v0.4.3): Golden 100.0% · WD 91.8% (FPR 4.0%)</text>
+<text x="34" y="554" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.6" font-weight="700" fill="#77B390">Go Index (200k, LoadIndex): p50 = 1.47 мс · 480 запр/с · пик 80.5 МБ (база 50.8 МБ) · пакет (все ядра): 1404 запр/с</text>
+<text x="34" y="570" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.0" fill="#E7E3DA">Python ctypes (200k): p50 = 5.76 мс · 123 запр/с · пик 107.2 МБ · пакет 1074 запр/с · MatchTopK: Golden 100.0% · WD 91.8% (FPR 4.0%)</text>
 </svg>

@@ -13,11 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -207,7 +209,11 @@ def main() -> int:
             }
         )
 
+        m_ver = re.search(r'Version\s*=\s*"([^"]+)"', (ROOT / "version.go").read_text(encoding="utf-8"))
+        ru_ver = m_ver.group(1) if m_ver else ""
         pg_block = {
+            "date": date.today().isoformat(),
+            "rufuzzy_version": ru_ver,
             "pg_version": f"PostgreSQL {pg_ver}",
             "image": "postgres:17-alpine",
             "image_digest": image_digest,

@@ -181,7 +181,7 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         pill_txt = (
             f"v{ru_ver} · WD {idx_wd:.1f}% · Golden FPR {idx_fpr:.1f}%"
             if scale_reused
-            else f"Index · {idx_p50:.2f} мс · WD {idx_wd:.1f}%"
+            else f"v{ru_ver} · {idx_p50:.2f} мс · WD {idx_wd:.1f}%"
         )
         pill_bg, pill_fg = t["green_soft"], t["green"]
     elif has_rufuzzy:
@@ -195,11 +195,12 @@ def render_benchmark(theme_name: str, t: dict[str, str], results: dict) -> str:
         pill_txt = f"EN↔RU у всех: 0.0–{max_wd:.1f}%"
         pill_bg, pill_fg = t["accent_soft"], t["accent"]
 
-    pill_x, pill_w = (644, 292) if scale_reused else (688, 248)
+    svg_title = f"{title_txt} (rufuzzy v{ru_ver})" if has_rufuzzy else title_txt
+    pill_x, pill_w = (644, 292) if has_index_mode else (688, 248)
     pill_cx = pill_x + pill_w // 2
     out: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{esc(title_txt)}">',
-        f"<title>{esc(title_txt)}</title>",
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{esc(svg_title)}">',
+        f"<title>{esc(svg_title)}</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'<text x="28" y="34" font-family="{FONT}" font-size="16.8" font-weight="700" fill="{t["ink"]}">{esc(title_txt)}</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.1" fill="{t["muted"]}">Изолированные процессы · Golden ({golden_n} пар) + Wikidata CC0 ({wd_n} test EN↔RU, 0 утечек Q-ID) + Yandex Geo Reviews MIT (200k)</text>',
@@ -382,8 +383,8 @@ def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = N
         else f"• WebAssembly ({wasm_gz:.2f} МБ gz)"
     )
     out: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy">',
-        "<title>Двухступенчатая схема rufuzzy: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Этапы поиска rufuzzy v{esc(ver)}">',
+        f"<title>Двухступенчатая схема rufuzzy v{esc(ver)}: нормализация, отбор кандидатов (триграммы и фонетика EN↔RU) и точное ранжирование</title>",
         f'<rect width="{W}" height="{H}" rx="14" fill="{t["bg"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'<text x="28" y="34" font-family="{FONT}" font-size="17" font-weight="700" fill="{t["ink"]}">Как устроен индексный поиск rufuzzy v{esc(ver)}</text>',
         f'<text x="28" y="57" font-family="{FONT}" font-size="11.3" fill="{t["muted"]}">Нормализация, отбор кандидатов по байтовым аренам (0 указателей для GC) и точное ранжирование Top-K.</text>',
@@ -438,7 +439,7 @@ def render_pipeline(theme_name: str, t: dict[str, str], results: dict | None = N
             t["green"],
             "3. КАНАЛЫ ЗАПУСКА",
             "Go, Python, CLI, WASM",
-            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", wasm_bullet, "• Save/Load .rfz (SHA-256)", "• v0.5: PyPI и conda-forge"],
+            ["• Go + Registry (hot-reload)", "• C-ABI v1 и Python ctypes", "• Потоковый CLI (TSV/CSV)", wasm_bullet, "• Save/Load .rfz (SHA-256)", "• PyPI (pip), рецепт conda"],
         ),
     ]
 

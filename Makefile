@@ -1,4 +1,4 @@
-.PHONY: vet test test-go test-examples build-cli build-capi build-wasm release-check fetch-bench-data bench charts
+.PHONY: vet test test-go test-examples build-cli build-capi build-wasm release-check fetch-bench-data bench bench-go charts
 
 GO ?= $(shell which go 2>/dev/null || echo $(HOME)/.local/bin/go)
 BENCH_PY ?= .venv-bench/bin/python
@@ -51,6 +51,13 @@ fetch-bench-data:
 
 bench:
 	$(BENCH_PY) benchmarks/compare_models.py --scale
+
+bench-go:
+	@set -e; \
+	tmp_go=$$(mktemp); \
+	trap 'rm -f "$$tmp_go"' EXIT; \
+	(cd benchmarks/go_competitors && $(GO) run . > "$$tmp_go"); \
+	python3 -c 'import json, pathlib, sys; sys.path.insert(0, "benchmarks"); from compare_models import render_results_md; p = pathlib.Path("benchmarks/results.json"); d = json.loads(p.read_text(encoding="utf-8")); d["go_competitors"] = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"); pathlib.Path("benchmarks/RESULTS.md").write_text(render_results_md(d), encoding="utf-8")' "$$tmp_go"
 
 charts:
 	python3 benchmarks/render_charts.py

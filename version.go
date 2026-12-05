@@ -2,7 +2,7 @@ package rufuzzy
 
 const (
 	// Version is the semantic version of the rufuzzy library.
-	Version = "0.5.0"
+	Version = "0.5.1"
 
 	// ABIVersion is the C-ABI contract version exported by capi/librufuzzy (append-only).
 	// It is only incremented on breaking C-ABI changes.

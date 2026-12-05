@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-05
+
+Релиз полной актуальности бенчмарков и SVG-инфографик (`v0.5.1`): выполнен полный перепрогон всех бенчмарков на релизной сборке `0.5.1` (качество, масштабирование `10k/50k/200k` для Go и Python `ctypes`, Go-конкуренты и WebAssembly), перегенерированы все четыре SVG-инфографики (`assets/benchmark-{light,dark}.svg`, `assets/pipeline-{light,dark}.svg`) с актуальными метками `v0.5.1` для GitHub и PyPI, а в `tools/release_check.py` добавлена жёсткая автоматическая проверка свежести версий и цифр на каждый релиз.
+
+### Добавлено
+
+- **Жёсткий автоматический контроль свежести бенчмарков и SVG (`tools/release_check.py`, `tests/test_packaging.py`):**
+  - `make release-check` теперь гарантированно падает, если в `benchmarks/results.json` (качество, масштабирование `10k/50k/200k`, Go-конкуренты, WebAssembly), в любом из четырёх SVG-графиков (`assets/*-{light,dark}.svg`) или в таблицах, бейджах и ссылках `README.md` отсутствует текущая версия `X.Y.Z` либо остались устаревшие метки и замеры от прошлых версий.
+  - Добавлены модульные тесты нового контроля свежести версий в `tests/test_packaging.py`.
+
+### Изменено
+
+- **Полный перепрогон бенчмарков и перегенерация инфографики под `v0.5.1` (`benchmarks/results.json`, `benchmarks/RESULTS.md`, `benchmarks/render_charts.py`, `benchmarks/go_competitors/main.go`, `assets/*.svg`, `README.md`):**
+  - Обновлены все таблицы и графики качества, масштабирования (`10k / 50k / 200k` организаций из `Yandex Geo Reviews 2023 MIT`), нативных Go-конкурентов и WebAssembly строго по замерам версии `0.5.1` (`2026-12-05`); в заголовках, `<title>` и плашках SVG-графиков отображается актуальная версия `v0.5.1` (в `assets/pipeline-*.svg` уточнён пункт `PyPI (pip), рецепт conda`).
+  - Качество поиска сохранено на уровне `v0.4.3` / `v0.5.0`: `Wikidata test RU→EN R@5 = 91.7%` в индексе (`91.8%` в `MatchTopK`), `golden` = `99.1%` в индексе (`100.0%` в `MatchTopK`, `0.0%` `FPR@0.80`); `200k` организаций (`Go`, 1 поток): `p50 = 1.47 мс`, `479.7 запр/с`, `Top-5 hit = 98%`, пик `80.5 МБ`; пакетный режим Go: `1 404.3 запр/с`; `Python ctypes`: `p50 = 5.76 мс`, пакет `1 074.3 запр/с`; `rufuzzy.wasm`: `3.94 МБ` raw / `1.09 МБ` `gzip -9`.
+- **Совместимость ядра, `.rfz` и Python CI:**
+  - `ABIVersion = 1`, `IndexSchemaVersion = 1` и `PhoneticRulesVersion = 7` не изменялись — индексы `.rfz`, собранные в `v0.4.3` и `v0.5.0`, полностью совместимы с `v0.5.1` без пересборки.
+  - Обновлены версии в `version.go`, `pyproject.toml`, `python/rufuzzy/__init__.py`, `packaging/conda-forge/recipe.yaml`, `examples/08_python_ctypes_bindings/demo.py` и интерактивных тетрадках `examples/notebooks/01..03`.
+
 ## [0.5.0] - 2026-12-05
 
 Дистрибутивный релиз Python-пакета (`pip install rufuzzy`) и подготовка канала `conda-forge`: автоматическая сборка `sdist` и пяти платформенных колёс через GitHub Actions с публикацией по OIDC (Trusted Publishing), прикрепление артефактов и `SHA256SUMS.txt` к GitHub Release, статическая линковка `libgcc` на Windows, валидация заголовков и архитектур бинарных библиотек в `setup.py`, автоматическая подстановка абсолютных URL изображений и ссылок для страницы PyPI и готовый рецепт `packaging/conda-forge/recipe.yaml`.
@@ -365,7 +384,8 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.1...v0.4.2

@@ -64,7 +64,7 @@ class TestNativePythonBindings(unittest.TestCase):
         self.assertEqual(info["phonetic_rules_version"], 7)
         self.assertGreater(info["capabilities"], 0)
 
-        checked = check_version(min_version="0.5.0", expected_abi=1, expected_schema=1, expected_rules=7)
+        checked = check_version(min_version="0.5.1", expected_abi=1, expected_schema=1, expected_rules=7)
         self.assertEqual(checked["library_version"], info["library_version"])
 
         with self.assertRaises(RuFuzzyVersionError):

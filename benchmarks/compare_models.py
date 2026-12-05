@@ -1424,12 +1424,30 @@ def render_results_md(payload: dict) -> str:
     if payload.get("pg_trgm"):
         pg = payload["pg_trgm"]
         digest_note = f" (образ `{pg['image_digest']}`)" if pg.get("image_digest") else ""
+        pg_date = pg.get("date")
+        pg_ver_tag = pg.get("rufuzzy_version")
+        pg_is_current = bool(pg_date and pg_date == s_date and (not ru_ver or pg_ver_tag == ru_ver))
+        if pg_is_current:
+            pg_hdr_suffix = ""
+            pg_intro = (
+                f"Замер выполнен `{pg_date}` в одной серии с `rufuzzy v{ru_ver}` на тех же `200 000` организациях "
+                f"и тех же `{pg.get('n_queries', 100)}` запросах в локальном контейнере PostgreSQL{digest_note}."
+            )
+        else:
+            pg_hdr_suffix = ", архивный ориентир"
+            pg_meta_parts = [f"от `{pg_date}`" if pg_date else "", f"`rufuzzy v{pg_ver_tag}`" if pg_ver_tag else ""]
+            pg_meta = " (" + ", ".join(p for p in pg_meta_parts if p) + ")" if any(pg_meta_parts) else ""
+            pg_intro = (
+                f"Ориентир из архивного прогона{pg_meta} в локальном контейнере PostgreSQL{digest_note} "
+                f"на том же справочнике из `200 000` организаций и тех же `{pg.get('n_queries', 100)}` запросах "
+                f"(совпадает `catalog_sha256`; в серии `{s_date}` контейнер повторно не запускался)."
+            )
         lines += [
             "---",
             "",
-            f"## 4. Сравнение с настоящим PostgreSQL `pg_trgm` ({pg.get('pg_version', 'PostgreSQL')}, 200 000 записей)",
+            f"## 4. Сравнение с настоящим PostgreSQL `pg_trgm` ({pg.get('pg_version', 'PostgreSQL')}, 200 000 записей{pg_hdr_suffix})",
             "",
-            f"Замер выполнен на тех же `200 000` организациях и тех же `{pg.get('n_queries', 100)}` запросах в локальном контейнере PostgreSQL{digest_note}.",
+            pg_intro,
             "",
             "| Индекс PostgreSQL | Запр. | Построение | Размер индекса | p50 (1 запр.) | p99 (1 запр.) | Скорость | Top-5 hit |",
             "|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -1452,6 +1470,13 @@ def render_results_md(payload: dict) -> str:
         go_c = payload["go_competitors"]
         go_ver = go_c.get("rufuzzy_version") or ru_ver
         go_ver_note = f" (замер `rufuzzy v{go_ver}`)" if go_ver and ru_ver and go_ver != ru_ver else ""
+        ru_q_row = next((m for m in payload.get("quality", []) if m.get("key") == "rufuzzy_v01"), None)
+        ru_cross_label: str | None = None
+        if ru_q_row:
+            wd_brute = (ru_q_row.get("wikidata_test") or {}).get("cross_en_ru", {}).get("recall_at_5")
+            wd_idx = ((ru_q_row.get("index_vs_brute") or {}).get("wikidata_ru_to_en") or {}).get("index_r5")
+            if wd_idx is not None and wd_brute is not None:
+                ru_cross_label = f"Да ({wd_idx:.1f}% Index / {wd_brute:.1f}% полный)"
         lines += [
             "---",
             "",
@@ -1468,8 +1493,9 @@ def render_results_md(payload: dict) -> str:
             p50 = "—" if row.get("p50_200k_ms") is None else f"{row['p50_200k_ms']:.2f} мс"
             qps = "—" if row.get("qps") is None else f"{row['qps']:.1f} запр/с"
             hit = "—" if row.get("top5_hit_pct") is None else f"{row['top5_hit_pct']:.0f}%"
+            cross_txt = ru_cross_label if (ru_cross_label and str(row.get("name", "")).startswith("rufuzzy ")) else row["cross_script"]
             lines.append(
-                f"| **{row['name']}** | {row['kind']} | {row['pair_ns']:.0f} нс | {nq} | {p50} | {qps} | {hit} | {row['cross_script']} |"
+                f"| **{row['name']}** | {row['kind']} | {row['pair_ns']:.0f} нс | {nq} | {p50} | {qps} | {hit} | {cross_txt} |"
             )
         lines.append("")
 
@@ -1666,17 +1692,19 @@ def main() -> int:
         any(r["key"] == "rufuzzy_py_ctypes" for r in rows)
         for rows in scaling_out.values()
     )
+    actual_sizes = sorted(int(k) for k in scaling_out.keys() if str(k).isdigit())
+    sizes_label = "/".join(f"{sz // 1000}k" if sz % 1000 == 0 else str(sz) for sz in actual_sizes) or "10k/50k/200k"
     if has_ru_scale and scale_ver != ru_ver:
         stage_str = (
             f"Качество Go-ядра и байтового индекса {ru_ver}; "
-            f"масштабирование 10k/50k/200k перенесено с {scale_ver}"
+            f"масштабирование {sizes_label} перенесено с {scale_ver}"
         )
     else:
         stage_str = (
-            f"Go-ядро, байтовый индекс и Python ctypes {ru_ver} (качество + масштабирование 10k/50k/200k)"
+            f"Go-ядро, байтовый индекс и Python ctypes {ru_ver} (качество + масштабирование {sizes_label})"
             if has_ru_scale and has_py_scale
             else (
-                f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование 10k/50k/200k)"
+                f"Go-ядро и байтовый индекс {ru_ver} (качество + масштабирование {sizes_label})"
                 if has_ru_scale
                 else (
                     f"Качество Go-ядра {ru_ver} (масштабирование индекса запланировано в v0.2.0)"

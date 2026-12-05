@@ -13,7 +13,7 @@
   <a href="https://github.com/DimaKorshikov/rufuzzy/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DimaKorshikov/rufuzzy/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://rulemma.ru/"><img src="https://img.shields.io/badge/website-rulemma.ru-C46542?style=flat-square" alt="Website rulemma.ru" /></a>
   <a href="https://pypi.org/project/rufuzzy/"><img src="https://img.shields.io/pypi/v/rufuzzy?style=flat-square&color=4F7D63" alt="PyPI" /></a>
-  <a href="https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-4E7B99?style=flat-square" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.5.1"><img src="https://img.shields.io/badge/release-v0.5.1-4E7B99?style=flat-square" alt="Release v0.5.1" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.23%2B-4E7B99?style=flat-square" alt="Go 1.23+" /></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-4F7D63?style=flat-square" alt="Python 3.9+" /></a>
   <a href="examples/10_browser_wasm/"><img src="https://img.shields.io/badge/WASM-1.09%20MB%20gzip-4E7B99?style=flat-square" alt="WebAssembly 1.09 MB gzip" /></a>
@@ -31,7 +31,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p><sub>v0.5.0 · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · 91.7% RU→EN R@5 в индексе (91.8% в полном переборе) на Wikidata · 0.0% FPR на 455 парах golden · 200k (замер 0.4.1): 1.21 мс Go / 1.75 мс Python · WASM 1.09 МБ gzip</sub></p>
+<p><sub>v0.5.1 · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · 91.7% RU→EN R@5 в индексе (91.8% в полном переборе) на Wikidata · 0 ложных совпадений из 109 отрицательных пар · 200k: 1.47 мс Go / 5.76 мс Python · WASM 1.09 МБ gzip</sub></p>
 
 </div>
 
@@ -41,7 +41,7 @@
 
 Обычные строковые метрики (`RapidFuzz`, расстояние Левенштейна, триграммы) сравнивают символы, а не звучание слов. Когда в справочнике записано «Grundfos» или «Xiaomi», а пользователь вводит «грюндфос» или «ксяоми», совпадение по символам равно нулю. Транслитерация в сочетании с RapidFuzz частично решает проблему, но часто ошибочно объединяет разные модели (`iPhone 14` и `iPhone 15`, `Bort BWS-900` и `BWS-950`), похожие короткие слова (`Омск` и `Томск`, `Bosch` и `Boss`) и даёт лишние совпадения на юридических формах компаний.
 
-| Задача | RapidFuzz (и AnyAscii) | rufuzzy 0.5.0 (ядро правил v7) |
+| Задача | RapidFuzz (и AnyAscii) | rufuzzy 0.5.1 (ядро правил v7) |
 |---|---|---|
 | Бренды EN↔RU | 0.7% без транслита; 87.6% с AnyAscii | 91.8% полный перебор / 91.7% индекс (Wikidata R@5, бренды 94.1%), побуквенные акронимы (`RGB ↔ эрджиби`, `HDMI ↔ эйчдиэмай`) |
 | Русская фонетика | Штрафует безударные гласные и оглушение | `потшипник ↔ подшипник`, `збербанк ↔ сбербанк` (0.978), `ниндзя ↔ Ninja` (1.000), `Х5 group ↔ X5 Group` (1.000) |
@@ -51,15 +51,15 @@
 | Многословные компании | Однословный город выбивает название из Top-5 | 1-к-1 сопоставление токенов: 79.1% на предприятиях, защита `The Washington Post ≠ Вашингтон` (0.747) |
 | Модели, серии и товары | 42–61% ложных склеек (`realme P == B`, `POCO == Nike`) | `realme P ≠ Realme B` (0.563), `Чехол для смартфона POCO ≠ Nike` (0.554), `Чехол для смартфона POCO ↔ на смартфон` (0.844) |
 | Короткие корни | Склеивает `Омск ↔ Томск` и `Дайсон ↔ Tyson` | Защита в обоих алфавитах: `Омск ≠ Томск`, `Дайсон ≠ Tyson`, `KP.RU ≠ КПРФ` (0.400), `progoroduhta.ru ≠ прокуратура` (0.684) |
-| Поиск по 200 тыс. записей | 11.05–487.1 мс (пакет 22.7 запр/с, пик 322.8 МБ) | Замер 0.4.1 — Go: 1.21 мс, пик 74.0 МБ (пакет 3 538 запр/с) · Python: 1.75 мс (пакет 3 171 запр/с) |
-| Браузер и Node.js (WASM) | Нет единого офлайн-индекса с русской фонетикой | `rufuzzy.wasm` 1.09 МБ gzip (замер времени на 0.4.1: старт 53 мс в Chromium · 10k за 3.72 мс / 50k за 3.12 мс в Node.js V8) |
+| Поиск по 200 тыс. записей | 16.61–734.6 мс (пакет 7.6 запр/с, пик 323.0 МБ) | Go: 1.47 мс, пик 80.5 МБ (пакет 1 404 запр/с) · Python: 5.76 мс (пакет 1 074 запр/с) |
+| Браузер и Node.js (WASM) | Нет единого офлайн-индекса с русской фонетикой | `rufuzzy.wasm` 1.09 МБ gzip (старт 50.9 мс в Node.js V8 / 517.5 мс в Chromium · 10k за 14.04 мс / 50k за 20.11 мс) |
 
-В версии `0.5.0` доступны:
+В версии `0.5.1` доступны:
 - **Готовые сборки Python в PyPI (`pip install rufuzzy`, 0 зависимостей) и рецепт `conda-forge` (`packaging/conda-forge/`):** предсобранные колёса (`py3-none-<plat>`) для Linux (`manylinux_2_28_x86_64`, `manylinux_2_28_aarch64`), macOS `11+` (Apple Silicon и Intel) и Windows (`win_amd64`, со статической линковкой `libgcc` без внешних DLL MinGW) устанавливаются без компилятора Go; также публикуется исходный архив `sdist`;
 - **Go-ядро и многоиндексный `Registry`:** полный перебор (`MatchTopK`), байтовый индекс (`BuildIndex`, `BuildIndexContext`, `Search`, `SearchContext`, `SearchBatchContext`), бинарный формат `.rfz` (`Save`, `WriteTo`, `LoadIndex`, `LoadIndexMemory`, SHA-256 `Fingerprint()`) и потокобезопасный реестр `Registry` (`LoadDir`, `BuildAndRegisterContext`, горячее обновление и лимиты ресурсов);
 - **Стабильный `C-ABI v1` (`capi/`) и Python-клиент (`python/rufuzzy/`):** локальный потокобезопасный клиент `RuFuzzy` / `RuFuzzyIndex` поверх `ctypes` с проверкой версий и защитой `os.fork()`;
 - **Браузерный и Node.js WebAssembly (`cmd/rufuzzy-wasm`, `wasm/rufuzzy.js`):** компактный бинарник `1.09 МБ gzip` (0 путей хоста, 0 внешних JS-зависимостей) с прямой загрузкой и сохранением бинарного `.rfz` через `Uint8Array`;
-- **Режимы для организаций и товаров, плюс потоковый CLI (`cmd/rufuzzy`):** `DefaultMatchOptions` для компаний и `ProductMatchOptions` для товарных каталогов (`PhoneticRulesVersion = 7` — побитово идентично движку `v0.4.3`, пересборка `.rfz` не требуется).
+- **Режимы для организаций и товаров, плюс потоковый CLI (`cmd/rufuzzy`):** `DefaultMatchOptions` для компаний и `ProductMatchOptions` для товарных каталогов (`IndexSchemaVersion = 1`, `PhoneticRulesVersion = 7` — ранее собранные индексы `.rfz` этой версии правил совместимы без пересборки).
 
 Если ваша обработка уже использует морфологию [rulemma](https://github.com/DimaKorshikov/rulemma), передавайте в `rufuzzy` остаток, который не сопоставился точными леммами — см. тетрадку [03 · Связка rulemma и rufuzzy](examples/notebooks/03_rulemma_and_rufuzzy.ipynb).
 
@@ -69,7 +69,7 @@
 
 ## Сравнение качества поиска
 
-Мы сравнили движок `rufuzzy` (качество измерено на `0.4.3`, в `0.5.0` Go-ядро и `PhoneticRulesVersion = 7` не менялись; замеры скорости `200k` и времени выполнения WebAssembly перенесены с чистых прогонов `0.4.1` без фоновой нагрузки на хост) с 12 вариантами решений на Python, настоящим `PostgreSQL 17.10 pg_trgm` и 3 Go-библиотеками. Для воспроизводимого замера используются скрипты [benchmarks/compare_models.py](benchmarks/compare_models.py), [benchmarks/bench_pg_trgm.py](benchmarks/bench_pg_trgm.py), [benchmarks/bench_wasm.py](benchmarks/bench_wasm.py) и [benchmarks/go_competitors/](benchmarks/go_competitors/). Каждый инструмент запускался в отдельном изолированном подпроцессе (`--worker`) на Linux x86_64 (32 потока, Go 1.23, Python 3.12.3, Node.js v22) на трёх открытых наборах:
+Мы сравнили движок `rufuzzy 0.5.1` с 12 вариантами решений на Python, 3 Go-библиотеками и архивным ориентиром `PostgreSQL 17.10 pg_trgm` на том же справочнике. Все замеры качества, масштабирования (`10k / 50k / 200k`), Go-конкурентов и WebAssembly выполнены `2026-12-05` на текущей версии `0.5.1` скриптами [benchmarks/compare_models.py](benchmarks/compare_models.py), [benchmarks/bench_wasm.py](benchmarks/bench_wasm.py) и [benchmarks/go_competitors/](benchmarks/go_competitors/) (ориентир `PostgreSQL pg_trgm` сохранён из прежнего Docker-прогона [benchmarks/bench_pg_trgm.py](benchmarks/bench_pg_trgm.py) при совпадающем SHA-256 справочника). Каждый инструмент запускался последовательно в отдельном изолированном подпроцессе (`--worker`) на Linux x86_64 (32 потока, Go 1.23, Python 3.12.3, Node.js v22) на трёх открытых наборах:
 
 - [tests/golden/golden_pairs.tsv](tests/golden/golden_pairs.tsv) — 455 пар по 6 срезам после построчной вычитки (57 пар с точным и опечаточным написанием, включая 10 контрольных совпадений; 49 пар русской фонетики; 162 пары EN↔RU, побуквенных акронимов и смешанных омоглифов; 41 организация с юрсуффиксами и доменами; 37 артикулов, единиц измерения и модификаторов; 109 трудных отрицательных пар);
 - **Wikidata Aliases (CC0)** — 3 591 сущность, строгое разбиение `dev` (1 843 Q-ID для настройки общих правил) / `test` (1 748 Q-ID, 0 пересечений Q-ID, контрольный прогон), 681 русский алиас и 400 трудных отрицательных пар (зафиксированный CC0-архив публикуется в GitHub Release Assets для точного совпадения SHA-256);
@@ -85,8 +85,8 @@
 
 | Метод | RU→EN, Wikidata R@5 | Бренды, golden R@5 | FPR на 400 трудных парах Wikidata |
 |---|---:|---:|---:|
-| rufuzzy 0.4.3 (Index) | 91.7% | 98.1% | 4.0% |
-| rufuzzy 0.4.3 (MatchTopK) | 91.8% | 100.0% | 4.0% |
+| rufuzzy 0.5.1 (Index) | 91.7% | 98.1% | 4.0% |
+| rufuzzy 0.5.1 (MatchTopK) | 91.8% | 100.0% | 4.0% |
 | AnyAscii + RapidFuzz ratio | 87.6% | 94.4% | 27.8% |
 | RapidFuzz ratio | 1.5% | 4.9% | 24.5% |
 | RapidFuzz WRatio | 0.7% | 4.3% | 28.0% |
@@ -97,19 +97,19 @@
 
 | Инструмент | Запр. | Индексация / загрузка | p50 (1 запр.) | p99 (1 запр.) | Скорость | Top-5 hit | База / пик RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| rufuzzy 0.4.1 Index (Go, 1 поток) | 100 | 3 171 / 94 мс | 1.21 мс | 9.91 мс | 544.3 запр/с | 98% | 50.5 / 74.0 МБ |
-| rufuzzy 0.4.1 Index batch (Go, 32 ядра) | 100 | 3 201 / 90 мс | — | — | 3 537.9 запр/с | 98% | 50.7 / 91.2 МБ |
-| rufuzzy 0.4.1 Python ctypes (1 поток) | 100 | 3 167 / 89 мс | 1.75 мс | 9.49 мс | 428.9 запр/с | 98% | 74.9 / 100.9 МБ |
-| rufuzzy 0.4.1 Python batch (32 ядра) | 100 | 3 122 / 93 мс | — | — | 3 171.2 запр/с | 98% | 74.8 / 116.8 МБ |
-| PostgreSQL 17.10 pg_trgm (GIN %) | 100 | 1 663 мс / БД | 8.98 мс | 140.69 мс | 53.4 запр/с | 97% | 13.6 МБ индекс |
-| PostgreSQL 17.10 pg_trgm (GiST KNN) | 100 | 4 779 мс / БД | 54.46 мс | 193.03 мс | 13.1 запр/с | 98% | 23.6 МБ индекс |
-| AnyAscii + RapidFuzz ratio | 40 | 454 мс / — | 11.05 мс | 18.89 мс | 85.7 запр/с | 98% | 68.7 / 81.2 МБ |
-| RapidFuzz WRatio (1 поток) | 40 | 37 мс / — | 487.14 мс | 1 569.15 мс | 1.7 запр/с | 90% | 73.5 / 86.9 МБ |
-| RapidFuzz WRatio cdist (32 ядра) | 100 | 33 мс / — | — | — | 22.7 запр/с | 91% | 73.4 / 322.8 МБ |
-| agnivade/levenshtein v1.2.2 (Go, O(N)) | 30 | — | 103.28 мс | — | 7.0 запр/с | 100% | — |
-| RuMetaphone (2002, Python) | 100 | 1 568 мс / — | 0.41 мс | 1.85 мс | 2 008.4 запр/с | 61% | 114.1 / 115.0 МБ |
+| rufuzzy 0.5.1 Index (Go, 1 поток) | 100 | 3 166 / 100 мс | 1.47 мс | 9.00 мс | 479.7 запр/с | 98% | 50.8 / 80.5 МБ |
+| rufuzzy 0.5.1 Index batch (Go, 32 ядра) | 100 | 4 876 / 305 мс | — | — | 1 404.3 запр/с | 98% | 50.4 / 95.0 МБ |
+| rufuzzy 0.5.1 Python ctypes (1 поток) | 100 | 5 703 / 309 мс | 5.76 мс | 26.24 мс | 123.2 запр/с | 98% | 75.4 / 107.2 МБ |
+| rufuzzy 0.5.1 Python batch (32 ядра) | 100 | 6 292 / 151 мс | — | — | 1 074.3 запр/с | 98% | 75.5 / 119.9 МБ |
+| PostgreSQL 17.10 pg_trgm (GIN %, архив) | 100 | 1 663 мс / БД | 8.98 мс | 140.69 мс | 53.4 запр/с | 97% | 13.6 МБ индекс |
+| PostgreSQL 17.10 pg_trgm (GiST KNN, архив) | 100 | 4 779 мс / БД | 54.46 мс | 193.03 мс | 13.1 запр/с | 98% | 23.6 МБ индекс |
+| AnyAscii + RapidFuzz ratio | 40 | 741 мс / — | 16.61 мс | 24.15 мс | 58.0 запр/с | 98% | 69.0 / 81.4 МБ |
+| RapidFuzz WRatio (1 поток) | 40 | 39 мс / — | 734.60 мс | 4 144.34 мс | 1.0 запр/с | 90% | 73.6 / 87.1 МБ |
+| RapidFuzz WRatio cdist (32 ядра) | 100 | 57 мс / — | — | — | 7.6 запр/с | 91% | 73.6 / 323.0 МБ |
+| agnivade/levenshtein v1.2.2 (Go, O(N)) | 30 | — | 114.20 мс | — | 5.9 запр/с | 100% | — |
+| RuMetaphone (2002, Python) | 100 | 3 214 мс / — | 1.39 мс | 13.14 мс | 375.4 запр/с | 61% | 115.0 / 115.3 МБ |
 
-Для WebAssembly (`rufuzzy.wasm` в v0.4.3: 3.94 МБ без сжатия / 1.09 МБ `gzip -9`; замер времени выполнен на 0.4.1 без фоновой нагрузки) первый запуск занимает 52.9 мс в браузере Chromium и 27.7 мс в Node.js v22 (V8). В Node.js v22 (V8) по 100 фиксированных запросов для каждого размера медиана поиска Top-5 на 10 000 организаций составляет p50 = 3.72 мс (`.rfz` 2.85 МБ, загрузка из памяти 36 мс, Top-5 hit = 100%), а на 50 000 организаций — p50 = 3.12 мс (`.rfz` 12.85 МБ, загрузка 144 мс, Top-5 hit = 100%).
+Для WebAssembly (`rufuzzy.wasm` v0.5.1: 3.94 МБ без сжатия / 1.09 МБ `gzip -9`) первый запуск занимает 50.9 мс в Node.js v22 (V8) и 517.5 мс в браузере Chromium. В Node.js v22 (V8) на 100 фиксированных запросах медиана поиска Top-5 на 10 000 организаций составляет p50 = 14.04 мс (`.rfz` 2.86 МБ, загрузка из памяти 86 мс, Top-5 hit = 100%), а на 50 000 организаций — p50 = 20.11 мс (`.rfz` 12.91 МБ, загрузка 423 мс, Top-5 hit = 100%).
 
 По сравнению с полным перебором `MatchTopK` байтовый индекс `Index.Search` на контрольном `Wikidata test` (1 748 запросов RU→EN) удерживает 91.7% Recall@5 против 91.8% (−0.1 п.п., при росте R@1 до 85.5%), на EN→RU — 91.2% (R@1 85.8%), на русских алиасах RU→RU — 64.8% против 63.1% (+1.6 п.п.), а на 346 положительных парах `tests/golden/` — 99.1% против 100.0% (−0.9 п.п.).
 
@@ -142,7 +142,7 @@
 
 1. **Состав выборки Wikidata.** В контрольном срезе 1 176 из 1 748 запросов относятся к городам. rufuzzy опережает AnyAscii + RapidFuzz ratio на всех шести срезах сущностей: на 85 брендах — 94.1% против 85.9%, на 151 торговой марке — 88.7% против 85.4%, на 206 предприятиях — 79.1% против 75.2%, на 103 записях бизнеса — 77.7% против 63.1%, на 27 автопроизводителях — 70.4% против 59.3% и на 1 176 городах — 95.9% против 92.9%. Справочник содержит 1 735 уникальных английских названий; проверяется попадание нужного варианта в пятёрку, поэтому у 26 одноимённых сущностей (1.5%, 13 коллизионных записей) идентификатор Q-ID может различаться.
 2. **Настройка порога объединения записей.** 400 отрицательных пар Wikidata специально отобраны по высокому строковому сходству внутри одного алфавита. Из них 16 пар (4.0%) прошли порог 0.80 у rufuzzy (против 27.8% у AnyAscii + RapidFuzz ratio). Для автоматического объединения записей порог стоит настроить на размеченных примерах своего каталога. Открытый набор `tests/golden/` (455 пар после построчной вычитки) служит регрессионным тестом правил.
-3. **Условия замера памяти и масштабирования.** Для `rufuzzy` (и в Go, и в Python `ctypes`) задержка и RSS измерены в чистом процессе после загрузки сохранённого бинарного индекса `.rfz` (`48.0 МБ`, `LoadIndex` за 89–94 мс с двойной проверкой SHA-256 и границ секций; сборка индекса из текста `BuildIndex` занимает ~3.1–3.2 с и временно использует больше памяти на сортировку постингов — см. `build_peak_rss_mb` в JSON). Все размеры файлов и памяти в таблицах указаны в двоичных мегабайтах (`1 МБ = 1024 × 1024 байт`, в JSON — поля `*_mib` / `*_mb`). Все инструменты на 200 тыс. организаций получают единый фиксированный пул запросов; для медленных методов с линейным перебором берётся его детерминированный префикс (100 строк у `rufuzzy`, `RapidFuzz cdist`, `PostgreSQL`, `RuMetaphone`, 3-грамм и `TF-IDF`; 40 у одиночных `RapidFuzz` и `AnyAscii`; 30 у `agnivade/levenshtein`; 10 у `jellyfish`; 3 у `thefuzz`; 2 у `difflib` — точное число показано в столбце «Запр.» и поле `n_queries`). Скорость (`запр/с`) в таблицах вычислена из общего времени серии (для PostgreSQL — по сумме серверных времён отдельных запросов внутри БД), а `Base RSS` и `Peak RSS` снимаются из одного источника (`/proc/self/status`).
+3. **Условия замера памяти и масштабирования.** Для `rufuzzy` (и в Go, и в Python `ctypes`) задержка и RSS измерены в чистом процессе после загрузки сохранённого бинарного индекса `.rfz` (`48.2 МБ`, `LoadIndex` за 100 мс в Go с двойной проверкой SHA-256 и границ секций; сборка индекса из текста `BuildIndex` занимает ~3.2 с в Go и временно использует больше памяти на сортировку постингов — см. `build_peak_rss_mb` в JSON). Серия замеров `2026-12-05` (Go, Python и WebAssembly) выполнена последовательными изолированными подпроцессами на общем сервере под переменной фоновой нагрузкой (на свободной машине абсолютные задержки ниже). Строки `PostgreSQL 17.10 pg_trgm` (помечены «архив») сохранены из более раннего прогона в локальном Docker-контейнере на том же каталоге из 200 000 записей (совпадает SHA-256 входного файла) и приведены как ориентир — в серии `2026-12-05` контейнер повторно не запускался. Все размеры файлов и памяти в таблицах указаны в двоичных мегабайтах (`1 МБ = 1024 × 1024 байт`, в JSON — поля `*_mib` / `*_mb`). Все инструменты на 200 тыс. организаций получают единый фиксированный пул запросов; для медленных методов с линейным перебором берётся его детерминированный префикс (100 строк у `rufuzzy`, `RapidFuzz cdist`, `PostgreSQL`, `RuMetaphone`, 3-грамм и `TF-IDF`; 40 у одиночных `RapidFuzz` и `AnyAscii`; 30 у `agnivade/levenshtein`; 10 у `jellyfish`; 3 у `thefuzz`; 2 у `difflib` — точное число показано в столбце «Запр.» и поле `n_queries`). Скорость (`запр/с`) в таблицах вычислена из общего времени серии (для PostgreSQL — по сумме серверных времён отдельных запросов внутри БД), а `Base RSS` и `Peak RSS` снимаются из одного источника (`/proc/self/status`).
 
 Полные таблицы по всем конфигурациям, `10k / 50k / 200k`, Go-библиотекам, `PostgreSQL 17 pg_trgm`, WebAssembly и SHA-256 входных файлов собраны в [benchmarks/RESULTS.md](benchmarks/RESULTS.md) и [benchmarks/results.json](benchmarks/results.json).
 
@@ -155,7 +155,7 @@
 Модуль Go не имеет внешних зависимостей; конкурентное чтение `Prepared`, `MatchTopK`, `Index` и `Registry` проверено под `go test -count=1 -race ./...`.
 
 ```bash
-go get github.com/DimaKorshikov/rufuzzy@v0.5.0
+go get github.com/DimaKorshikov/rufuzzy@v0.5.1
 ```
 
 ```go
@@ -211,7 +211,7 @@ pip install .
 ```python
 from rufuzzy import RuFuzzy, RuFuzzyIndex, check_version
 
-check_version(min_version="0.5.0", expected_abi=1, expected_rules=7)
+check_version(min_version="0.5.1", expected_abi=1, expected_rules=7)
 
 # Попарная оценка и фонетика (профиль 'product' сохраняет единицы и склеивает 1–3-буквенные артикулы)
 rf = RuFuzzy(profile="product")
@@ -296,7 +296,7 @@ fmt.Println(meta.Fingerprint[:12], len(batch))
 
 ```bash
 # Сборка CLI (0 внешних зависимостей)
-go install github.com/DimaKorshikov/rufuzzy/cmd/rufuzzy@v0.5.0
+go install github.com/DimaKorshikov/rufuzzy/cmd/rufuzzy@v0.5.1
 # или локально из репозитория: make build-cli
 
 # Быстрые команды для проверки ключей и пар
@@ -356,7 +356,7 @@ rufuzzy match --index catalog.rfz --in queries.tsv --col 2 --header --top 5 --wo
 
 ```text
 rufuzzy/
-├── version.go         # Version 0.5.0, ABI 1, IndexSchema 1, PhoneticRules 7, GetVersionInfo
+├── version.go         # Version 0.5.1, ABI 1, IndexSchema 1, PhoneticRules 7, GetVersionInfo
 ├── normalize.go       # NormalizeEntity, омоглифы, диакритика, юрсуффиксы, домены, числа
 ├── phonetic_ru.go     # Улучшенный RuMetaphone (оглушение, редукция, аффрикаты)
 ├── phonetic_cross.go  # Проектор CrossScriptKeys (EN<->RU) и 1-к-1 матчинг токенов
@@ -390,12 +390,14 @@ rufuzzy/
 # Проверка версий, Go (-race), C-ABI, Python, WASM, эталонного набора, примеров и тетрадок
 make release-check
 
-# Воспроизведение сравнения с конкурентами (Wikidata CC0 + Geo Reviews MIT + WASM)
+# Воспроизведение сравнения с конкурентами (Wikidata CC0 + Geo Reviews MIT + Go + WASM)
 python3 -m venv .venv-bench
 .venv-bench/bin/pip install -r benchmarks/requirements.txt
 make fetch-bench-data
 make bench
-python3 benchmarks/bench_wasm.py
+make bench-go
+make build-wasm && python3 benchmarks/bench_wasm.py
+# Опционально (требуется локальный Docker): .venv-bench/bin/python benchmarks/bench_pg_trgm.py
 make charts
 ```
 

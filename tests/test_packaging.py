@@ -68,6 +68,37 @@ class TestPackagingHelpers(unittest.TestCase):
         self.assertIn(f'href="{expected_tree}examples/10_browser_wasm/"', rewritten)
         self.assertIn(f"({expected_tree}packaging/conda-forge/)", rewritten)
 
+        # Every <img src> and <source srcset> candidate pointing to repo assets MUST use exact tag v{ver}
+        expected_asset_urls = {
+            f"{expected_raw}cover.jpg",
+            f"{expected_raw}benchmark-light.svg",
+            f"{expected_raw}benchmark-dark.svg",
+            f"{expected_raw}pipeline-light.svg",
+            f"{expected_raw}pipeline-dark.svg",
+        }
+        spec_rc = importlib.util.spec_from_file_location("rufuzzy_release_check", ROOT / "tools" / "release_check.py")
+        assert spec_rc is not None and spec_rc.loader is not None
+        rc_mod = importlib.util.module_from_spec(spec_rc)
+        spec_rc.loader.exec_module(rc_mod)
+
+        found_asset_urls: set[str] = set()
+        for m_img in re.finditer(r'<img\b[^>]*\bsrc="([^"]+)"', rewritten):
+            url = m_img.group(1).strip()
+            if "/assets/" in url or url.startswith("assets/"):
+                self.assertTrue(url.startswith(expected_raw), f"Asset URL does not match release tag v{ver}: {url}")
+                found_asset_urls.add(url)
+        for m_src in re.finditer(r'<source\b[^>]*\bsrcset="([^"]+)"', rewritten):
+            for url in rc_mod._split_srcset_candidates(m_src.group(1)):
+                if "/assets/" in url or url.startswith("assets/"):
+                    self.assertTrue(url.startswith(expected_raw), f"Asset URL does not match release tag v{ver}: {url}")
+                    found_asset_urls.add(url)
+        self.assertEqual(found_asset_urls, expected_asset_urls)
+        # Ensure data: URI with comma inside srcset is not mis-split
+        self.assertEqual(
+            rc_mod._split_srcset_candidates("data:image/png;base64,AAAA 1x, https://example.com/assets/b.png 2x"),
+            ["data:image/png;base64,AAAA", "https://example.com/assets/b.png"],
+        )
+
         # In-page anchors stay relative
         self.assertIn('href="#быстрый-старт"', rewritten)
         self.assertIn('href="#сравнение-качества-поиска"', rewritten)
@@ -303,6 +334,188 @@ class TestPackagingHelpers(unittest.TestCase):
             self.assertGreater(len(uses_lines), 0, f"No uses: found in {wf.name}")
             for line in uses_lines:
                 self.assertIsNotNone(sha_pin_re.match(line), f"Unpinned action in {wf.name}: {line.strip()}")
+
+    def test_release_freshness_gate_catches_stale_benchmarks_svgs_and_readme(self) -> None:
+        import copy
+        import json
+
+        spec = importlib.util.spec_from_file_location("rufuzzy_release_check", ROOT / "tools" / "release_check.py")
+        assert spec is not None and spec.loader is not None
+        rc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rc)
+
+        ver = self.setup_mod.read_project_version()
+        good_data = json.loads((ROOT / "benchmarks" / "results.json").read_text(encoding="utf-8"))
+        good_svgs = {
+            f"assets/{kind}-{theme}.svg": (ROOT / f"assets/{kind}-{theme}.svg").read_text(encoding="utf-8")
+            for theme in ("light", "dark")
+            for kind in ("benchmark", "pipeline")
+        }
+        good_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+        errs: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, good_readme, errs)
+        self.assertEqual(errs, [])
+
+        # 1. Stale ONLY <img src> pointing to v0.4.3 while <source srcset> stays fresh
+        stale_img_readme = good_readme.replace(
+            '<img src="assets/benchmark-light.svg"',
+            '<img src="https://raw.githubusercontent.com/DimaKorshikov/rufuzzy/v0.4.3/assets/benchmark-light.svg"',
+            1,
+        )
+        e1: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, stale_img_readme, e1)
+        self.assertTrue(any("v0.4.3" in msg for msg in e1), e1)
+
+        # 2. Missing 10000 scaling size
+        d_no_10k = copy.deepcopy(good_data)
+        del d_no_10k["scaling"]["10000"]
+        e2: list[str] = []
+        rc.validate_release_freshness(ver, d_no_10k, good_svgs, good_readme, e2)
+        self.assertTrue(any("10000" in msg for msg in e2), e2)
+
+        # 3. Missing single non-highlighted worker (rapidfuzz_ratio in 50000)
+        d_no_ratio = copy.deepcopy(good_data)
+        d_no_ratio["scaling"]["50000"] = [r for r in d_no_ratio["scaling"]["50000"] if r["key"] != "rapidfuzz_ratio"]
+        e3a: list[str] = []
+        rc.validate_release_freshness(ver, d_no_ratio, good_svgs, good_readme, e3a)
+        self.assertTrue(any("rapidfuzz_ratio" in msg and "50000" in msg for msg in e3a), e3a)
+
+        # 4. Missing pg_trgm block
+        d_no_pg = copy.deepcopy(good_data)
+        del d_no_pg["pg_trgm"]
+        e3b: list[str] = []
+        rc.validate_release_freshness(ver, d_no_pg, good_svgs, good_readme, e3b)
+        self.assertTrue(any("pg_trgm" in msg for msg in e3b), e3b)
+
+        # 5. Null / zero WASM node_init_ms and chromium_init_ms (must be finite > 0)
+        for field in ("node_init_ms", "chromium_init_ms"):
+            for bad_val in (None, 0, 0.0, -1.0, float("nan"), True):
+                d_bad_init = copy.deepcopy(good_data)
+                d_bad_init["wasm"][field] = bad_val
+                e_init: list[str] = []
+                rc.validate_release_freshness(ver, d_bad_init, good_svgs, good_readme, e_init)
+                self.assertTrue(any(field in msg for msg in e_init), (field, bad_val, e_init))
+
+        # 6. Empty go_competitors.rows
+        d_no_go = copy.deepcopy(good_data)
+        d_no_go["go_competitors"]["rows"] = []
+        e3: list[str] = []
+        rc.validate_release_freshness(ver, d_no_go, good_svgs, good_readme, e3)
+        self.assertTrue(any("go_competitors.rows" in msg for msg in e3), e3)
+
+        # 7. Stale version in stage
+        d_stale_stage = copy.deepcopy(good_data)
+        d_stale_stage["stage"] = d_stale_stage["stage"].replace(ver, "0.4.3")
+        e4: list[str] = []
+        rc.validate_release_freshness(ver, d_stale_stage, good_svgs, good_readme, e4)
+        self.assertTrue(any("stage" in msg for msg in e4), e4)
+
+        # 8. Missing WASM 50000 catalog
+        d_no_w50 = copy.deepcopy(good_data)
+        d_no_w50["wasm"]["catalogs"] = [c for c in d_no_w50["wasm"]["catalogs"] if c["size"] != 50000]
+        e5: list[str] = []
+        rc.validate_release_freshness(ver, d_no_w50, good_svgs, good_readme, e5)
+        self.assertTrue(any("50000" in msg for msg in e5), e5)
+
+        # 9. Swapped WASM 10k and 50k timings ONLY in overview table row (detailed paragraph unchanged)
+        c10_s = f"{good_data['wasm']['catalogs'][0]['p50_ms']:.2f}"
+        c50_s = f"{good_data['wasm']['catalogs'][1]['p50_ms']:.2f}"
+        swapped_ov_readme = good_readme.replace(
+            f"10k за {c10_s} мс / 50k за {c50_s} мс",
+            f"10k за {c50_s} мс / 50k за {c10_s} мс",
+            1,
+        )
+        self.assertNotEqual(swapped_ov_readme, good_readme)
+        e6: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, swapped_ov_readme, e6)
+        self.assertTrue(any("overview WASM row" in msg for msg in e6), e6)
+
+        # 10. Swapped WASM 10k and 50k timings ONLY in detailed paragraph (overview table unchanged)
+        swapped_det_readme = good_readme.replace(
+            f"10 000 организаций составляет p50 = {c10_s} мс",
+            f"10 000 организаций составляет p50 = {c50_s} мс",
+            1,
+        ).replace(
+            f"50 000 организаций — p50 = {c50_s} мс",
+            f"50 000 организаций — p50 = {c10_s} мс",
+            1,
+        )
+        e6b: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, swapped_det_readme, e6b)
+        self.assertTrue(any("WASM 10k" in msg for msg in e6b) and any("WASM 50k" in msg for msg in e6b), e6b)
+
+        # 11. Tampered competitor p50 (AnyAscii -> 999.99)
+        any_row = next(r for r in good_data["scaling"]["200000"] if r["key"] == "rapidfuzz_anyascii_ratio")
+        bad_comp_readme = good_readme.replace(f"| {any_row['p50_ms']:.2f} мс |", "| 999.99 мс |", 1)
+        e7: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, bad_comp_readme, e7)
+        self.assertTrue(any("AnyAscii + RapidFuzz ratio" in msg for msg in e7), e7)
+
+        # 12a. SVG missing version in <title>
+        bad_svg_title = dict(good_svgs)
+        bad_svg_title["assets/benchmark-light.svg"] = re.sub(
+            r"<title>[^<]+</title>", "<title>Без версии</title>", bad_svg_title["assets/benchmark-light.svg"]
+        )
+        e8a: list[str] = []
+        rc.validate_release_freshness(ver, good_data, bad_svg_title, good_readme, e8a)
+        self.assertTrue(any("<title>" in msg for msg in e8a), e8a)
+
+        # 12b. SVG carrying stale version label
+        bad_svg_ver = dict(good_svgs)
+        bad_svg_ver["assets/pipeline-light.svg"] = bad_svg_ver["assets/pipeline-light.svg"].replace(
+            "</svg>", "<text>v0.4.1</text></svg>"
+        )
+        e8b: list[str] = []
+        rc.validate_release_freshness(ver, good_data, bad_svg_ver, good_readme, e8b)
+        self.assertTrue(any("0.4.1" in msg for msg in e8b), e8b)
+
+        # 13. Every repeated WASM gzip mention & caveat #3 BuildIndex duration in README
+        gz_str = f"{good_data['wasm']['gzip_mib']:.2f}"
+        for target_snippet in (
+            f'alt="WebAssembly {gz_str} MB gzip"',
+            f"компактный бинарник `{gz_str} МБ gzip`",
+            f"WebAssembly: браузер и Node.js ({gz_str} МБ gzip,",
+            f"WebAssembly ({gz_str} МБ gzip, -trimpath)",
+        ):
+            mut = good_readme.replace(target_snippet, target_snippet.replace(gz_str, "9.99"), 1)
+            self.assertNotEqual(mut, good_readme, target_snippet)
+            em: list[str] = []
+            rc.validate_release_freshness(ver, good_data, good_svgs, mut, em)
+            self.assertTrue(any("WASM" in msg for msg in em), (target_snippet, em))
+
+        go_200 = next(r for r in good_data["scaling"]["200000"] if r["key"] == "rufuzzy_v01")
+        build_s = f"~{go_200['build_ms'] / 1000.0:.1f} с в Go"
+        mut_build = good_readme.replace(build_s, "~99.9 с в Go", 1)
+        self.assertNotEqual(mut_build, good_readme)
+        eb: list[str] = []
+        rc.validate_release_freshness(ver, good_data, good_svgs, mut_build, eb)
+        self.assertTrue(any("BuildIndex" in msg for msg in eb), eb)
+
+        # 14. PostgreSQL fresh vs archived provenance labeling in render_results_md & release_check
+        import sys
+
+        bench_dir = str(ROOT / "benchmarks")
+        if bench_dir not in sys.path:
+            sys.path.insert(0, bench_dir)
+        from compare_models import render_results_md
+
+        d_pg_fresh = copy.deepcopy(good_data)
+        d_pg_fresh["pg_trgm"]["date"] = d_pg_fresh["scaling_date"]
+        d_pg_fresh["pg_trgm"]["rufuzzy_version"] = ver
+        md_fresh = render_results_md(d_pg_fresh)
+        self.assertNotIn("архивный ориентир", md_fresh)
+        readme_fresh = good_readme.replace("(GIN %, архив)", "(GIN %)").replace("(GiST KNN, архив)", "(GiST KNN)")
+        ef: list[str] = []
+        rc.validate_release_freshness(ver, d_pg_fresh, good_svgs, readme_fresh, ef)
+        self.assertEqual(ef, [])
+
+        d_pg_old_ver = copy.deepcopy(d_pg_fresh)
+        d_pg_old_ver["pg_trgm"]["rufuzzy_version"] = "0.5.0"
+        self.assertIn("архивный ориентир", render_results_md(d_pg_old_ver))
+        eo: list[str] = []
+        rc.validate_release_freshness(ver, d_pg_old_ver, good_svgs, readme_fresh, eo)
+        self.assertTrue(any("PostgreSQL" in msg for msg in eo), eo)
 
 
 if __name__ == "__main__":
