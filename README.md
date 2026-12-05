@@ -7,12 +7,13 @@
 <h1>rufuzzy</h1>
 
 <p>Движок русской и кросс-языковой (EN↔RU) фонетики и индексного нечёткого поиска сущностей<br />
-Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` и реестр `Registry` · C-ABI v1 · Python (`ctypes`) · CLI · WebAssembly</p>
+Часть открытой экосистемы <a href="https://rulemma.ru/">rulemma.ru</a> · Go (stdlib, 0 зависимостей) · байтовый индекс .rfz и реестр Registry · C-ABI v1 · Python (ctypes) · CLI · WebAssembly</p>
 
 <p>
   <a href="https://github.com/DimaKorshikov/rufuzzy/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DimaKorshikov/rufuzzy/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://rulemma.ru/"><img src="https://img.shields.io/badge/website-rulemma.ru-C46542?style=flat-square" alt="Website rulemma.ru" /></a>
-  <a href="https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/release-v0.4.3-4E7B99?style=flat-square" alt="Release v0.4.3" /></a>
+  <a href="https://pypi.org/project/rufuzzy/"><img src="https://img.shields.io/pypi/v/rufuzzy?style=flat-square&color=4F7D63" alt="PyPI" /></a>
+  <a href="https://github.com/DimaKorshikov/rufuzzy/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-4E7B99?style=flat-square" alt="Release v0.5.0" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.23%2B-4E7B99?style=flat-square" alt="Go 1.23+" /></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-4F7D63?style=flat-square" alt="Python 3.9+" /></a>
   <a href="examples/10_browser_wasm/"><img src="https://img.shields.io/badge/WASM-1.09%20MB%20gzip-4E7B99?style=flat-square" alt="WebAssembly 1.09 MB gzip" /></a>
@@ -20,7 +21,8 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 </p>
 
 <p>
-  <a href="https://rulemma.ru/">Сайт</a> ·
+  <a href="https://rulemma.ru/">Сайт rulemma.ru</a> ·
+  <a href="https://rulemma.ru/tools/">Инструменты в браузере (WASM)</a> ·
   <a href="#сравнение-качества-поиска">Бенчмарк</a> ·
   <a href="#быстрый-старт">Быстрый старт (Go, Python, CLI, WASM)</a> ·
   <a href="#архитектура-поиска">Архитектура</a> ·
@@ -29,7 +31,7 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p><sub>v0.4.3 · 91.7% RU→EN R@5 в индексе (91.8% в полном переборе) на Wikidata · 0.0% FPR на 455 парах golden · 200k (замер 0.4.1): 1.21 мс Go / 1.75 мс Python · WASM 1.09 МБ gzip · 0 зависимостей</sub></p>
+<p><sub>v0.5.0 · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · 91.7% RU→EN R@5 в индексе (91.8% в полном переборе) на Wikidata · 0.0% FPR на 455 парах golden · 200k (замер 0.4.1): 1.21 мс Go / 1.75 мс Python · WASM 1.09 МБ gzip</sub></p>
 
 </div>
 
@@ -39,7 +41,7 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 
 Обычные строковые метрики (`RapidFuzz`, расстояние Левенштейна, триграммы) сравнивают символы, а не звучание слов. Когда в справочнике записано «Grundfos» или «Xiaomi», а пользователь вводит «грюндфос» или «ксяоми», совпадение по символам равно нулю. Транслитерация в сочетании с RapidFuzz частично решает проблему, но часто ошибочно объединяет разные модели (`iPhone 14` и `iPhone 15`, `Bort BWS-900` и `BWS-950`), похожие короткие слова (`Омск` и `Томск`, `Bosch` и `Boss`) и даёт лишние совпадения на юридических формах компаний.
 
-| Задача | RapidFuzz (и AnyAscii) | rufuzzy 0.4.3 |
+| Задача | RapidFuzz (и AnyAscii) | rufuzzy 0.5.0 (ядро правил v7) |
 |---|---|---|
 | Бренды EN↔RU | 0.7% без транслита; 87.6% с AnyAscii | 91.8% полный перебор / 91.7% индекс (Wikidata R@5, бренды 94.1%), побуквенные акронимы (`RGB ↔ эрджиби`, `HDMI ↔ эйчдиэмай`) |
 | Русская фонетика | Штрафует безударные гласные и оглушение | `потшипник ↔ подшипник`, `збербанк ↔ сбербанк` (0.978), `ниндзя ↔ Ninja` (1.000), `Х5 group ↔ X5 Group` (1.000) |
@@ -52,13 +54,14 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 | Поиск по 200 тыс. записей | 11.05–487.1 мс (пакет 22.7 запр/с, пик 322.8 МБ) | Замер 0.4.1 — Go: 1.21 мс, пик 74.0 МБ (пакет 3 538 запр/с) · Python: 1.75 мс (пакет 3 171 запр/с) |
 | Браузер и Node.js (WASM) | Нет единого офлайн-индекса с русской фонетикой | `rufuzzy.wasm` 1.09 МБ gzip (замер времени на 0.4.1: старт 53 мс в Chromium · 10k за 3.72 мс / 50k за 3.12 мс в Node.js V8) |
 
-В версии `0.4.3` доступны:
+В версии `0.5.0` доступны:
+- **Готовые сборки Python в PyPI (`pip install rufuzzy`, 0 зависимостей) и рецепт `conda-forge` (`packaging/conda-forge/`):** предсобранные колёса (`py3-none-<plat>`) для Linux (`manylinux_2_28_x86_64`, `manylinux_2_28_aarch64`), macOS `11+` (Apple Silicon и Intel) и Windows (`win_amd64`, со статической линковкой `libgcc` без внешних DLL MinGW) устанавливаются без компилятора Go; также публикуется исходный архив `sdist`;
 - **Go-ядро и многоиндексный `Registry`:** полный перебор (`MatchTopK`), байтовый индекс (`BuildIndex`, `BuildIndexContext`, `Search`, `SearchContext`, `SearchBatchContext`), бинарный формат `.rfz` (`Save`, `WriteTo`, `LoadIndex`, `LoadIndexMemory`, SHA-256 `Fingerprint()`) и потокобезопасный реестр `Registry` (`LoadDir`, `BuildAndRegisterContext`, горячее обновление и лимиты ресурсов);
-- **Стабильный `C-ABI v1` (`capi/`) и Python-пакет (`python/rufuzzy/`, 0 pip-зависимостей):** локальный потокобезопасный клиент `RuFuzzy` / `RuFuzzyIndex` поверх `ctypes` с проверкой версий и защитой `os.fork()`;
+- **Стабильный `C-ABI v1` (`capi/`) и Python-клиент (`python/rufuzzy/`):** локальный потокобезопасный клиент `RuFuzzy` / `RuFuzzyIndex` поверх `ctypes` с проверкой версий и защитой `os.fork()`;
 - **Браузерный и Node.js WebAssembly (`cmd/rufuzzy-wasm`, `wasm/rufuzzy.js`):** компактный бинарник `1.09 МБ gzip` (0 путей хоста, 0 внешних JS-зависимостей) с прямой загрузкой и сохранением бинарного `.rfz` через `Uint8Array`;
-- **Профили нормализации и потоковый CLI (`cmd/rufuzzy`):** отдельные профили для организаций (`DefaultMatchOptions`) и товарных каталогов (`ProductMatchOptions`, `PhoneticRulesVersion = 7`: различение однобуквенных серий и латинских линеек при общем префиксе, кириллические модификаторы `про/макс/ультра`, предлоги `для ↔ на` с падежами категорий, медиа-роли `канал/бот/чат`, скобочные уточнители госорганов, побуквенное прочтение латинских аббревиатур `RGB/DJI/HDMI/BBK/TCL`, консонантные коды `WRX/LCD/NFC` и уточнённая фонетика `-ds ↔ -дс`, `dg`/`ng`/`kn`/`wh`/`eu`/`sch`/`тч`, `Х5 ↔ X5`, `h`, `ау`).
+- **Режимы для организаций и товаров, плюс потоковый CLI (`cmd/rufuzzy`):** `DefaultMatchOptions` для компаний и `ProductMatchOptions` для товарных каталогов (`PhoneticRulesVersion = 7` — побитово идентично движку `v0.4.3`, пересборка `.rfz` не требуется).
 
-Публикация готовых сборок Python в PyPI и `conda-forge` запланирована на v0.5.0. Если ваша обработка уже использует морфологию [rulemma](https://github.com/DimaKorshikov/rulemma), передавайте в `rufuzzy` остаток, который не сопоставился точными леммами — см. тетрадку [03 · Связка rulemma и rufuzzy](examples/notebooks/03_rulemma_and_rufuzzy.ipynb).
+Если ваша обработка уже использует морфологию [rulemma](https://github.com/DimaKorshikov/rulemma), передавайте в `rufuzzy` остаток, который не сопоставился точными леммами — см. тетрадку [03 · Связка rulemma и rufuzzy](examples/notebooks/03_rulemma_and_rufuzzy.ipynb).
 
 ---
 
@@ -66,11 +69,11 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 
 ## Сравнение качества поиска
 
-Мы сравнили `rufuzzy 0.4.3` (качество на Go-ядре и байтовом индексе; замеры скорости `200k` и времени выполнения WebAssembly перенесены с чистых прогонов `0.4.1` без фоновой нагрузки на хост) с 12 вариантами решений на Python, настоящим `PostgreSQL 17.10 pg_trgm` и 3 Go-библиотеками. Для воспроизводимого замера используются скрипты [benchmarks/compare_models.py](benchmarks/compare_models.py), [benchmarks/bench_pg_trgm.py](benchmarks/bench_pg_trgm.py), [benchmarks/bench_wasm.py](benchmarks/bench_wasm.py) и [benchmarks/go_competitors/](benchmarks/go_competitors/). Каждый инструмент запускался в отдельном изолированном подпроцессе (`--worker`) на Linux x86_64 (32 потока, Go 1.23, Python 3.12.3, Node.js v22) на трёх открытых наборах:
+Мы сравнили движок `rufuzzy` (качество измерено на `0.4.3`, в `0.5.0` Go-ядро и `PhoneticRulesVersion = 7` не менялись; замеры скорости `200k` и времени выполнения WebAssembly перенесены с чистых прогонов `0.4.1` без фоновой нагрузки на хост) с 12 вариантами решений на Python, настоящим `PostgreSQL 17.10 pg_trgm` и 3 Go-библиотеками. Для воспроизводимого замера используются скрипты [benchmarks/compare_models.py](benchmarks/compare_models.py), [benchmarks/bench_pg_trgm.py](benchmarks/bench_pg_trgm.py), [benchmarks/bench_wasm.py](benchmarks/bench_wasm.py) и [benchmarks/go_competitors/](benchmarks/go_competitors/). Каждый инструмент запускался в отдельном изолированном подпроцессе (`--worker`) на Linux x86_64 (32 потока, Go 1.23, Python 3.12.3, Node.js v22) на трёх открытых наборах:
 
-- [tests/golden/golden_pairs.tsv](tests/golden/golden_pairs.tsv) — 455 пар по 6 срезам после построчной вычитки (57 точных и опечаточных пар RU, вкл. 10 контрольных точных совпадений; 49 фонетика RU; 162 EN↔RU, побуквенных акронимов и смешанных омоглифов; 41 организация с юрсуффиксами и доменами; 37 артикулов, единиц измерения и модификаторов; 109 трудных отрицательных пар);
+- [tests/golden/golden_pairs.tsv](tests/golden/golden_pairs.tsv) — 455 пар по 6 срезам после построчной вычитки (57 пар с точным и опечаточным написанием, включая 10 контрольных совпадений; 49 пар русской фонетики; 162 пары EN↔RU, побуквенных акронимов и смешанных омоглифов; 41 организация с юрсуффиксами и доменами; 37 артикулов, единиц измерения и модификаторов; 109 трудных отрицательных пар);
 - **Wikidata Aliases (CC0)** — 3 591 сущность, строгое разбиение `dev` (1 843 Q-ID для настройки общих правил) / `test` (1 748 Q-ID, 0 пересечений Q-ID, контрольный прогон), 681 русский алиас и 400 трудных отрицательных пар (зафиксированный CC0-архив публикуется в GitHub Release Assets для точного совпадения SHA-256);
-- **Yandex Geo Reviews 2023 (MIT)** — 200 000 строк справочника (143 417 названий и 56 583 сочетания названия с местом) для замеров масштабирования Top-5 на 10k, 50k и 200k на едином фиксированном пуле из 100 запросов с проверкой попадания нужного названия в Top-5 (`Top-5 hit`).
+- **Yandex Geo Reviews 2023 (MIT)** — 200 000 строк справочника (143 417 уникальных названий и 56 583 сочетания с указанием города) для замеров масштабирования Top-5 на 10k, 50k и 200k на едином фиксированном пуле из 100 запросов с проверкой попадания нужного варианта в Top-5 (`Top-5 hit`).
 
 <p align="center">
   <picture>
@@ -137,9 +140,9 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 
 ### Открытые оговорки по методике замера
 
-1. **Состав выборки Wikidata.** В контрольном срезе 1 176 из 1 748 запросов относятся к городам. rufuzzy опережает AnyAscii + RapidFuzz ratio на всех шести срезах сущностей: на 85 брендах — 94.1% против 85.9%, на 151 торговой марке — 88.7% против 85.4%, на 206 предприятиях — 79.1% против 75.2%, на 103 записях бизнеса — 77.7% против 63.1%, на 27 автопроизводителях — 70.4% против 59.3% и на 1 176 городах — 95.9% против 92.9%. Справочник содержит 1 735 уникальных английских названий; проверяется попадание названия в пятёрку, поэтому у 26 одноимённых сущностей (1.5%, 13 коллизионных названий) идентификатор Q-ID может различаться.
+1. **Состав выборки Wikidata.** В контрольном срезе 1 176 из 1 748 запросов относятся к городам. rufuzzy опережает AnyAscii + RapidFuzz ratio на всех шести срезах сущностей: на 85 брендах — 94.1% против 85.9%, на 151 торговой марке — 88.7% против 85.4%, на 206 предприятиях — 79.1% против 75.2%, на 103 записях бизнеса — 77.7% против 63.1%, на 27 автопроизводителях — 70.4% против 59.3% и на 1 176 городах — 95.9% против 92.9%. Справочник содержит 1 735 уникальных английских названий; проверяется попадание нужного варианта в пятёрку, поэтому у 26 одноимённых сущностей (1.5%, 13 коллизионных записей) идентификатор Q-ID может различаться.
 2. **Настройка порога объединения записей.** 400 отрицательных пар Wikidata специально отобраны по высокому строковому сходству внутри одного алфавита. Из них 16 пар (4.0%) прошли порог 0.80 у rufuzzy (против 27.8% у AnyAscii + RapidFuzz ratio). Для автоматического объединения записей порог стоит настроить на размеченных примерах своего каталога. Открытый набор `tests/golden/` (455 пар после построчной вычитки) служит регрессионным тестом правил.
-3. **Условия замера памяти и масштабирования.** Для `rufuzzy` (и в Go, и в Python `ctypes`) задержка и RSS измерены в чистом процессе после загрузки сохранённого бинарного индекса `.rfz` (`48.0 МБ`, `LoadIndex` за 89–94 мс с двойной проверкой SHA-256 и границ секций; сборка индекса из текста `BuildIndex` занимает ~3.1–3.2 с и временно использует больше памяти на сортировку постингов — см. `build_peak_rss_mb` в JSON). Все размеры файлов и памяти в таблицах указаны в двоичных мегабайтах (`1 МБ = 1024 × 1024 байт`, в JSON — поля `*_mib` / `*_mb`). Все инструменты на 200 тыс. организаций получают один и тот же фиксированный пул запросов; для медленных методов с линейным перебором берётся его детерминированный префикс (100 запросов у `rufuzzy`, `RapidFuzz cdist`, `PostgreSQL`, `RuMetaphone`, 3-грамм и `TF-IDF`; 40 у одиночных `RapidFuzz` и `AnyAscii`; 30 у `agnivade/levenshtein`; 10 у `jellyfish`; 3 у `thefuzz`; 2 у `difflib` — точное число показано в столбце «Запр.» и поле `n_queries`). Скорость (`запр/с`) в таблицах вычислена из общего времени серии запросов (для PostgreSQL — по сумме серверных времён отдельных запросов внутри БД), а `Base RSS` и `Peak RSS` снимаются из одного источника (`/proc/self/status`).
+3. **Условия замера памяти и масштабирования.** Для `rufuzzy` (и в Go, и в Python `ctypes`) задержка и RSS измерены в чистом процессе после загрузки сохранённого бинарного индекса `.rfz` (`48.0 МБ`, `LoadIndex` за 89–94 мс с двойной проверкой SHA-256 и границ секций; сборка индекса из текста `BuildIndex` занимает ~3.1–3.2 с и временно использует больше памяти на сортировку постингов — см. `build_peak_rss_mb` в JSON). Все размеры файлов и памяти в таблицах указаны в двоичных мегабайтах (`1 МБ = 1024 × 1024 байт`, в JSON — поля `*_mib` / `*_mb`). Все инструменты на 200 тыс. организаций получают единый фиксированный пул запросов; для медленных методов с линейным перебором берётся его детерминированный префикс (100 строк у `rufuzzy`, `RapidFuzz cdist`, `PostgreSQL`, `RuMetaphone`, 3-грамм и `TF-IDF`; 40 у одиночных `RapidFuzz` и `AnyAscii`; 30 у `agnivade/levenshtein`; 10 у `jellyfish`; 3 у `thefuzz`; 2 у `difflib` — точное число показано в столбце «Запр.» и поле `n_queries`). Скорость (`запр/с`) в таблицах вычислена из общего времени серии (для PostgreSQL — по сумме серверных времён отдельных запросов внутри БД), а `Base RSS` и `Peak RSS` снимаются из одного источника (`/proc/self/status`).
 
 Полные таблицы по всем конфигурациям, `10k / 50k / 200k`, Go-библиотекам, `PostgreSQL 17 pg_trgm`, WebAssembly и SHA-256 входных файлов собраны в [benchmarks/RESULTS.md](benchmarks/RESULTS.md) и [benchmarks/results.json](benchmarks/results.json).
 
@@ -152,7 +155,7 @@ Go (stdlib, 0 зависимостей) · байтовый индекс `.rfz` 
 Модуль Go не имеет внешних зависимостей; конкурентное чтение `Prepared`, `MatchTopK`, `Index` и `Registry` проверено под `go test -count=1 -race ./...`.
 
 ```bash
-go get github.com/DimaKorshikov/rufuzzy@v0.4.3
+go get github.com/DimaKorshikov/rufuzzy@v0.5.0
 ```
 
 ```go
@@ -191,19 +194,24 @@ func main() {
 ```
 
 <details>
-<summary>Python: локальный нативный пакет через C-ABI v1 и ctypes (0 pip-зависимостей)</summary>
+<summary>Python: установка из PyPI (pip install rufuzzy), C-ABI v1 и ctypes (0 зависимостей)</summary>
 
-Пакет `python/rufuzzy/` использует только стандартную библиотеку Python (`ctypes`) и подключается напрямую к собранной разделяемой библиотеке `librufuzzy` (`C-ABI v1`, 0 внешних зависимостей).
+Пакет `rufuzzy` использует только стандартную библиотеку Python (`ctypes`) и обращается напрямую к встроенному бинарному модулю `librufuzzy` (`C-ABI v1`, 0 внешних зависимостей). Готовые колёса собраны для Linux (`x86_64`, `aarch64`), macOS (`11+`, Apple Silicon и Intel) и Windows (`win_amd64`) — компилятор Go для установки не нужен.
 
 ```bash
-# Локальная сборка и установка пакета из репозитория (публикация в PyPI запланирована на v0.5.0)
+# Установка готового колеса из PyPI (Python 3.9+, компилятор Go не требуется)
+pip install rufuzzy
+
+# Или локальная сборка из исходников репозитория (требуется Go 1.23+)
 pip install .
 ```
+
+Рецепт для публикации в `conda-forge` (`conda install -c conda-forge rufuzzy`) находится в [packaging/conda-forge/](packaging/conda-forge/).
 
 ```python
 from rufuzzy import RuFuzzy, RuFuzzyIndex, check_version
 
-check_version(min_version="0.4.3", expected_abi=1, expected_rules=7)
+check_version(min_version="0.5.0", expected_abi=1, expected_rules=7)
 
 # Попарная оценка и фонетика (профиль 'product' сохраняет единицы и склеивает 1–3-буквенные артикулы)
 rf = RuFuzzy(profile="product")
@@ -288,7 +296,7 @@ fmt.Println(meta.Fingerprint[:12], len(batch))
 
 ```bash
 # Сборка CLI (0 внешних зависимостей)
-go install github.com/DimaKorshikov/rufuzzy/cmd/rufuzzy@v0.4.3
+go install github.com/DimaKorshikov/rufuzzy/cmd/rufuzzy@v0.5.0
 # или локально из репозитория: make build-cli
 
 # Быстрые команды для проверки ключей и пар
@@ -348,7 +356,7 @@ rufuzzy match --index catalog.rfz --in queries.tsv --col 2 --header --top 5 --wo
 
 ```text
 rufuzzy/
-├── version.go         # Version 0.4.3, ABI 1, IndexSchema 1, PhoneticRules 7, GetVersionInfo
+├── version.go         # Version 0.5.0, ABI 1, IndexSchema 1, PhoneticRules 7, GetVersionInfo
 ├── normalize.go       # NormalizeEntity, омоглифы, диакритика, юрсуффиксы, домены, числа
 ├── phonetic_ru.go     # Улучшенный RuMetaphone (оглушение, редукция, аффрикаты)
 ├── phonetic_cross.go  # Проектор CrossScriptKeys (EN<->RU) и 1-к-1 матчинг токенов
@@ -359,7 +367,8 @@ rufuzzy/
 ├── index_io.go        # Атомарный Save, потоковый LoadIndex и LoadIndexMemory (SHA-256)
 ├── registry.go        # Потокобезопасный Registry, LoadDir, BuildAndRegisterContext, лимиты памяти
 ├── capi/              # Стабильный C-ABI v1 (18 символов rufuzzy_*, JSON-конверты, free_str)
-├── python/rufuzzy/    # Python-пакет (0 pip-зависимостей): RuFuzzy и RuFuzzyIndex (ctypes)
+├── python/rufuzzy/    # Python-пакет (pip install rufuzzy, 0 deps): RuFuzzy и RuFuzzyIndex (ctypes)
+├── packaging/         # Рецепт conda-forge (rattler-build recipe.yaml) и инструкция публикации
 ├── cmd/rufuzzy/       # Потоковый CLI (version, phonetic, distance, score, index, match)
 ├── cmd/rufuzzy-wasm/  # Браузерный и Node.js WebAssembly (1.09 МБ gzip, -trimpath)
 ├── wasm/              # Тонкая JS-обёртка rufuzzy.js (0 зависимостей, браузер + Node.js)

@@ -1,6 +1,6 @@
 # Дорожная карта `rufuzzy`
 
-> **Статус:** опубликованы `v0.1.0`–`v0.4.2`; выполнен этап `v0.4.3` (правила `PhoneticRulesVersion = 7`: защита серий и товарных линеек, падежи категорий с `для ↔ на`, кириллические модификаторы, медиа-роли, скобочные уточнители, побуквенные акронимы `RGB/DJI/HDMI/BBK/TCL`, `-ds ↔ -дс`, консонантные коды, EN/FR-кластеры, `Х5 ↔ X5`, `h`/`ау`, `455` пар эталона, `Wikidata` `91.8%` / `91.7%`, бренды `94.1%`), следующий этап — `v0.5.0` (PyPI и `conda-forge`)
+> **Статус:** опубликованы `v0.1.0`–`v0.4.3`; подготовлен этап `v0.5.0` (дистрибуция PyPI `pip install rufuzzy` для Linux/macOS/Windows, GitHub Release assets и рецепт `conda-forge`, ядро `PhoneticRulesVersion = 7` идентично `v0.4.3`), следующий этап — `v0.6.0` (`MinHash/LSH`, фильтр групп в `.rfz`, `npm`/WASM)
 > **Контур:** открытый open-source проект (MIT), сателлит экосистемы [rulemma](https://github.com/DimaKorshikov/rulemma)
 > **Стек:** Go `stdlib` (0 зависимостей) + байтовый индекс, CLI, `Registry`, `C-ABI v1`, Python `ctypes` (`v0.3.0` ✅) + WebAssembly (`v0.4.0` ✅) + `v0.4.1`–`v0.4.3` (`BuildIndexContext`/`LoadDir`/rules v5–v7 ✅) → PyPI/`conda-forge` (`v0.5.0`)
 
@@ -146,11 +146,11 @@
    - `pyproject.toml` и витрина PyPI: `license = "MIT"`, `build-system.requires = ["setuptools>=77"]`, `Operating System :: Microsoft :: Windows`, проверка описания через `twine check` (абсолютные `raw.githubusercontent.com/...` URL для `assets/cover.jpg` и SVG либо отдельный PyPI-README).
 2. **Публикация в PyPI (`pip install rufuzzy`):**
    - **Однократная настройка владельца:** аккаунты с 2FA и **Pending Publishers (OIDC Trusted Publishing)** на `test.pypi.org` (`testpypi`) и `pypi.org` (`pypi`) для `DimaKorshikov/rufuzzy` + `.github/workflows/release-pypi.yml`, а также окружения `pypi` и `testpypi` в GitHub Settings → Environments (OIDC-права выдаются только отдельной задаче публикации).
-   - **GitHub Actions (`.github/workflows/release-pypi.yml`):** 5 wheels `py3-none-<plat>` (`manylinux_2_28_x86_64`/`aarch64` с `auditwheel repair`, `macosx_11_0_arm64`, `macosx_10_15_x86_64`, `win_amd64`) + `sdist`.
+   - **GitHub Actions (`.github/workflows/release-pypi.yml`):** 5 wheels `py3-none-<plat>` (`manylinux_2_28_x86_64`/`aarch64` с `auditwheel repair`, `macosx_11_0_arm64`, `macosx_11_0_x86_64` под минимум Go 1.23 macOS 11+, `win_amd64` со статической линковкой `libgcc`) + `sdist` + автоматическое прикрепление артефактов и `SHA256SUMS.txt` к GitHub Release.
    - **Приёмка до продового PyPI:** собирается один комплект артефактов, проверяется на крайних поддерживаемых версиях Python без Go из `/tmp` и прогоняется через **TestPyPI**, после чего ровно этот же комплект публикуется на PyPI и прикрепляется к GitHub Release.
 3. **Публикация в `conda-forge` (`conda install -c conda-forge rufuzzy`):**
    - **Предпосылка:** опубликованный тег `v0.5.0` и предварительно проверенная сборка `go-cgo` на Windows в чистом окружении; сроки внешнего ревью PR в `conda-forge/staged-recipes` не блокируют выпуск собственного тега.
-   - **Рецепт (`recipe.yaml` v1 + `build.sh` / `bld.bat`):** `${{ compiler('c') }}`, `${{ stdlib('c') }}`, `${{ compiler('go-cgo') }}`, `host`/`run: python >=3.9` (не `noarch`), `license: MIT`, `extra.recipe-maintainers: [DimaKorshikov]`, smoke-тест импорта и `CrossScriptKeys`/`MatchTopK`, дальнейшие обновления через `regro-cf-autotick-bot`.
+   - **Рецепт (`packaging/conda-forge/recipe.yaml` v1):** `${{ compiler('c') }}`, `${{ stdlib('c') }}`, `${{ compiler('m2w64_c') }}` на Windows, `${{ compiler('go-cgo') }}`, `host`/`run: python` (не `noarch`), `license: MIT`, `extra.recipe-maintainers: [DimaKorshikov]`, smoke-тест импорта, `check_version`, `RuFuzzy` и `RuFuzzyIndex`, дальнейшие обновления через `regro-cf-autotick-bot`.
    - **Пост-релиз:** добавить бейджи PyPI и `conda-forge` + команды установки в `README.md` и релизный бриф для `rulemma.ru`.
 
 ### Этап 5 — `v0.6.0` → `v0.7.0`: Мультиязычные тонкие биндинги поверх WASM и C-ABI, поиск почти-дублей текстов (`MinHash/LSH`) и проверка в собственном сервисе `rulemma.ru`

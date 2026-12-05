@@ -82,6 +82,13 @@ def check_versions(errors: list[str]) -> tuple[str, int, int, int]:
             if not m_c or int(m_c.group(1)) != go_val:
                 errors.append(f"Contract mismatch: Go={go_val} != wasm/rufuzzy.js {js_const}")
 
+    conda_recipe = ROOT / "packaging" / "conda-forge" / "recipe.yaml"
+    if conda_recipe.is_file():
+        m_cf = re.search(r'(?m)^\s*version:\s*"([^"]+)"', conda_recipe.read_text(encoding="utf-8"))
+        cf_ver = m_cf.group(1) if m_cf else ""
+        if cf_ver != go_ver:
+            errors.append(f"Version mismatch: version.go={go_ver!r} != packaging/conda-forge/recipe.yaml={cf_ver!r}")
+
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if go_ver not in readme:
         errors.append(f"README.md does not mention current version {go_ver!r}")

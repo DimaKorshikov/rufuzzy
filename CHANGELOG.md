@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
+Дистрибутивный релиз Python-пакета (`pip install rufuzzy`) и подготовка канала `conda-forge`: автоматическая сборка `sdist` и пяти платформенных колёс через GitHub Actions с публикацией по OIDC (Trusted Publishing), прикрепление артефактов и `SHA256SUMS.txt` к GitHub Release, статическая линковка `libgcc` на Windows, валидация заголовков и архитектур бинарных библиотек в `setup.py`, автоматическая подстановка абсолютных URL изображений и ссылок для страницы PyPI и готовый рецепт `packaging/conda-forge/recipe.yaml`.
+
+### Добавлено
+
+- **Конвейер публикации PyPI и GitHub Release (`.github/workflows/release-pypi.yml`):**
+  - Сборка чистого `sdist` (`python -m build --sdist`) с проверкой `twine check --strict`, контролем полного состава исходников Go/Python и проверкой отсутствия `*_test.go`, предсобранных бинарников, приватных каталогов и относительных ссылок `assets/` в `PKG-INFO`.
+  - Сборка 5 платформенных колёс `py3-none-<plat>` строго из `sdist`: Linux `manylinux_2_28_x86_64` и `manylinux_2_28_aarch64` (Go `1.23.12` с проверкой SHA-256 + `auditwheel repair`), macOS `macosx_11_0_arm64` и `macosx_11_0_x86_64` (с проверкой `lipo`, `otool -L` и `vtool -show-build` `minos <= 11.0`), Windows `win_amd64` (с проверкой `objdump -p` на отсутствие внешних DLL MinGW).
+  - Изолированная проверка каждого колеса на чистом раннере без Go (включая крайние версии Python `3.9` и `3.13` на Linux, кириллический путь `C:\Temp\тест_rufuzzy_юникод` без MinGW в `PATH` на Windows, round-trip `.rfz` с SHA-256, `ThreadPoolExecutor`, `multiprocessing` `spawn` и защиту `os.fork()`).
+  - Фиксация единого манифеста `SHA256SUMS.txt` для всех 6 артефактов (`seal-manifest`) и последовательная публикация того же комплекта через OIDC (`pypa/gh-action-pypi-publish`, без долгоживущих токенов): сначала `testpypi` со сверкой ровно 6 файлов и их SHA-256 через JSON API, затем продовый `pypi` с той же строгой сверкой (идемпотентное восстановление при повторе упавшего задания с тем же комплектом артефактов), и финальное прикрепление тех же 6 пакетов + `SHA256SUMS.txt` к GitHub Release без слепого перезаписывания.
+- **Упаковка `setup.py`, `pyproject.toml`, `MANIFEST.in` и тесты (`tests/test_packaging.py`):**
+  - В `setup.py` добавлены: валидация ELF (`ET_DYN`) / Mach-O (`MH_DYLIB`) / PE (`IMAGE_FILE_DLL`) заголовков и CPU-архитектур (`detect_binary_arches`, `validate_prebuilt_binary`), адаптация неявных тегов macOS `universal2` и кросс-компиляции `GOOS`/`GOARCH` (`conda-forge`), поддержка `RUFUZZY_PLAT_NAME` и `RUFUZZY_PREBUILT_LIB`, статическая линковка `libgcc` на Windows (`-extldflags "-static-libgcc"`), включение `LICENSE` внутрь колеса (`rufuzzy/LICENSE` + PEP 639 `.dist-info/licenses/LICENSE`) и переписывание относительных ссылок, изображений и составных `srcset` `README.md` в абсолютные URL тега `vX.Y.Z` для PyPI (`dynamic = ["readme"]`).
+  - Добавлен набор автотестов `tests/test_packaging.py` (синтетические ELF/Mach-O/PE заголовки, парсинг PEP 425 тегов, переписывание URL для PyPI, проверка `recipe.yaml`).
+- **Рецепт `conda-forge` (`packaging/conda-forge/recipe.yaml`, `packaging/conda-forge/README.md`):**
+  - Подготовлен рецепт формата `rattler-build` (`schema_version: 1`) с компилятором `go-cgo`, `m2w64_c` на Windows, поддержкой кросс-сборки (`cross-python`), smoke-тестами и синхронизацией версии в `tools/release_check.py`.
+
+### Изменено
+
+- **Совместимость ядра и форматов:** Go-ядро, `ABIVersion = 1`, `IndexSchemaVersion = 1` и `PhoneticRulesVersion = 7` не изменялись по сравнению с `v0.4.3` — все ранее собранные индексы `.rfz` версии `v0.4.3` полностью совместимы с `v0.5.0` без пересборки.
+- **Документация и Colab-тетрадки:** обновлены `README.md` (бейдж PyPI, `pip install rufuzzy`, ссылка на рецепт `conda-forge`), `examples/08_python_ctypes_bindings/demo.py`, `examples/notebooks/01..03` (в `03_rulemma_and_rufuzzy.ipynb` для Google Colab используется простая установка `pip install rufuzzy` без компилятора Go) и SHA-пины GitHub Actions в `.github/workflows/ci.yml`.
+
 ## [0.4.3] - 2026-12-04
 
 Устранение серии ложных совпадений и пропусков из накопленного рабочего фидбека (`PhoneticRulesVersion = 7`): защита от ложного буста `RuMetaphone` на смешанных RU+EN строках, различение однобуквенных серий (`realme P ≠ Realme B`, `Samsung Galaxy A ≠ S`) и латинских/товарных линеек при длинном общем префиксе (`Чехол для смартфона POCO ≠ Nike`, `Аэрогриль DEMIAND Duos ≠ Sanders`, `Xiaomi Dual Zone ≠ Smart`, `SHOCK G-Shock ≠ Souvenirclock`), поддержка предлогов `для ↔ на` с падежами категорий (`Чехол для смартфона POCO ↔ Чехол на смартфон POCO`), кириллические модификаторы моделей (`про/макс/плюс/ультра/мини/лайт/супер/эйр`) с защитой предлога «про», медиа-роли (`канал/бот/чат`, вкл. кросс-языковую основу `Телеграм-канал ≠ Telegram-канал RT`), скобочные уточнители многословных госорганов с разбором общих акронимов (`Государственное Собрание ≠ (Ил Тумэн)`, `… (СРНЦ) ≠ … (СРНЦ) (London)`), мягкое сжатие многословных подмножеств (`The Washington Post ≠ Вашингтон`), консонантная защита длинных доменов (`progoroduhta.ru ≠ прокуратура`), системное усиление кросс-языковой фонетики (побуквенное прочтение латинских аббревиатур `RGB/DJI/HDMI/BBK/TCL`, консонантные коды `WRX/DCD/CMX/ATX/CMS/CBD/GPS/LCD/NFC`, окончания `-ds ↔ -дс/-дз`, кластеры `dg/ng/kn/wh/wr/eu/sch/cer/тч`, французское `-is`, `one`, `Х5 ↔ X5`, `h`/`ау`/`aw`), а также расширение вычитанного эталона `tests/golden/golden_pairs.tsv` (`421 → 455` пар).
@@ -343,7 +365,8 @@
 - Генератор Light/Dark SVG-графиков (`benchmarks/render_charts.py` → `assets/benchmark-*.svg`, `assets/pipeline-*.svg`), акварельная обложка `assets/cover.jpg`, проверка целостности `tools/release_check.py`, `CONTRIBUTING.md` и GitHub Actions CI (`.github/workflows/ci.yml`).
 - Дорожная карта `ROADMAP.md` с зафиксированными замерами, волнами мультиязычных биндингов (`npm WASM`, `Composer`, `NuGet`, `Maven`), настройкой PyPI/`conda-forge` и полной матрицей конкурентов.
 
-[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/DimaKorshikov/rufuzzy/compare/v0.4.0...v0.4.1

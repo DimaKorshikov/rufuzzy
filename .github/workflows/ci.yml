@@ -15,25 +15,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.23"
 
       - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Verify versions, docs, benchmarks & repo hygiene
         run: python3 tools/release_check.py
 
-      - name: Run Go vet, 32-bit & WASM compile checks, and race tests
+      - name: Run Go vet, 32-bit, Windows & WASM compile checks, and race tests
         run: |
           go vet ./...
           GOOS=js GOARCH=wasm go vet ./cmd/rufuzzy-wasm
+          GOOS=windows GOARCH=amd64 go vet . ./cmd/rufuzzy
           GOARCH=386 go build ./...
           GOARCH=386 go test -c -o /dev/null .
           GOARCH=386 go test -c -o /dev/null ./cmd/rufuzzy
@@ -43,15 +44,18 @@ jobs:
       - name: Build C-ABI shared library and WebAssembly module
         run: make build-capi build-wasm
 
-      - name: Run Go/Python/WASM examples, C-ABI bindings & notebook tests
-        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
-
-      - name: Build sdist & platform wheel (setuptools only) and verify trimpath/smoke
+      - name: Set up Python test & build venv (declared setuptools backend)
         run: |
           python3 -m venv /tmp/rufuzzy-wheel-venv
-          /tmp/rufuzzy-wheel-venv/bin/pip install --upgrade pip "setuptools>=77"
+          /tmp/rufuzzy-wheel-venv/bin/pip install --upgrade pip "setuptools>=77.0.3"
+
+      - name: Run Go/Python/WASM examples, C-ABI bindings, packaging & notebook tests
+        run: /tmp/rufuzzy-wheel-venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Build sdist & platform wheel (setuptools only) and verify trimpath/metadata/smoke
+        run: |
           /tmp/rufuzzy-wheel-venv/bin/python - <<'PY'
-          import os, subprocess, sys, tarfile, zipfile
+          import os, tarfile, zipfile
           from pathlib import Path
           from setuptools import build_meta
 
@@ -63,12 +67,12 @@ jobs:
           sdist_src.mkdir(parents=True, exist_ok=True)
           wheel_dir.mkdir(parents=True, exist_ok=True)
 
-          # 1. Build clean sdist (contains no prebuilt .so)
+          # 1. Build clean sdist (contains no prebuilt binaries or *_test.go)
           sdist_name = build_meta.build_sdist(str(sdist_dir))
           sdist_path = sdist_dir / sdist_name
           with tarfile.open(sdist_path, "r:gz") as tf:
               names = tf.getnames()
-              assert not any(n.endswith((".so", ".dylib", ".dll")) for n in names), f"Binary leaked into sdist: {names}"
+              assert not any(n.endswith((".so", ".dylib", ".dll", "_test.go")) for n in names), f"Forbidden file leaked into sdist: {names}"
               tf.extractall(sdist_src, filter="data")
 
           unpacked = next(p for p in sdist_src.iterdir() if p.is_dir())
@@ -80,11 +84,17 @@ jobs:
           assert "-py3-none-" in wheel_name, f"Unexpected wheel tag: {wheel_name}"
           wheel_path = wheel_dir / wheel_name
 
-          # 3. Verify bundled librufuzzy.so is placed in platlib and has no host path leaks (-trimpath)
+          # 3. Verify bundled librufuzzy.so, licenses, rewritten PyPI URLs, and zero host path leaks (-trimpath)
           with zipfile.ZipFile(wheel_path) as zf:
               members = zf.namelist()
               so_members = [m for m in members if m.endswith("/librufuzzy.so") or m == "librufuzzy.so"]
               assert so_members == ["rufuzzy/librufuzzy.so"], f"Unexpected librufuzzy.so layout in wheel: {so_members} (all={members})"
+              assert "rufuzzy/LICENSE" in members, f"Missing rufuzzy/LICENSE in wheel: {members}"
+              assert any(m.endswith(".dist-info/licenses/LICENSE") for m in members), "Missing PEP 639 LICENSE"
+              meta_name = next(m for m in members if m.endswith(".dist-info/METADATA"))
+              meta_text = zf.read(meta_name).decode("utf-8")
+              assert 'src="assets/' not in meta_text and 'srcset="assets/' not in meta_text
+              assert "https://raw.githubusercontent.com/DimaKorshikov/rufuzzy/v0.5.0/assets/cover.jpg" in meta_text
               so_bytes = zf.read(so_members[0])
               for forbidden in (str(repo_root).encode(), str(unpacked).encode(), b"/home/", b"/Users/"):
                   assert forbidden not in so_bytes, f"Path leak {forbidden!r} inside wheel librufuzzy.so"
@@ -93,7 +103,7 @@ jobs:
           /tmp/rufuzzy-wheel-venv/bin/pip install /tmp/rufuzzy-dist/rufuzzy-*.whl
           (cd /tmp && /tmp/rufuzzy-wheel-venv/bin/python -c '
           import rufuzzy
-          info = rufuzzy.check_version(min_version="0.4.3", expected_abi=1, expected_rules=7)
+          info = rufuzzy.check_version(min_version="0.5.0", expected_abi=1, expected_rules=7)
           assert rufuzzy.RuFuzzy(profile="product").score("P-6000", "P6000").score == 1.0
           assert rufuzzy.RuFuzzy(profile="product").score("220V P-6000", "220V P6000").score == 1.0
           assert rufuzzy.RuFuzzy(profile="product").score("Bort BWS-900", "Bort BWS900").score == 1.0

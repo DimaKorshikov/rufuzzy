@@ -1,0 +1,1081 @@
+name: Release PyPI Wheels & Sdist
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Publish target (testpypi | pypi | dry-run)"
+        required: true
+        default: "dry-run"
+        type: choice
+        options:
+          - testpypi
+          - pypi
+          - dry-run
+
+permissions:
+  contents: read
+
+jobs:
+  build-sdist:
+    name: Build & verify sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      pkg_version: ${{ steps.version_check.outputs.pkg_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify release consistency & tag match
+        id: version_check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          python3 tools/release_check.py
+          python3 - <<'EOF'
+          import os, tomllib
+          from pathlib import Path
+
+          pkg_ver = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          event = os.environ.get("EVENT_NAME", "")
+          ref_type = os.environ.get("REF_TYPE", "")
+          ref_name = os.environ.get("REF_NAME", "")
+          target = os.environ.get("TARGET", "")
+          is_prod = (event == "push") or (event == "workflow_dispatch" and target == "pypi")
+          expected_tag = f"v{pkg_ver}"
+          if is_prod:
+              if ref_type != "tag" or ref_name != expected_tag:
+                  raise SystemExit(
+                      f"Production PyPI release requires exact git tag {expected_tag!r}, "
+                      f"got ref_type={ref_type!r}, ref_name={ref_name!r}"
+                  )
+          elif event == "workflow_dispatch" and target == "testpypi":
+              is_prerelease = any(tok in pkg_ver for tok in ("a", "b", "rc", ".dev"))
+              if not is_prerelease and (ref_type != "tag" or ref_name != expected_tag):
+                  raise SystemExit(
+                      f"Manual TestPyPI publish of final version {pkg_ver!r} from a branch would occupy "
+                      f"TestPyPI filenames before the {expected_tag!r} tag build. Use target='dry-run' "
+                      f"on branches, publish a pre-release version, or run on exact tag {expected_tag!r}."
+                  )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"pkg_version={pkg_ver}\n")
+          print(f"Release version/tag check OK: pkg_ver={pkg_ver}, event={event}, ref={ref_type}:{ref_name}")
+          EOF
+
+      - name: Build & inspect clean sdist
+        run: |
+          python -m pip install --upgrade pip "setuptools>=77.0.3" build twine
+          python -m build --sdist --no-isolation -o dist .
+          python -m twine check --strict dist/*.tar.gz
+          python3 - <<'EOF'
+          import tarfile, tomllib
+          from pathlib import Path
+
+          pkg_ver = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          tar_path = Path("dist") / f"rufuzzy-{pkg_ver}.tar.gz"
+          assert tar_path.is_file(), f"Expected sdist {tar_path} not found"
+          with tarfile.open(tar_path, "r:gz") as tf:
+              names = tf.getnames()
+              pkg_info_name = next(n for n in names if n.endswith("/PKG-INFO"))
+              pkg_info = tf.extractfile(pkg_info_name).read().decode("utf-8")
+          joined = "\n".join(names)
+          for required in (
+              "LICENSE",
+              "README.md",
+              "CHANGELOG.md",
+              "go.mod",
+              "pyproject.toml",
+              "setup.py",
+              "version.go",
+              "normalize.go",
+              "phonetic_ru.go",
+              "phonetic_cross.go",
+              "metrics.go",
+              "score.go",
+              "arena.go",
+              "index.go",
+              "index_io.go",
+              "registry.go",
+              "registry_open_unix.go",
+              "registry_open_other.go",
+              "capi/capi.go",
+              "python/rufuzzy/__init__.py",
+              "python/rufuzzy/client.py",
+              "python/rufuzzy/_native.py",
+          ):
+              assert any(n.endswith("/" + required) for n in names), f"Missing {required} in sdist"
+          for forbidden in ("/private/", "/tmp/", "/.agents/", "_test.go", ".so", ".dylib", ".dll", ".wasm"):
+              assert forbidden not in joined, f"Forbidden path {forbidden!r} leaked into sdist"
+          expected_img = f"https://raw.githubusercontent.com/DimaKorshikov/rufuzzy/v{pkg_ver}/assets/cover.jpg"
+          assert expected_img in pkg_info, f"Expected rewritten PyPI image URL {expected_img} in PKG-INFO"
+          assert 'src="assets/' not in pkg_info and 'srcset="assets/' not in pkg_info, "Relative asset URL leaked into PKG-INFO"
+          print(f"sdist verified: {tar_path.name} ({tar_path.stat().st_size} bytes, {len(names)} entries)")
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-sdist
+          path: dist/rufuzzy-*.tar.gz
+          if-no-files-found: error
+
+  build-linux-wheels:
+    name: Build Linux wheel (${{ matrix.arch }})
+    needs: build-sdist
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    container:
+      image: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            goarch: amd64
+            go_sha256: d3847fef834e9db11bf64e3fb34db9c04db14e068eeb064f49af747010454f90
+            runner: ubuntu-latest
+          - arch: aarch64
+            goarch: arm64
+            go_sha256: 52ce172f96e21da53b1ae9079808560d49b02ac86cecfa457217597f9bc28ab3
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-sdist
+          path: sdist
+
+      - name: Install Go 1.23.12 inside manylinux_2_28 (SHA-256 verified)
+        env:
+          TARGET_GOARCH: ${{ matrix.goarch }}
+          TARGET_GO_SHA256: ${{ matrix.go_sha256 }}
+        run: |
+          curl -fsSL "https://go.dev/dl/go1.23.12.linux-${TARGET_GOARCH}.tar.gz" -o /tmp/go.tar.gz
+          echo "${TARGET_GO_SHA256}  /tmp/go.tar.gz" | sha256sum -c -
+          rm -rf /usr/local/go
+          tar -C /usr/local -xzf /tmp/go.tar.gz
+          rm -f /tmp/go.tar.gz
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          /usr/local/go/bin/go version
+
+      - name: Build & repair manylinux wheel strictly from sdist
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+        run: |
+          export PATH="/usr/local/go/bin:$PATH"
+          export CGO_ENABLED=1
+          PY=/opt/python/cp312-cp312/bin/python
+          "$PY" -m pip install --upgrade pip "setuptools>=77.0.3" auditwheel twine
+          mkdir -p wheelhouse_raw wheelhouse
+          "$PY" -m pip wheel --no-build-isolation --no-deps -w wheelhouse_raw sdist/rufuzzy-*.tar.gz
+          "$PY" -m auditwheel repair --only-plat --plat "manylinux_2_28_${TARGET_ARCH}" -w wheelhouse wheelhouse_raw/rufuzzy-*.whl
+          "$PY" -m auditwheel show wheelhouse/rufuzzy-*.whl
+          "$PY" -m twine check --strict wheelhouse/rufuzzy-*.whl
+          "$PY" - <<'EOF'
+          import glob, os, zipfile
+          from pathlib import Path
+          expected_name = f"rufuzzy-{os.environ['PKG_VERSION']}-py3-none-manylinux_2_28_{os.environ['TARGET_ARCH']}.whl"
+          whls = glob.glob("wheelhouse/rufuzzy-*.whl")
+          assert [Path(w).name for w in whls] == [expected_name], f"Expected exact wheel {expected_name!r}, got {whls}"
+          with zipfile.ZipFile(whls[0]) as zf:
+              names = zf.namelist()
+              assert "rufuzzy/librufuzzy.so" in names, "Missing rufuzzy/librufuzzy.so"
+              assert "rufuzzy/LICENSE" in names, "Missing rufuzzy/LICENSE"
+              assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "Missing PEP 639 LICENSE"
+              so_bytes = zf.read("rufuzzy/librufuzzy.so")
+              for leak in (b"/home/", b"/Users/", b"/__w/"):
+                  assert leak not in so_bytes, f"Path leak {leak!r} inside librufuzzy.so"
+              meta_name = next(n for n in names if n.endswith(".dist-info/METADATA"))
+              meta_text = zf.read(meta_name).decode("utf-8")
+              assert 'src="assets/' not in meta_text and 'srcset="assets/' not in meta_text
+          print(f"Linux wheel verified: {whls[0]} ({len(names)} entries)")
+          EOF
+          ls -lh wheelhouse/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-wheel-linux-${{ matrix.arch }}
+          path: wheelhouse/rufuzzy-*.whl
+          if-no-files-found: error
+
+  build-macos-wheels:
+    name: Build macOS wheel (${{ matrix.plat }})
+    needs: build-sdist
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            goarch: arm64
+            lipo_arch: arm64
+            deploy_target: "11.0"
+            plat: macosx_11_0_arm64
+          - runner: macos-15-intel
+            goarch: amd64
+            lipo_arch: x86_64
+            deploy_target: "11.0"
+            plat: macosx_11_0_x86_64
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-sdist
+          path: sdist
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build & inspect macOS wheel strictly from sdist
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: ${{ matrix.goarch }}
+          LIPO_ARCH: ${{ matrix.lipo_arch }}
+          DEPLOY_TARGET: ${{ matrix.deploy_target }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deploy_target }}
+          CGO_CFLAGS: -mmacosx-version-min=${{ matrix.deploy_target }}
+          CGO_LDFLAGS: -mmacosx-version-min=${{ matrix.deploy_target }}
+          RUFUZZY_PLAT_NAME: ${{ matrix.plat }}
+        run: |
+          python -m pip install --upgrade pip "setuptools>=77.0.3" twine
+          mkdir -p wheelhouse dylib_inspect
+          python -m pip wheel --no-build-isolation --no-deps -w wheelhouse sdist/rufuzzy-*.tar.gz
+          python -m twine check --strict wheelhouse/rufuzzy-*.whl
+          python - <<'EOF'
+          import glob, os, re, subprocess, zipfile
+
+          whls = glob.glob("wheelhouse/rufuzzy-*.whl")
+          assert len(whls) == 1, f"Expected 1 wheel, got {whls}"
+          with zipfile.ZipFile(whls[0]) as zf:
+              names = zf.namelist()
+              assert "rufuzzy/librufuzzy.dylib" in names, "Missing rufuzzy/librufuzzy.dylib"
+              assert "rufuzzy/LICENSE" in names, "Missing rufuzzy/LICENSE"
+              assert any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "Missing PEP 639 LICENSE"
+              dylib_bytes = zf.read("rufuzzy/librufuzzy.dylib")
+              for leak in (b"/Users/", b"/home/"):
+                  assert leak not in dylib_bytes, f"Path leak {leak!r} inside librufuzzy.dylib"
+              zf.extract("rufuzzy/librufuzzy.dylib", "dylib_inspect")
+          dylib = "dylib_inspect/rufuzzy/librufuzzy.dylib"
+          lipo_out = subprocess.check_output(["lipo", "-info", dylib], text=True).strip()
+          print("lipo:", lipo_out)
+          expected_arch = os.environ["LIPO_ARCH"]
+          assert expected_arch in lipo_out, f"Unexpected arch {expected_arch} in {lipo_out}"
+          otool_out = subprocess.check_output(["otool", "-L", dylib], text=True)
+          print("otool -L:\n" + otool_out)
+          for line in otool_out.splitlines()[1:]:
+              dep = line.strip().split(" ", 1)[0]
+              if not dep or dep.endswith("librufuzzy.dylib"):
+                  continue
+              if not (dep.startswith("/usr/lib/") or dep.startswith("/System/Library/")):
+                  raise SystemExit(f"Non-system macOS dylib dependency detected: {dep}")
+          vtool_out = subprocess.check_output(["vtool", "-show-build", dylib], text=True)
+          print("vtool -show-build:\n" + vtool_out)
+          m_minos = re.search(r"(?:minos|version)\s+(\d+(?:\.\d+)+)", vtool_out)
+          assert m_minos, f"Could not parse minos from vtool output:\n{vtool_out}"
+          got_ver = tuple(int(p) for p in m_minos.group(1).split(".")[:2])
+          req_ver = tuple(int(p) for p in os.environ["DEPLOY_TARGET"].split(".")[:2])
+          assert got_ver <= req_ver, f"macOS minos {m_minos.group(1)} exceeds target {os.environ['DEPLOY_TARGET']}"
+          EOF
+          ls -lh wheelhouse/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-wheel-${{ matrix.plat }}
+          path: wheelhouse/rufuzzy-*.whl
+          if-no-files-found: error
+
+  build-windows-wheel:
+    name: Build Windows wheel (win_amd64)
+    needs: build-sdist
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-sdist
+          path: sdist
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.23"
+          cache: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build & inspect Windows wheel strictly from sdist
+        shell: pwsh
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: "amd64"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          gcc --version
+          python -m pip install --upgrade pip "setuptools>=77.0.3" twine
+          New-Item -ItemType Directory -Force -Path wheelhouse, dll_inspect | Out-Null
+          $sdists = @(Get-ChildItem sdist\rufuzzy-*.tar.gz)
+          if ($sdists.Count -ne 1) {
+            throw "Expected exactly 1 sdist archive, got $($sdists.Count)"
+          }
+          $sdist = $sdists[0].FullName
+          python -m pip wheel --no-build-isolation --no-deps -w wheelhouse $sdist
+
+          $whls = @(Get-ChildItem wheelhouse\rufuzzy-*.whl)
+          if ($whls.Count -ne 1) {
+            throw "Expected exactly 1 Windows wheel, got $($whls.Count)"
+          }
+          $whlPath = $whls[0].FullName
+          python -m twine check --strict $whlPath
+
+          python -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert 'rufuzzy/rufuzzy.dll' in names and 'rufuzzy/LICENSE' in names and any(n.endswith('.dist-info/licenses/LICENSE') for n in names); dll_bytes=z.read('rufuzzy/rufuzzy.dll'); assert b'C:\\Users\\' not in dll_bytes; z.extract('rufuzzy/rufuzzy.dll', 'dll_inspect')" $whlPath
+          $objdumpOut = & objdump -p dll_inspect\rufuzzy\rufuzzy.dll
+          $imports = @($objdumpOut | Select-String "DLL Name:")
+          if ($imports.Count -lt 1) {
+            throw "objdump -p did not parse any 'DLL Name:' entries from rufuzzy.dll"
+          }
+          Write-Host "rufuzzy.dll PE imports ($($imports.Count)):"
+          $imports | ForEach-Object { Write-Host $_.Line }
+          $bad = @($imports | Where-Object { $_.Line -match '(?i)libgcc|libwinpthread|libstdc\+\+|mingw|msys' })
+          if ($bad.Count -gt 0) {
+            throw "rufuzzy.dll links forbidden non-system MinGW runtime DLL(s): $($bad -join '; ')"
+          }
+          Get-ChildItem wheelhouse
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-wheel-win-amd64
+          path: wheelhouse/rufuzzy-*.whl
+          if-no-files-found: error
+
+  verify-wheels:
+    name: Verify clean wheel without Go (${{ matrix.label }})
+    needs:
+      - build-linux-wheels
+      - build-macos-wheels
+      - build-windows-wheel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64-py39
+            runner: ubuntu-latest
+            python_version: "3.9"
+            artifact: dist-wheel-linux-x86_64
+            is_windows: false
+          - label: linux-x86_64-py313
+            runner: ubuntu-latest
+            python_version: "3.13"
+            artifact: dist-wheel-linux-x86_64
+            is_windows: false
+          - label: linux-aarch64-py312
+            runner: ubuntu-24.04-arm
+            python_version: "3.12"
+            artifact: dist-wheel-linux-aarch64
+            is_windows: false
+          - label: macos-arm64-py312
+            runner: macos-15
+            python_version: "3.12"
+            artifact: dist-wheel-macosx_11_0_arm64
+            is_windows: false
+          - label: macos-x86_64-py312
+            runner: macos-15-intel
+            python_version: "3.12"
+            artifact: dist-wheel-macosx_11_0_x86_64
+            is_windows: false
+          - label: win-amd64-py312
+            runner: windows-latest
+            python_version: "3.12"
+            artifact: dist-wheel-win-amd64
+            is_windows: true
+    steps:
+      # Intentionally NO actions/checkout and NO actions/setup-go!
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: wheelhouse
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python_version }}
+
+      - name: Install wheel and run isolated smoke tests (POSIX)
+        if: ${{ !matrix.is_windows }}
+        run: |
+          export PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '/go/bin' | paste -sd ':' -)
+          python -m venv /tmp/clean_venv
+          /tmp/clean_venv/bin/pip --version
+          /tmp/clean_venv/bin/pip install --no-deps wheelhouse/rufuzzy-*.whl
+          cat > /tmp/verify_wheel.py <<'EOF'
+          from concurrent.futures import ThreadPoolExecutor
+          import importlib.metadata as md
+          import multiprocessing as mp
+          import os
+          import tempfile
+          from pathlib import Path
+          import rufuzzy
+          from rufuzzy import RuFuzzy, RuFuzzyForkError, RuFuzzyIndex, check_version
+
+
+          def _spawn_worker(q):
+              rf = RuFuzzy(profile="product")
+              q.put((rf.version_info()["library_version"], rf.score("ксяоми", "Xiaomi").score))
+
+
+          def main():
+              dist = md.distribution("rufuzzy")
+              lic_files = [str(p) for p in (dist.files or []) if "licenses/" in str(p)]
+              assert any(p.endswith("LICENSE") for p in lic_files), f"missing PEP 639 LICENSE in {lic_files}"
+              pkg = Path(rufuzzy.__file__).parent
+              assert (pkg / "LICENSE").is_file(), "missing bundled rufuzzy/LICENSE"
+
+              info = check_version(
+                  min_version=rufuzzy.__version__,
+                  expected_abi=1,
+                  expected_schema=1,
+                  expected_rules=7,
+              )
+              assert info["backend"] == "native"
+              assert info["library_version"] == rufuzzy.__version__
+
+              rf_prod = RuFuzzy(profile="product")
+              assert rf_prod.score("ксяоми", "Xiaomi").score == 1.0
+              assert rf_prod.score("Bort BWS-900", "Bort BWS900").score == 1.0
+              assert rf_prod.score("ASUS RT-AX 53 U", "ASUS RT-AX53U").score == 1.0
+              assert rf_prod.score("чехол на поко х7 про", "Чехол на POCO X7 Pro").score == 1.0
+              assert rf_prod.score("realme P", "Realme B").score < 0.70
+              assert rf_prod.score("iPhone 14", "iPhone 15").score < 0.70
+              assert rf_prod.score("ваулина", "VALEHINO").score < 0.76
+
+              rf_ent = RuFuzzy(profile="entity")
+              assert rf_ent.score("ООО «ТехноМир»", "Техномир").score == 1.0
+              assert rf_ent.score("Х5 group", "X5 Group").score == 1.0
+              assert rf_ent.score("ниндзя", "Ninja").score == 1.0
+              assert rf_ent.ru_metaphone("подшипник") == rf_ent.ru_metaphone("пачипник")
+
+              batch_scores = rf_prod.score_batch(
+                  [("P-6000", "P6000"), ("P-6000", "P-7000"), ("ксяоми", "Xiaomi")],
+                  workers=2,
+              )
+              assert batch_scores[0].score == 1.0 and batch_scores[1].score < 0.60 and batch_scores[2].score == 1.0
+
+              with tempfile.TemporaryDirectory(prefix="тест_rufuzzy_юникод_") as tmpdir:
+                  rfz_path = Path(tmpdir) / "каталог.rfz"
+                  with RuFuzzyIndex.build(["Xiaomi", "Grundfos", "Bort BWS900"], profile="product") as idx:
+                      fp = idx.fingerprint
+                      assert len(fp) == 64
+                      saved_fp = idx.save(rfz_path)
+                      assert saved_fp == fp
+                  with RuFuzzyIndex.load(rfz_path) as loaded:
+                      assert loaded.fingerprint == fp
+                      hits = loaded.search("ксяоми", top_k=2)
+                      assert hits and hits[0].text == "Xiaomi"
+                      batch = loaded.search_batch(["ксяоми", "Bort BWS-900"], top_k=1, workers=2)
+                      assert batch[0][0].text == "Xiaomi" and batch[1][0].text == "Bort BWS900"
+                      with ThreadPoolExecutor(max_workers=4) as pool:
+                          outs = list(pool.map(lambda _: loaded.search("грюндфос", top_k=1)[0].text, range(32)))
+                          assert all(x == "Grundfos" for x in outs)
+
+              print("Clean POSIX wheel OK:", info)
+
+              ctx = mp.get_context("spawn")
+              q = ctx.Queue()
+              p = ctx.Process(target=_spawn_worker, args=(q,))
+              p.start()
+              p.join(timeout=30)
+              assert p.exitcode == 0 and q.get(timeout=5) == (rufuzzy.__version__, 1.0)
+
+              if hasattr(os, "fork"):
+                  r_fd, w_fd = os.pipe()
+                  pid = os.fork()
+                  if pid == 0:
+                      try:
+                          RuFuzzy().score("ксяоми", "Xiaomi")
+                          code = 2
+                      except RuFuzzyForkError:
+                          code = 0
+                      except Exception:
+                          code = 3
+                      os.write(w_fd, bytes([code]))
+                      os.close(w_fd)
+                      os._exit(code)
+                  else:
+                      os.close(w_fd)
+                      _, status = os.waitpid(pid, 0)
+                      data = os.read(r_fd, 1)
+                      os.close(r_fd)
+                      assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 and data == b"\x00"
+
+
+          if __name__ == "__main__":
+              main()
+          EOF
+          (cd /tmp && /tmp/clean_venv/bin/python /tmp/verify_wheel.py)
+
+      - name: Install wheel in Cyrillic path without MinGW/Go in PATH (Windows)
+        if: ${{ matrix.is_windows }}
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cleanPath = ($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch '(?i)(mingw|msys|chocolatey\\bin|strawberry|\\go\\bin)') }) -join ';'
+          $env:PATH = $cleanPath
+          $testRoot = "C:\Temp\тест_rufuzzy_юникод"
+          if (Test-Path $testRoot) { Remove-Item -Recurse -Force $testRoot }
+          New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
+          $venvDir = "$testRoot\venv"
+          python -m venv $venvDir
+          $whls = @(Get-ChildItem wheelhouse\rufuzzy-*.whl)
+          if ($whls.Count -ne 1) {
+            throw "Expected exactly 1 Windows wheel, got $($whls.Count)"
+          }
+          & "$venvDir\Scripts\pip.exe" install --no-deps $whls[0].FullName
+          $env:TEST_ROOT = $testRoot
+          @'
+          from concurrent.futures import ThreadPoolExecutor
+          import importlib.metadata as md
+          import multiprocessing as mp
+          import os
+          from pathlib import Path
+          import rufuzzy
+          from rufuzzy import RuFuzzy, RuFuzzyIndex, check_version
+
+
+          def _spawn_worker(q):
+              rf = RuFuzzy(profile="product")
+              q.put((rf.version_info()["library_version"], rf.score("ксяоми", "Xiaomi").score))
+
+
+          def main():
+              dist = md.distribution("rufuzzy")
+              lic_files = [str(p) for p in (dist.files or []) if "licenses/" in str(p)]
+              assert any(p.endswith("LICENSE") for p in lic_files), f"missing PEP 639 LICENSE in {lic_files}"
+              pkg = Path(rufuzzy.__file__).parent
+              assert (pkg / "LICENSE").is_file(), "missing bundled rufuzzy/LICENSE"
+
+              info = check_version(
+                  min_version=rufuzzy.__version__,
+                  expected_abi=1,
+                  expected_schema=1,
+                  expected_rules=7,
+              )
+              assert info["backend"] == "native"
+              assert info["library_version"] == rufuzzy.__version__
+
+              rf_prod = RuFuzzy(profile="product")
+              assert rf_prod.score("ксяоми", "Xiaomi").score == 1.0
+              assert rf_prod.score("Bort BWS-900", "Bort BWS900").score == 1.0
+              assert rf_prod.score("ASUS RT-AX 53 U", "ASUS RT-AX53U").score == 1.0
+              assert rf_prod.score("чехол на поко х7 про", "Чехол на POCO X7 Pro").score == 1.0
+              assert rf_prod.score("realme P", "Realme B").score < 0.70
+              assert rf_prod.score("iPhone 14", "iPhone 15").score < 0.70
+              assert rf_prod.score("ваулина", "VALEHINO").score < 0.76
+
+              rf_ent = RuFuzzy(profile="entity")
+              assert rf_ent.score("ООО «ТехноМир»", "Техномир").score == 1.0
+              assert rf_ent.score("Х5 group", "X5 Group").score == 1.0
+              assert rf_ent.score("ниндзя", "Ninja").score == 1.0
+
+              rfz_path = Path(os.environ["TEST_ROOT"]) / "каталог.rfz"
+              with RuFuzzyIndex.build(["Xiaomi", "Grundfos", "Bort BWS900"], profile="product") as idx:
+                  fp = idx.fingerprint
+                  assert len(fp) == 64
+                  assert idx.save(rfz_path) == fp
+              with RuFuzzyIndex.load(rfz_path) as loaded:
+                  assert loaded.fingerprint == fp
+                  batch = loaded.search_batch(["ксяоми", "Bort BWS-900", "грюндфос"], top_k=1, workers=2)
+                  assert [row[0].text for row in batch] == ["Xiaomi", "Bort BWS900", "Grundfos"]
+                  with ThreadPoolExecutor(max_workers=8) as pool:
+                      outs = list(pool.map(lambda _: loaded.search("ксяоми", top_k=1)[0].text, range(64)))
+                      assert all(x == "Xiaomi" for x in outs)
+
+              print("Clean Windows Unicode-path wheel OK:", ascii(info))
+
+              ctx = mp.get_context("spawn")
+              q = ctx.Queue()
+              p = ctx.Process(target=_spawn_worker, args=(q,))
+              p.start()
+              p.join(timeout=30)
+              assert p.exitcode == 0 and q.get(timeout=5) == (rufuzzy.__version__, 1.0)
+
+
+          if __name__ == "__main__":
+              main()
+          '@ | Set-Content -Path C:\Temp\verify_wheel.py -Encoding UTF8
+          Push-Location C:\Temp
+          & "$venvDir\Scripts\python.exe" C:\Temp\verify_wheel.py
+          Pop-Location
+
+  seal-manifest:
+    name: Seal exact 6-file SHA256SUMS manifest
+    needs:
+      - build-sdist
+      - verify-wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: all-dist
+          merge-multiple: true
+
+      - name: Verify exact 6 expected filenames & compute SHA256SUMS.txt
+        env:
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+        run: |
+          python3 - <<'EOF'
+          import hashlib, os
+          from pathlib import Path
+
+          ver = os.environ["PKG_VERSION"]
+          expected = sorted([
+              f"rufuzzy-{ver}.tar.gz",
+              f"rufuzzy-{ver}-py3-none-manylinux_2_28_x86_64.whl",
+              f"rufuzzy-{ver}-py3-none-manylinux_2_28_aarch64.whl",
+              f"rufuzzy-{ver}-py3-none-macosx_11_0_arm64.whl",
+              f"rufuzzy-{ver}-py3-none-macosx_11_0_x86_64.whl",
+              f"rufuzzy-{ver}-py3-none-win_amd64.whl",
+          ])
+          dist_dir = Path("all-dist")
+          actual = sorted(p.name for p in dist_dir.iterdir() if p.is_file())
+          if actual != expected:
+              raise SystemExit(f"Distribution file set mismatch:\n  expected={expected}\n  actual  ={actual}")
+
+          out_dir = Path("manifest")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          lines = []
+          for name in expected:
+              digest = hashlib.sha256((dist_dir / name).read_bytes()).hexdigest()
+              lines.append(f"{digest}  {name}")
+          (out_dir / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("Sealed manifest (6 files):")
+          print("\n".join(lines))
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifest
+          path: manifest/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish-testpypi:
+    name: Publish & verify on TestPyPI (OIDC)
+    needs:
+      - build-sdist
+      - seal-manifest
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'testpypi' || (inputs.target == 'pypi' && github.ref_type == 'tag')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/rufuzzy
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: all-dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          path: manifest
+
+      - name: Verify manifest & plan idempotent TestPyPI upload
+        id: plan
+        env:
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+          PYPI_HOST: test.pypi.org
+        run: |
+          (cd all-dist && sha256sum -c ../manifest/SHA256SUMS.txt)
+          python3 - <<'EOF'
+          import json, os, shutil, urllib.error, urllib.request
+          from pathlib import Path
+
+          ver = os.environ["PKG_VERSION"]
+          host = os.environ["PYPI_HOST"]
+          dist_dir = Path("all-dist")
+          upload_dir = Path("to-upload")
+          upload_dir.mkdir(parents=True, exist_ok=True)
+
+          manifest = {}
+          for line in Path("manifest/SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if line.strip():
+                  digest, fname = line.split(None, 1)
+                  manifest[fname.strip()] = digest.strip()
+          actual = sorted(p.name for p in dist_dir.iterdir() if p.is_file())
+          assert actual == sorted(manifest.keys()) and len(manifest) == 6, f"Manifest/dist mismatch: {actual}"
+
+          remote = {}
+          url = f"https://{host}/pypi/rufuzzy/{ver}/json"
+          try:
+              req = urllib.request.Request(url, headers={"User-Agent": "rufuzzy-release-ci"})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              for item in data.get("urls", []):
+                  remote[item["filename"]] = item["digests"]["sha256"]
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+
+          extra = sorted(set(remote) - set(manifest))
+          if extra:
+              raise SystemExit(f"{host} has unexpected extra file(s) for version {ver}: {extra}")
+
+          to_upload = []
+          for fname, expected_sha in sorted(manifest.items()):
+              if fname in remote:
+                  if remote[fname] != expected_sha:
+                      raise SystemExit(
+                          f"{host} already has {fname} with DIFFERENT SHA-256: "
+                          f"remote={remote[fname]} != local={expected_sha}"
+                      )
+                  print(f"SKIP (verified identical on {host}): {fname}")
+              else:
+                  shutil.copy2(dist_dir / fname, upload_dir / fname)
+                  to_upload.append(fname)
+                  print(f"STAGE for upload to {host}: {fname}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"has_uploads={'true' if to_upload else 'false'}\n")
+          EOF
+
+      - name: Publish staged files to TestPyPI via OIDC
+        if: steps.plan.outputs.has_uploads == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: to-upload/
+          skip-existing: false
+
+      - name: Verify all 6 published SHA-256 hashes on TestPyPI
+        env:
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+          PYPI_HOST: test.pypi.org
+        run: |
+          python3 - <<'EOF'
+          import json, os, time, urllib.error, urllib.request
+          from pathlib import Path
+
+          ver = os.environ["PKG_VERSION"]
+          host = os.environ["PYPI_HOST"]
+          manifest = {}
+          for line in Path("manifest/SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if line.strip():
+                  digest, fname = line.split(None, 1)
+                  manifest[fname.strip()] = digest.strip()
+
+          url = f"https://{host}/pypi/rufuzzy/{ver}/json"
+          last_missing = sorted(manifest.keys())
+          for attempt in range(1, 13):
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "rufuzzy-release-ci", "Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                  remote = {item["filename"]: item["digests"]["sha256"] for item in data.get("urls", [])}
+                  extra = sorted(set(remote) - set(manifest))
+                  if extra:
+                      raise SystemExit(f"{host} has unexpected extra file(s) for version {ver}: {extra}")
+                  missing = []
+                  for fname, expected_sha in sorted(manifest.items()):
+                      if fname not in remote:
+                          missing.append(fname)
+                      elif remote[fname] != expected_sha:
+                          raise SystemExit(
+                              f"{host} SHA-256 mismatch for {fname}: remote={remote[fname]} != expected={expected_sha}"
+                          )
+                  if not missing and set(remote) == set(manifest):
+                      print(f"Verified exact 6 files and SHA-256 hashes on {host} (attempt {attempt}).")
+                      raise SystemExit(0)
+                  last_missing = missing
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+              time.sleep(5)
+          raise SystemExit(f"Timed out waiting for files on {host}: missing={last_missing}")
+          EOF
+
+  publish-pypi:
+    name: Publish & verify on PyPI (OIDC)
+    needs:
+      - build-sdist
+      - seal-manifest
+      - publish-testpypi
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi' && github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/rufuzzy
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: all-dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          path: manifest
+
+      - name: Verify manifest & plan idempotent PyPI upload
+        id: plan
+        env:
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+          PYPI_HOST: pypi.org
+        run: |
+          (cd all-dist && sha256sum -c ../manifest/SHA256SUMS.txt)
+          python3 - <<'EOF'
+          import json, os, shutil, urllib.error, urllib.request
+          from pathlib import Path
+
+          ver = os.environ["PKG_VERSION"]
+          host = os.environ["PYPI_HOST"]
+          dist_dir = Path("all-dist")
+          upload_dir = Path("to-upload")
+          upload_dir.mkdir(parents=True, exist_ok=True)
+
+          manifest = {}
+          for line in Path("manifest/SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if line.strip():
+                  digest, fname = line.split(None, 1)
+                  manifest[fname.strip()] = digest.strip()
+          actual = sorted(p.name for p in dist_dir.iterdir() if p.is_file())
+          assert actual == sorted(manifest.keys()) and len(manifest) == 6, f"Manifest/dist mismatch: {actual}"
+
+          remote = {}
+          url = f"https://{host}/pypi/rufuzzy/{ver}/json"
+          try:
+              req = urllib.request.Request(url, headers={"User-Agent": "rufuzzy-release-ci"})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              for item in data.get("urls", []):
+                  remote[item["filename"]] = item["digests"]["sha256"]
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+
+          extra = sorted(set(remote) - set(manifest))
+          if extra:
+              raise SystemExit(f"{host} has unexpected extra file(s) for version {ver}: {extra}")
+
+          to_upload = []
+          for fname, expected_sha in sorted(manifest.items()):
+              if fname in remote:
+                  if remote[fname] != expected_sha:
+                      raise SystemExit(
+                          f"{host} already has {fname} with DIFFERENT SHA-256: "
+                          f"remote={remote[fname]} != local={expected_sha}"
+                      )
+                  print(f"SKIP (verified identical on {host}): {fname}")
+              else:
+                  shutil.copy2(dist_dir / fname, upload_dir / fname)
+                  to_upload.append(fname)
+                  print(f"STAGE for upload to {host}: {fname}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"has_uploads={'true' if to_upload else 'false'}\n")
+          EOF
+
+      - name: Publish staged files to PyPI via OIDC
+        if: steps.plan.outputs.has_uploads == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: to-upload/
+          skip-existing: false
+
+      - name: Verify all 6 published SHA-256 hashes on PyPI
+        env:
+          PKG_VERSION: ${{ needs.build-sdist.outputs.pkg_version }}
+          PYPI_HOST: pypi.org
+        run: |
+          python3 - <<'EOF'
+          import json, os, time, urllib.error, urllib.request
+          from pathlib import Path
+
+          ver = os.environ["PKG_VERSION"]
+          host = os.environ["PYPI_HOST"]
+          manifest = {}
+          for line in Path("manifest/SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if line.strip():
+                  digest, fname = line.split(None, 1)
+                  manifest[fname.strip()] = digest.strip()
+
+          url = f"https://{host}/pypi/rufuzzy/{ver}/json"
+          last_missing = sorted(manifest.keys())
+          for attempt in range(1, 13):
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "rufuzzy-release-ci", "Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                  remote = {item["filename"]: item["digests"]["sha256"] for item in data.get("urls", [])}
+                  extra = sorted(set(remote) - set(manifest))
+                  if extra:
+                      raise SystemExit(f"{host} has unexpected extra file(s) for version {ver}: {extra}")
+                  missing = []
+                  for fname, expected_sha in sorted(manifest.items()):
+                      if fname not in remote:
+                          missing.append(fname)
+                      elif remote[fname] != expected_sha:
+                          raise SystemExit(
+                              f"{host} SHA-256 mismatch for {fname}: remote={remote[fname]} != expected={expected_sha}"
+                          )
+                  if not missing and set(remote) == set(manifest):
+                      print(f"Verified exact 6 files and SHA-256 hashes on {host} (attempt {attempt}).")
+                      raise SystemExit(0)
+                  last_missing = missing
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+              time.sleep(5)
+          raise SystemExit(f"Timed out waiting for files on {host}: missing={last_missing}")
+          EOF
+
+  github-release:
+    name: Attach sealed wheels, sdist & SHA256SUMS to GitHub Release
+    needs:
+      - seal-manifest
+      - publish-pypi
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi' && github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: all-dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          path: manifest
+
+      - name: Verify sealed manifest & idempotently publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          (cd all-dist && sha256sum -c ../manifest/SHA256SUMS.txt)
+          cp manifest/SHA256SUMS.txt all-dist/SHA256SUMS.txt
+          cat all-dist/SHA256SUMS.txt
+
+          python3 - <<'EOF'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          tag = os.environ["TAG_NAME"]
+          ver = tag.lstrip("v")
+          cl = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(
+              rf"(?ms)^## \[{re.escape(ver)}\] - [^\n]+\n(.*?)(?=^## \[|^\[[^\]]+\]:|\Z)",
+              cl,
+          )
+          body = m.group(1).strip() if m else f"Release {tag}."
+          notes_path = Path("/tmp/release-notes.md")
+          notes_path.write_text(body + "\n", encoding="utf-8")
+
+          dist_dir = Path("all-dist")
+          expected_files = []
+          for line in (dist_dir / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if line.strip():
+                  _, fname = line.split(None, 1)
+                  expected_files.append(fname.strip())
+          assert len(expected_files) == 6, f"Expected 6 files in SHA256SUMS.txt, got {len(expected_files)}"
+          all_assets = expected_files + ["SHA256SUMS.txt"]
+
+          view = subprocess.run(
+              ["gh", "release", "view", tag, "--json", "assets"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if view.returncode != 0:
+              subprocess.check_call(
+                  [
+                      "gh",
+                      "release",
+                      "create",
+                      tag,
+                      *[str(dist_dir / name) for name in all_assets],
+                      "--title",
+                      f"rufuzzy {tag}",
+                      "--notes-file",
+                      str(notes_path),
+                      "--verify-tag",
+                  ]
+              )
+              print(f"Created GitHub Release {tag} with {len(all_assets)} assets.")
+              raise SystemExit(0)
+
+          existing = {a["name"]: a for a in json.loads(view.stdout).get("assets", [])}
+          missing = []
+          verify_dir = Path("/tmp/gh-release-verify")
+          verify_dir.mkdir(parents=True, exist_ok=True)
+          for name in all_assets:
+              local_path = dist_dir / name
+              local_sha = hashlib.sha256(local_path.read_bytes()).hexdigest()
+              if name not in existing:
+                  missing.append(str(local_path))
+                  continue
+              digest_field = existing[name].get("digest") or ""
+              if digest_field.startswith("sha256:"):
+                  remote_sha = digest_field.split(":", 1)[1].strip().lower()
+              else:
+                  dl_path = verify_dir / name
+                  if dl_path.exists():
+                      dl_path.unlink()
+                  subprocess.check_call(
+                      ["gh", "release", "download", tag, "--pattern", name, "--dir", str(verify_dir)]
+                  )
+                  remote_sha = hashlib.sha256(dl_path.read_bytes()).hexdigest()
+              if remote_sha != local_sha:
+                  raise SystemExit(
+                      f"GitHub Release {tag} already has {name} with DIFFERENT SHA-256: "
+                      f"remote={remote_sha} != local={local_sha}"
+                  )
+              print(f"SKIP (verified identical on GitHub Release {tag}): {name}")
+
+          if missing:
+              subprocess.check_call(["gh", "release", "upload", tag, *missing])
+              print(f"Uploaded {len(missing)} missing asset(s) to GitHub Release {tag}.")
+          else:
+              print(f"All {len(all_assets)} assets already verified on GitHub Release {tag}.")
+          EOF

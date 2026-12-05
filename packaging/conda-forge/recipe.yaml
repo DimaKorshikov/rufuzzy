@@ -1,0 +1,88 @@
+# conda-forge recipe (rattler-build v1 format) for rufuzzy
+# Submit via PR to https://github.com/conda-forge/staged-recipes
+# (replace source.sha256 with the PyPI sdist SHA-256 of the published release).
+schema_version: 1
+
+context:
+  name: rufuzzy
+  version: "0.5.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: REPLACE_WITH_PYPI_SDIST_SHA256
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then:
+        - export CGO_ENABLED=1
+        - '"$PYTHON" -m pip install . -vv --no-deps --no-build-isolation'
+    - if: win
+      then:
+        - set CGO_ENABLED=1
+        - '"%PYTHON%" -m pip install . -vv --no-deps --no-build-isolation'
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - setuptools >=77.0.3
+    - if: unix
+      then:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+    - if: win
+      then:
+        - ${{ compiler('m2w64_c') }}
+        - ${{ stdlib('m2w64_c') }}
+    - ${{ compiler('go-cgo') }}
+  host:
+    - python
+    - pip
+    - setuptools >=77.0.3
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - rufuzzy
+      pip_check: true
+  - script:
+      - >-
+        python -c "from rufuzzy import RuFuzzy, RuFuzzyIndex, check_version;
+        info = check_version(min_version='0.5.0', expected_abi=1, expected_schema=1, expected_rules=7);
+        rf = RuFuzzy(profile='product');
+        assert rf.score('ксяоми', 'Xiaomi').score == 1.0;
+        assert rf.score('Bort BWS-900', 'Bort BWS900').score == 1.0;
+        assert rf.score('iPhone 14', 'iPhone 15').score < 0.70;
+        idx = RuFuzzyIndex.build(['Xiaomi', 'Grundfos'], profile='product');
+        assert idx.search('ксяоми', top_k=1)[0].text == 'Xiaomi';
+        idx.close()"
+
+about:
+  homepage: https://rulemma.ru/
+  documentation: https://rulemma.ru/
+  repository: https://github.com/DimaKorshikov/rufuzzy
+  summary: Fast Russian and cross-script (EN<->RU) phonetic and indexed fuzzy matching engine (Go CGO + Python) — rulemma.ru ecosystem
+  description: |
+    rufuzzy is a fast, compact Russian and cross-script (EN<->RU) phonetic encoder
+    and byte-arena fuzzy entity matching engine written in pure Go (stdlib, zero runtime
+    dependencies) with native Python ctypes bindings over C-ABI v1. Supports Russian Metaphone,
+    cross-script brand/entity matching, legal-form stripping, SKU compaction, model-number guards,
+    and SHA-256 verified binary .rfz indexes.
+
+    Part of the open-source rulemma.ru ecosystem (https://rulemma.ru/).
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - DimaKorshikov
