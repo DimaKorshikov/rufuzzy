@@ -1,6 +1,5 @@
 # conda-forge recipe (rattler-build v1 format) for rufuzzy
 # Submit via PR to https://github.com/conda-forge/staged-recipes
-# (replace source.sha256 with the PyPI sdist SHA-256 of the published release).
 schema_version: 1
 
 context:
@@ -13,7 +12,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  sha256: REPLACE_WITH_PYPI_SDIST_SHA256
+  sha256: 7f53b27eafa8c662355bed89f0d741c2ce650bab63db5e54a8bdd251d858f52b
 
 build:
   number: 0
