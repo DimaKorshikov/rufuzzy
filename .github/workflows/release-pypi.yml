@@ -377,7 +377,7 @@ jobs:
       matrix:
         include:
           - label: linux-x86_64-py39
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             python_version: "3.9"
             artifact: dist-wheel-linux-x86_64
             is_windows: false
