@@ -12,7 +12,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  sha256: REPLACE_WITH_PYPI_SDIST_SHA256
+  sha256: 8c6cd3428de0ad60cd0add6ca70f59a209aa6a40453222b736dafab1af81d2fb
 
 build:
   number: 0
