@@ -54,6 +54,7 @@ type pairwiseRes struct {
 	PosN                  int     `json:"pos_n"`
 	NegN                  int     `json:"neg_n"`
 	ROCAUC                float64 `json:"roc_auc"`
+	FPAt080               int     `json:"fp_at_080"`
 	FPRAt080              float64 `json:"fpr_at_080"`
 	FPRAt070              float64 `json:"fpr_at_070"`
 	Best                  bestF1  `json:"best"`
@@ -392,6 +393,7 @@ func evalPairwise(pos, neg []pairRow, opts rufuzzy.MatchOptions, showFP bool) pa
 		PosN:     len(pos),
 		NegN:     len(neg),
 		ROCAUC:   computeAUC(yTrue, yScore),
+		FPAt080:  fp80,
 		FPRAt080: round1(100 * float64(fp80) / float64(max(1, len(neg)))),
 		FPRAt070: round1(100 * float64(fp70) / float64(max(1, len(neg)))),
 		Best:     best,

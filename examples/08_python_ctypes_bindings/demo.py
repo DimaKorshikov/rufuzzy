@@ -22,7 +22,7 @@ from rufuzzy import RuFuzzy, RuFuzzyIndex, check_version
 
 
 def main() -> int:
-    info = check_version(min_version="0.5.1", expected_abi=1, expected_rules=7)
+    info = check_version(min_version="0.5.2", expected_abi=1, expected_rules=8)
     print(
         f"[OK] rufuzzy {info['library_version']} (abi={info['abi_version']}, "
         f"index_schema={info['index_schema_version']}, phonetic_rules={info['phonetic_rules_version']})"

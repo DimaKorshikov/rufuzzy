@@ -465,3 +465,25 @@ label	slice	query	target	note
 0	hard_negative	dc	тиси	cross_short_acronym_voicing_fp
 0	hard_negative	Телеграм-канал	Telegram-канал RT	role_media_cross_script_extra
 0	hard_negative	Северный региональный научный центр (СРНЦ)	Северный региональный научный центр (СРНЦ) (London)	paren_shared_acronym_extra_qualifier
+1	multi_word_orgs	Telegram FZ-LLC	Telegram	legal_fz_llc_strip
+1	cross_script	Federal Reserve System	Федеральная резервная система	cross_multiword_org_translation
+0	hard_negative	crossover	кроссовки	cross_english_final_er_and_long_cons
+0	hard_negative	умные весы xiaomi	умные часы xiaomi	distinct_role_scales_vs_watch
+0	hard_negative	Главное управление МЧС России по Московской области	Главное управление МВД России по Московской области	same_script_acronym_conflict
+0	hard_negative	California Post	Калифорния	cross_subset_media_vs_geo
+0	hard_negative	RT France	Франция	cross_subset_broadcaster_vs_country
+0	hard_negative	Premier	Матч Премьер	cross_subset_streaming_service_vs_tv_channel
+0	hard_negative	Лос-Анджелес Лейкерс	Los Angeles Times	cross_multiword_residual_conflict
+0	hard_negative	МТС-банк	Deutsche Bank	cross_multiword_bank_conflict
+0	hard_negative	Alta Banka	Альфа-банк	cross_multiword_similar_bank_conflict
+0	hard_negative	Daily Карелия	Daily Caller	cross_multiword_mixed_script_conflict
+0	hard_negative	Gemi Trafık	СитиТрафик	cross_fused_compound_conflict
+0	hard_negative	Esquire	Искра	cross_english_quire_and_cons
+0	hard_negative	FEELZ	Велес	cross_initial_f_vs_v_voicing
+0	hard_negative	CBOS	КПСС	cross_short_stop_voicing
+0	hard_negative	ECHL	ИГИЛ	cross_short_ch_vs_g_voicing
+0	hard_negative	Mere	мэрия	cross_short_silent_e_vs_ia
+0	hard_negative	Antara	Анталья	cross_medium_consonant_skeleton
+0	hard_negative	Tefal	Тайвань	cross_medium_consonant_skeleton
+0	hard_negative	Stampa	Стамбул	cross_medium_cons_stop_voicing
+0	hard_negative	BluRadio	Бурятия	cross_medium_cons_stop_voicing

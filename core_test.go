@@ -1505,3 +1505,271 @@ func TestPhoneticRulesV7AuditRegressions(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneticRulesV8(t *testing.T) {
+	if PhoneticRulesVersion != 8 {
+		t.Fatalf("expected PhoneticRulesVersion=8, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	// 1. Free-Zone legal suffix stripping (FZ-LLC, FZ-CO, FZ CO, FZCO, FZE) without stripping
+	// model token "FZ" or bare standalone legal form "FZ-CO".
+	for _, tc := range []struct{ in, want string }{
+		{"Telegram FZ-LLC", "telegram"},
+		{"Acme FZ-CO", "acme"},
+		{"Acme FZ CO", "acme"},
+		{"Acme FZ CO Ltd", "acme"},
+		{"Acme FZCO", "acme"},
+		{"Acme FZE", "acme"},
+		{"FZ-CO", "fz"},
+		{"Yamaha FZ", "yamaha fz"},
+		{"Кристиа\u0301н Дио\u0301р", "кристиан диор"},
+		{"и\u0306огурт", "йогурт"},
+	} {
+		if got := NormalizeEntity(tc.in, ent.Normalize); got != tc.want {
+			t.Errorf("NormalizeEntity(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	for _, form := range []string{"Acme FZ-CO", "Acme FZ CO", "Acme FZCO", "Acme FZ CO Ltd"} {
+		if sr := Score(form, "Acme", ent); sr.Score < 0.9999 {
+			t.Errorf("Score(%q, %q) = %.6f, want 1.0", form, "Acme", sr.Score)
+		}
+	}
+
+	assertIndexParity := func(label, q, doc string, idxOpts IndexOptions, evalOpts *MatchOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		var hits []MatchResult
+		if evalOpts == nil {
+			hits = idx.Search(q, 1)
+		} else {
+			hits = idx.SearchWithOptions(q, 1, *evalOpts)
+		}
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s expected 1 hit for %q -> %q (score=%.6f), got 0", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Abs(hits[0].Score-want.Score) > 1e-9 || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s mismatch %q -> %q: got=%+v want=%+v", label, q, doc, hits[0], want)
+		}
+		// Check MinScore boundary on exact score vs nextafter above it.
+		var base MatchOptions
+		if evalOpts != nil {
+			base = *evalOpts
+		} else {
+			base = idxOpts.Match
+		}
+		if want.Score < 1.0 {
+			eqOpts := base
+			eqOpts.MinScore = want.Score
+			if eqHits := idx.SearchWithOptions(q, 1, eqOpts); len(eqHits) != 1 {
+				t.Errorf("%s MinScore==score dropped hit for %q -> %q (score=%.12f)", label, q, doc, want.Score)
+			}
+			hiOpts := base
+			hiOpts.MinScore = math.Nextafter(want.Score, 1.0)
+			if hiHits := idx.SearchWithOptions(q, 1, hiOpts); len(hiHits) != 0 {
+				t.Errorf("%s MinScore>score kept hit for %q -> %q (score=%.12f)", label, q, doc, want.Score)
+			}
+		}
+	}
+
+	// 2. Entity-profile negative regressions (all must stay strictly < 0.80, symmetric, Index == Score).
+	entNeg := [][2]string{
+		// Single-word English final -er & -quire & consonant skeleton / voicing / length disparity
+		{"crossover", "кроссовки"},
+		{"Esquire", "Искра"},
+		{"FEELZ", "Велес"},
+		{"Mere", "мэрия"},
+		{"CBOS", "КПСС"},
+		{"ECHL", "ИГИЛ"},
+		{"ICEYE", "Из.ru"},
+		{"BluRadio", "Бурятия"},
+		{"Antara", "Анталья"},
+		{"BBCNews", "ПГНИУ"},
+		{"Levita", "Ливия"},
+		{"SOUTHCOM", "Следком"},
+		{"Stampa", "Стамбул"},
+		{"Parade", "Париж"},
+		{"Tefal", "Тайвань"},
+		// Cross-script 2-word vs 1-word subset compression
+		{"California Post", "Калифорния"},
+		{"Premier", "Матч Премьер"},
+		{"Daily Карелия", "Карелия"},
+		{"FlyOne Armenia", "Армения"},
+		{"RT France", "Франция"},
+		{"Telegram FZ-LLC", "ЧП Сочи / Telegram"},
+		// Cross-script multi-word residual conflict & fused compound conflict
+		{"Gemi Trafık", "СитиТрафик"},
+		{"RT France", "МИД Франции"},
+		{"Daily Карелия", "Daily Caller"},
+		{"bank.yuga.ru", "Инго Банк"},
+		{"Лос-Анджелес Лейкерс", "Los Angeles Times"},
+		{"Alta Banka", "Альфа-банк"},
+		{"Taction Technology", "Т-Технологии"},
+		{"Kaspersky GReAT", "Красноярский край"},
+		{"МТС-банк", "Deutsche Bank"},
+		// Same-script distinct acronyms (both UPPER and lowercase consonant forms)
+		{"Главное управление МЧС России по Московской области", "Главное управление МВД России по Московской области"},
+		{"главное управление мчс россии по московской области", "главное управление мвд россии по московской области"},
+		{"МЧС России", "МВД России"},
+		{"мчс россии", "мвд россии"},
+		// Everyday distinct head nouns (applies in both entity and product)
+		{"умные весы xiaomi", "умные часы xiaomi"},
+	}
+	for _, p := range entNeg {
+		ab := Score(p[0], p[1], ent)
+		ba := Score(p[1], p[0], ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("entity symmetry mismatch %q <-> %q: %.6f vs %.6f", p[0], p[1], ab.Score, ba.Score)
+		}
+		if ab.Score >= 0.80 {
+			t.Errorf("entity FP regression %q <-> %q: got %.4f (want < 0.80), bd=%+v", p[0], p[1], ab.Score, ab.Breakdown)
+		}
+		// Pairs sharing a normalized token must always be retrieved by the index.
+		ta, tb := strings.Fields(NormalizeEntity(p[0], ent.Normalize)), strings.Fields(NormalizeEntity(p[1], ent.Normalize))
+		sharedTok := false
+		for _, a := range ta {
+			for _, b := range tb {
+				if a == b && len([]rune(a)) >= 3 {
+					sharedTok = true
+				}
+			}
+		}
+		assertIndexParity("entity fwd", p[0], p[1], DefaultIndexOptions(), nil, ab, sharedTok)
+		assertIndexParity("entity rev", p[1], p[0], DefaultIndexOptions(), nil, ab, sharedTok)
+	}
+
+	// 3. Entity-profile positive invariants (true equals, combining accent, OAO, French -er,
+	// German v/f, symmetric articles, compounds).
+	entPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"Telegram FZ-LLC", "Telegram", 0.99},
+		{"Acme FZ-CO", "Acme", 0.99},
+		{"Acme FZ CO", "Acme", 0.99},
+		{"Кристиа\u0301н Дио\u0301р", "Christian Dior", 0.92},
+		{"Čapek", "Чапек", 0.99},
+		{"C\u030Capek", "Чапек", 0.99},
+		{"S\u030Ckoda", "Шкода", 0.99},
+		{"Franc\u0327ois", "Франсуа", 0.85},
+		{"Ka\u0308rcher", "Керхер", 0.85},
+		{"OAO Атомэнергопром", "Атомэнергопром", 0.95},
+		{"ChitaMedia", "chitamedia.su", 0.99},
+		{"Doctor Питера", "doctorpiter.ru", 0.90},
+		{"ИА UssurMedia", "UssurMedia.ru", 0.90},
+		{"ChitaMedia", "ИА ChitaMedia", 0.90},
+		{"Financial Times (FT)", "Financial Times", 0.90},
+		{"Daily Telegraph", "The Daily Telegraph", 0.88},
+		{"Federal Reserve System", "Федеральная резервная система", 0.82},
+		{"The Independent", "Индепендент", 0.85},
+		{"Суши шоп", "Sushishop", 0.85},
+		{"Volkswagen", "Фольксваген", 0.85},
+		{"Garnier", "Гарнье", 0.80},
+		{"Rocher", "Роше", 0.80},
+		{"Peugeot", "пежо", 0.72},
+		{"Renault", "рено", 0.75},
+		{"LG", "элджи", 0.95},
+		{"Лос-Текес", "Los Teques", 0.99},
+		{"Ла-Серена", "La Serena", 0.99},
+		{"Канзас-Сити", "Kansas City", 0.99},
+		{"Соллерс", "Sollers JSC", 0.90},
+		{"Коносу", "Kōnosu-shi", 0.90},
+		{"Эль-Амара", "Amarah", 0.88},
+	}
+	for _, tc := range entPos {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("entity pos symmetry mismatch %q <-> %q: %.6f vs %.6f", tc.a, tc.b, ab.Score, ba.Score)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("entity positive regression %q <-> %q: got %.4f (want >= %.2f), bd=%+v", tc.a, tc.b, ab.Score, tc.min, ab.Breakdown)
+		}
+		if tc.a == "Кристиа\u0301н Дио\u0301р" || tc.a == "C\u030Capek" || tc.a == "Čapek" || tc.a == "S\u030Ckoda" || tc.a == "OAO Атомэнергопром" || tc.a == "Acme FZ-CO" {
+			assertIndexParity("entity pos fwd", tc.a, tc.b, DefaultIndexOptions(), nil, ab, true)
+			assertIndexParity("entity pos rev", tc.b, tc.a, DefaultIndexOptions(), nil, ab, true)
+		}
+	}
+	// Exact NFC == NFD equivalence for phonetically significant diacritics (both Score and Index.Search).
+	for _, pair := range [][3]string{
+		{"Čapek", "C\u030Capek", "Чапек"},
+		{"Škoda", "S\u030Ckoda", "Шкода"},
+		{"Žižek", "Z\u030Ciz\u030Cek", "Жижек"},
+		{"Kärcher", "Ka\u0308rcher", "Керхер"},
+		{"François", "Franc\u0327ois", "Франсуа"},
+	} {
+		nfc := Score(pair[0], pair[2], ent)
+		nfd := Score(pair[1], pair[2], ent)
+		if math.Abs(nfc.Score-nfd.Score) > 1e-9 || nfc.Breakdown != nfd.Breakdown {
+			t.Errorf("NFC vs NFD mismatch for %q / %q vs %q: %+v vs %+v", pair[0], pair[1], pair[2], nfc, nfd)
+		}
+		assertIndexParity("NFD pos fwd", pair[1], pair[2], DefaultIndexOptions(), nil, nfd, true)
+		assertIndexParity("NFD pos rev", pair[2], pair[1], DefaultIndexOptions(), nil, nfd, true)
+	}
+
+	// 4. Product-profile negative regressions (series code, audience conflict, extra Latin qualifier, role noun).
+	prodNeg := [][2]string{
+		{"газонокосилка husqvarna", "газонокосилка husqvarna lc"},
+		{"adidas кроссовки", "adidas kids кроссовки"},
+		{"умные весы xiaomi", "умные часы xiaomi"},
+		{"crossover", "кроссовки"},
+		{"honor magic 8 pro", "honor 8 pro"},
+		{"куртка мужская зима", "куртка женская зима"},
+	}
+	for _, p := range prodNeg {
+		ab := Score(p[0], p[1], prod)
+		ba := Score(p[1], p[0], prod)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("product symmetry mismatch %q <-> %q: %.6f vs %.6f", p[0], p[1], ab.Score, ba.Score)
+		}
+		if ab.Score >= 0.75 {
+			t.Errorf("product FP regression %q <-> %q: got %.4f (want < 0.75), bd=%+v", p[0], p[1], ab.Score, ab.Breakdown)
+		}
+		requireProdHit := p[0] != "crossover"
+		assertIndexParity("product fwd", p[0], p[1], ProductIndexOptions(), nil, ab, requireProdHit)
+		assertIndexParity("product rev", p[1], p[0], ProductIndexOptions(), nil, ab, requireProdHit)
+		// Verify runtime SearchWithOptions switching from entity index to product options.
+		assertIndexParity("entity->product fwd", p[0], p[1], DefaultIndexOptions(), &prod, ab, requireProdHit)
+	}
+
+	// 6. Long (>32 duplicate tokens) cross-script subset & residual symmetry + bounded complexity.
+	{
+		rep := strings.Repeat("alpha ", 40)
+		a := rep + "California Post"
+		b := rep + "Калифорния"
+		ab := Score(a, b, ent)
+		ba := Score(b, a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("long cross subset symmetry mismatch: %+v vs %+v", ab, ba)
+		}
+		assertIndexParity("long cross subset", a, b, DefaultIndexOptions(), nil, ab, true)
+	}
+
+	// 5. Product-profile positive invariants (fused audience token, typo + inflection, cross-script category).
+	prodPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"кидс бокс", "кидсбокс", 0.80},
+		{"подарки для денщин", "подарки женщинам", 0.65},
+		{"подарки для женщин", "подарки женщинам", 0.68},
+		{"adidas kids", "адидас кидс", 0.90},
+		{"Associated Press (AP)", "Associated Press", 0.90},
+		{"Lenovo tablet", "Lenovo планшет", 0.65},
+		{"Apple watch", "Apple часы", 0.65},
+	}
+	for _, tc := range prodPos {
+		ab := Score(tc.a, tc.b, prod)
+		ba := Score(tc.b, tc.a, prod)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("product pos symmetry mismatch %q <-> %q: %.6f vs %.6f", tc.a, tc.b, ab.Score, ba.Score)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("product positive regression %q <-> %q: got %.4f (want >= %.2f), bd=%+v", tc.a, tc.b, ab.Score, tc.min, ab.Breakdown)
+		}
+	}
+}

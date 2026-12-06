@@ -85,10 +85,26 @@ def check_versions(errors: list[str]) -> tuple[str, int, int, int]:
 
     conda_recipe = ROOT / "packaging" / "conda-forge" / "recipe.yaml"
     if conda_recipe.is_file():
-        m_cf = re.search(r'(?m)^\s*version:\s*"([^"]+)"', conda_recipe.read_text(encoding="utf-8"))
+        cf_txt = conda_recipe.read_text(encoding="utf-8")
+        m_cf = re.search(r'(?m)^\s*version:\s*"([^"]+)"', cf_txt)
         cf_ver = m_cf.group(1) if m_cf else ""
         if cf_ver != go_ver:
             errors.append(f"Version mismatch: version.go={go_ver!r} != packaging/conda-forge/recipe.yaml={cf_ver!r}")
+        cf_rules = [int(m_r.group(1)) for m_r in re.finditer(r"expected_rules\s*=\s*(\d+)", cf_txt)]
+        if not cf_rules:
+            errors.append(f"packaging/conda-forge/recipe.yaml: missing expected_rules={go_pho} contract assertion")
+        elif any(v != go_pho for v in cf_rules):
+            errors.append(f"Contract mismatch: recipe.yaml expected_rules={cf_rules} != {go_pho}")
+
+    for wf_rel in (".github/workflows/ci.yml", ".github/workflows/release-pypi.yml"):
+        wf_path = ROOT / wf_rel
+        if wf_path.is_file():
+            wf_txt = wf_path.read_text(encoding="utf-8")
+            rules_hits = [int(m.group(1)) for m in re.finditer(r"expected_rules\s*=\s*(\d+)", wf_txt)]
+            if not rules_hits:
+                errors.append(f"{wf_rel}: missing expected_rules={go_pho} contract assertion")
+            elif any(v != go_pho for v in rules_hits):
+                errors.append(f"{wf_rel}: stale expected_rules={rules_hits} (want {go_pho})")
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if go_ver not in readme:
@@ -107,6 +123,13 @@ def check_benchmarks_sync(version: str, errors: list[str]) -> None:
     golden = ROOT / "tests/golden/golden_pairs.tsv"
     if data["input_sha256"][golden.name] != hashlib.sha256(golden.read_bytes()).hexdigest():
         errors.append("Golden pairs changed since the published quality benchmark")
+    tsv_neg_n = sum(
+        1 for ln in golden.read_text(encoding="utf-8").splitlines()
+        if ln and not ln.startswith("#") and ln.split("\t", 1)[0] == "0"
+    )
+    ru_gp = next((m.get("golden_pairwise") for m in data["quality"] if m.get("key") == "rufuzzy_v01"), None) or {}
+    if ru_gp.get("neg_n") != tsv_neg_n:
+        errors.append(f"results.json golden_pairwise.neg_n={ru_gp.get('neg_n')!r} != TSV negative rows ({tsv_neg_n})")
     expected = {"benchmarks/RESULTS.md": render_results_md(data)}
     for theme, palette in THEMES.items():
         expected[f"assets/benchmark-{theme}.svg"] = render_benchmark(theme, palette, data)
@@ -498,15 +521,23 @@ def validate_release_freshness(
     if r_go and r_py and wasm_blk and ru_quality.get("wikidata_test") and ru_quality.get("index_vs_brute"):
         idx_r5 = ru_quality["index_vs_brute"]["wikidata_ru_to_en"]["index_r5"]
         brute_r5 = ru_quality["wikidata_test"]["cross_en_ru"]["recall_at_5"]
-        expected_sub = (
-            f"v{version} · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · "
-            f"{idx_r5:.1f}% RU→EN R@5 в индексе ({brute_r5:.1f}% в полном переборе) на Wikidata · "
-            f"0 ложных совпадений из 109 отрицательных пар · "
-            f"200k: {r_go['p50_ms']:.2f} мс Go / {r_py['p50_ms']:.2f} мс Python · "
-            f"WASM {wasm_blk['gzip_mib']:.2f} МБ gzip"
-        )
-        if expected_sub not in readme_text:
-            errors.append(f"README.md: missing or stale header subtitle metrics {expected_sub!r}")
+        gp = ru_quality.get("golden_pairwise")
+        if not isinstance(gp, dict) or not isinstance(gp.get("neg_n"), int) or isinstance(gp.get("neg_n"), bool) or gp["neg_n"] <= 0:
+            errors.append("results.json: missing or invalid integer golden_pairwise.neg_n")
+        elif not isinstance(gp.get("fp_at_080"), int) or isinstance(gp.get("fp_at_080"), bool) or gp["fp_at_080"] < 0:
+            errors.append("results.json: missing or invalid integer golden_pairwise.fp_at_080")
+        else:
+            neg_n = gp["neg_n"]
+            fp_n = gp["fp_at_080"]
+            expected_sub = (
+                f"v{version} · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · "
+                f"{idx_r5:.1f}% RU→EN R@5 в индексе ({brute_r5:.1f}% в полном переборе) на Wikidata · "
+                f"{fp_n} ложных совпадений из {neg_n} отрицательных пар · "
+                f"200k: {r_go['p50_ms']:.2f} мс Go / {r_py['p50_ms']:.2f} мс Python · "
+                f"WASM {wasm_blk['gzip_mib']:.2f} МБ gzip"
+            )
+            if expected_sub not in readme_text:
+                errors.append(f"README.md: missing or stale header subtitle metrics {expected_sub!r}")
 
     if all((r_go, r_gob, r_py, r_pyb, r_any, r_wr, r_cd)):
         expected_ov_200k = (

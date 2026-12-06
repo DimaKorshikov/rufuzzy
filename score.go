@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -53,6 +54,9 @@ func ProductMatchOptions() MatchOptions {
 }
 
 // ScoreBreakdown exposes individual components contributing to ScoreResult.Score.
+// Note: CrossScript reports the raw cross-script phonetic similarity prior to multiplicative
+// guards (NumericPenalty, ShortPenalty) and smooth monotonic per-pair compression
+// (cross-script subset, fused-compound, multi-word residual, and medium-length consonant guards).
 type ScoreBreakdown struct {
 	Edit            float64 `json:"edit"`
 	JaroWinkler     float64 `json:"jaro_winkler"`
@@ -215,6 +219,7 @@ var productCategoryTokens = map[string]struct{}{
 	"наушники": {}, "часы": {}, "телевизор": {}, "роутер": {}, "клавиатура": {}, "колонка": {},
 	"холодильник": {}, "ремешок": {}, "сумка": {}, "рюкзак": {}, "держатель": {}, "подставка": {},
 	"адаптер": {}, "пульт": {},
+	"весы": {}, "кроссовки": {}, "куртка": {}, "газонокосилка": {},
 	"канал": {}, "бот": {}, "чат": {},
 }
 
@@ -256,6 +261,10 @@ var distinctRoleTokens = map[string]string{
 	"подставка": "подставка", "подставки": "подставка", "подставок": "подставка",
 	"адаптер": "адаптер", "адаптеры": "адаптер", "адаптера": "адаптер", "адаптеров": "адаптер",
 	"пульт": "пульт", "пульты": "пульт", "пульта": "пульт", "пультов": "пульт",
+	"весы": "весы", "весов": "весы", "весам": "весы", "весами": "весы",
+	"кроссовка": "кроссовки", "кроссовки": "кроссовки", "кроссовок": "кроссовки", "кроссовкам": "кроссовки",
+	"куртка": "куртка", "куртки": "куртка", "куртку": "куртка", "курток": "куртка",
+	"газонокосилка": "газонокосилка", "газонокосилки": "газонокосилка", "газонокосилку": "газонокосилка", "газонокосилок": "газонокосилка",
 	"канал": "канал", "каналы": "канал", "канала": "канал", "каналов": "канал",
 	"бот": "бот", "боты": "бот", "бота": "бот",
 	"чат": "чат", "чаты": "чат", "чата": "чат",
@@ -303,6 +312,10 @@ var enCategoryEquivalents = map[string]string{
 	"stand": "подставка", "stands": "подставка",
 	"adapter": "адаптер", "adapters": "адаптер",
 	"remote": "пульт", "remotes": "пульт",
+	"scale": "весы", "scales": "весы",
+	"sneaker": "кроссовки", "sneakers": "кроссовки",
+	"jacket": "куртка", "jackets": "куртка",
+	"lawnmower": "газонокосилка", "lawnmowers": "газонокосилка",
 	"channel": "канал", "channels": "канал",
 	"bot": "бот", "bots": "бот",
 	"chat": "чат", "chats": "чат",
@@ -380,7 +393,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		bd.CrossScript = crossScriptKeysSim(pa.CrossKeys, pb.CrossKeys)
 		score := bd.CrossScript
 		if opts.GuardNumbers {
-			pen := preparedNumericAndRolePenalty(pa, pb, true)
+			pen := preparedNumericAndRolePenalty(pa, pb, opts, true)
 			if hasAsymmetricProductCategory(pa, pb) {
 				pen = math.Max(pen, 0.30)
 			}
@@ -404,6 +417,13 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 				bd.NumericPenalty = pen
 				score *= (1.0 - pen)
 			}
+			if score > 0.70 && hasFusedCrossCompoundConflict(pa, pb, opts) {
+				score = 0.70 + 0.25*(score-0.70)
+			}
+			if score > 0.68 && crossMultiWordHasResidualConflict(pa, pb, opts) {
+				score = 0.68 + 0.25*(score-0.68)
+			}
+			score = crossSubsetCompress(pa, pb, score, opts)
 		}
 		if opts.GuardShortEntities {
 			pen := preparedCrossShortEntityPenalty(pa, pb)
@@ -414,6 +434,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 				bd.ShortPenalty = pen
 				score *= (1.0 - pen)
 			}
+			score = crossMediumConsonantCompress(pa, pb, score)
 		}
 		return ScoreResult{Score: clamp01(score), Breakdown: bd}
 	}
@@ -481,7 +502,12 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 
 	surface := math.Max(bd.Edit, bd.TokenSort)
 	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
-		if !opts.GuardNumbers || (!preparedConflictingRole(pa, pb) && !hasAsymmetricProductCategory(pa, pb) && !hasExtraRoleQual && !hasParenQual) {
+		suppressTokenSet := opts.GuardNumbers && (preparedConflictingRole(pa, pb) ||
+			hasAsymmetricProductCategory(pa, pb) ||
+			hasExtraRoleQual ||
+			hasParenQual ||
+			hasProductExtraLatinQualifier(pa, pb, opts))
+		if !suppressTokenSet {
 			surface = 0.35*surface + 0.65*bd.TokenSet
 		}
 	}
@@ -498,7 +524,7 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 	}
 
 	if opts.GuardNumbers {
-		pen := preparedNumericAndRolePenalty(pa, pb, false)
+		pen := preparedNumericAndRolePenalty(pa, pb, opts, false)
 		if hasExtraMediaQual {
 			pen = math.Max(pen, 0.22)
 		}
@@ -744,7 +770,7 @@ func sameTokenMultiset(a, b []string) bool {
 	return true
 }
 
-func preparedNumericAndRolePenalty(pa, pb Prepared, crossPair bool) float64 {
+func preparedNumericAndRolePenalty(pa, pb Prepared, opts MatchOptions, crossPair bool) float64 {
 	pen := 0.0
 	if len(pa.NumTokens) > 0 && len(pb.NumTokens) > 0 {
 		if !sameStringSet(pa.NumTokens, pb.NumTokens) {
@@ -773,11 +799,249 @@ func preparedNumericAndRolePenalty(pa, pb Prepared, crossPair bool) float64 {
 				pen = math.Max(pen, 0.25)
 			}
 		}
+		if !opts.Normalize.StripLegalSuffixes {
+			s2a := extractProductTwoLetterSeries(ta)
+			s2b := extractProductTwoLetterSeries(tb)
+			if len(s2a) > 0 && len(s2b) > 0 {
+				if !sameStringSet(s2a, s2b) {
+					pen = math.Max(pen, 0.38)
+				}
+			} else if !crossPair && (len(s2a) > 0) != (len(s2b) > 0) {
+				if !isJoinedTwoLetterSeriesMatch(ta, tb) {
+					pen = math.Max(pen, 0.28)
+				}
+			}
+			if aPen := productAudienceConflictPenalty(ta, tb, opts.Weights); aPen > pen {
+				pen = aPen
+			}
+		}
 	}
 	if preparedConflictingRole(pa, pb) {
 		pen = math.Max(pen, 0.42)
 	}
 	return pen
+}
+
+// productAudienceTokens maps unambiguous target-audience qualifiers (used only in product profile
+// when GuardNumbers is enabled) to canonical audience groups so inflections match cleanly
+// ("подарки для женщин" <-> "подарки женщинам", "памперсы для девочек" <-> "памперсы девочкам",
+// "adidas kids" <-> "адидас кидс") while opposing or asymmetric product audiences are separated
+// ("куртка мужская зима" != "куртка женская зима", "adidas кроссовки" != "adidas kids кроссовки").
+var productAudienceTokens = map[string]string{
+	"мужской": "male", "мужская": "male", "мужское": "male", "мужские": "male",
+	"мужского": "male", "мужских": "male", "мужчинам": "male", "мужчин": "male",
+	"men": "male", "mens": "male", "male": "male",
+	"женский": "female", "женская": "female", "женское": "female", "женские": "female",
+	"женского": "female", "женских": "female", "женщинам": "female", "женщин": "female",
+	"women": "female", "womens": "female", "female": "female", "ladies": "female",
+	"детский": "kids", "детская": "kids", "детское": "kids", "детские": "kids",
+	"детского": "kids", "детских": "kids", "детей": "kids", "детям": "kids",
+	"подростковый": "kids", "подростковая": "kids", "подростковое": "kids", "подростковые": "kids",
+	"малышей": "kids", "малышам": "kids",
+	"kids": "kids", "kid": "kids", "кидс": "kids", "кидз": "kids",
+	"children": "kids", "child": "kids", "junior": "kids", "джуниор": "kids",
+	"baby": "kids", "toddler": "kids",
+	"мальчик": "boy", "мальчика": "boy", "мальчиков": "boy", "мальчикам": "boy", "boy": "boy", "boys": "boy",
+	"девочка": "girl", "девочки": "girl", "девочек": "girl", "девочкам": "girl", "girl": "girl", "girls": "girl",
+	"унисекс": "unisex", "unisex": "unisex",
+}
+
+func extractProductAudience(toks []string) []string {
+	var out []string
+	for _, t := range toks {
+		if g, ok := productAudienceTokens[t]; ok && !containsToken(out, g) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func productAudienceConflictPenalty(ta, tb []string, w WeightOptions) float64 {
+	if len(ta) < 2 && len(tb) < 2 {
+		return 0.0
+	}
+	aa := extractProductAudience(ta)
+	ab := extractProductAudience(tb)
+	if len(aa) == 0 && len(ab) == 0 {
+		return 0.0
+	}
+	if sameStringSet(aa, ab) {
+		return 0.0
+	}
+	if len(aa) > 0 && len(ab) > 0 {
+		return 0.30
+	}
+	// Asymmetric audience token: skip penalty if strings fuse identically ("кидс бокс" <-> "кидсбокс"),
+	// if an audience token appears as a fused prefix/suffix inside a compound token on the other side,
+	// or if every audience group matches a close spelling typo of any inflected form of that group
+	// (e.g. "подарки для денщин" <-> "подарки женщинам": "денщин" is 1 edit from "женщин").
+	if strings.Join(ta, "") == strings.Join(tb, "") {
+		return 0.0
+	}
+	withToks, withGroups, withoutAud := ta, aa, tb
+	if len(aa) == 0 {
+		withToks, withGroups, withoutAud = tb, ab, ta
+	}
+	allMatchedByTypo := true
+	for _, grp := range withGroups {
+		matched := false
+		for _, o := range withoutAud {
+			for _, wt := range withToks {
+				if productAudienceTokens[wt] == grp && len(o) > len(wt) &&
+					(strings.HasPrefix(o, wt) || strings.HasSuffix(o, wt)) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+			if utf8.RuneCountInString(o) < 5 {
+				continue
+			}
+			for form, fGrp := range productAudienceTokens {
+				if fGrp != grp || utf8.RuneCountInString(form) < 5 {
+					continue
+				}
+				if WeightedDamerau(form, o, w) >= 0.78 {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+		if !matched {
+			allMatchedByTypo = false
+			break
+		}
+	}
+	if allMatchedByTypo {
+		return 0.0
+	}
+	return 0.25
+}
+
+func isProductTwoLetterSeriesAt(toks []string, i int) bool {
+	if i < 1 || i >= len(toks) {
+		return false
+	}
+	t := toks[i]
+	if len(t) != 2 || t[0] < 'a' || t[0] > 'z' || t[1] < 'a' || t[1] > 'z' {
+		return false
+	}
+	if isLatVowel(rune(t[0])) || isLatVowel(rune(t[1])) {
+		return false
+	}
+	if _, stop := nonModelCodePrefixes[t]; stop {
+		return false
+	}
+	if _, unit := canonicalMeasurementUnits[t]; unit {
+		return false
+	}
+	if _, mod := modelModifiers[t]; mod {
+		return false
+	}
+	if _, leg := legalSuffixes[t]; leg {
+		return false
+	}
+	if _, leg := trailingLegalSuffixes[t]; leg {
+		return false
+	}
+	if _, cat := enCategoryEquivalents[t]; cat {
+		return false
+	}
+	prev := toks[i-1]
+	return HasLatin(prev) && !HasCyrillic(prev) && len(prev) >= 2 && !isPureQuantityNumber(prev)
+}
+
+func extractProductTwoLetterSeries(toks []string) []string {
+	if len(toks) < 2 {
+		return nil
+	}
+	var out []string
+	for i := 1; i < len(toks); i++ {
+		if isProductTwoLetterSeriesAt(toks, i) && !containsToken(out, toks[i]) {
+			out = append(out, toks[i])
+		}
+	}
+	return out
+}
+
+func isJoinedTwoLetterSeriesMatch(ta, tb []string) bool {
+	check := func(split, joined []string) bool {
+		found := false
+		for i := 1; i < len(split); i++ {
+			if !isProductTwoLetterSeriesAt(split, i) {
+				continue
+			}
+			found = true
+			t := split[i]
+			rightJoined := i+1 < len(split) && containsToken(joined, t+split[i+1])
+			leftJoined := containsToken(joined, split[i-1]+t)
+			if !rightJoined && !leftJoined {
+				return false
+			}
+		}
+		return found
+	}
+	return check(ta, tb) || check(tb, ta)
+}
+
+// hasProductExtraLatinQualifier reports whether, in product mode, the longer side of a same-script
+// pair contains an unmatched substantive Latin brand/lineup/series token (e.g. "magic" in
+// "honor magic 8 pro" vs "honor 8 pro", "lc" in "газонокосилка husqvarna lc" vs "husqvarna",
+// "kids" in "adidas kids кроссовки" vs "adidas кроссовки") that is NOT formed by splitting a
+// joined token on the opposite side ("G-Shock" <-> "GShock", "Dual Zone" <-> "DualZone") and
+// NOT an English equivalent of a Russian category on the other side. Suppressing the TokenSet
+// boost prevents partial product names from inflating past the match threshold.
+func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
+	if opts.Normalize.StripLegalSuffixes {
+		return false
+	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) < 2 || len(tb) < 2 {
+		return false
+	}
+	checkExtra := func(src, dst []string, dstRoles []string) bool {
+		for i, t := range src {
+			if containsToken(dst, t) {
+				continue
+			}
+			if !HasLatin(t) || HasCyrillic(t) || tokenHasDigit(t) || len(t) < 2 {
+				continue
+			}
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if _, u := canonicalMeasurementUnits[t]; u {
+				continue
+			}
+			if canon, ok := enCategoryEquivalents[t]; ok && containsToken(dstRoles, canon) {
+				continue
+			}
+			if (i > 0 && containsToken(dst, src[i-1]+t)) || (i+1 < len(src) && containsToken(dst, t+src[i+1])) {
+				continue
+			}
+			if isAcronymOfTokens(t, dst) {
+				continue
+			}
+			// Ignore close spelling typos of a token already present on dst
+			isTypo := false
+			for _, o := range dst {
+				if HasLatin(o) && !HasCyrillic(o) && WeightedDamerau(t, o, opts.Weights) >= 0.72 {
+					isTypo = true
+					break
+				}
+			}
+			if !isTypo {
+				return true
+			}
+		}
+		return false
+	}
+	return checkExtra(ta, tb, pb.RoleTokens) || checkExtra(tb, ta, pa.RoleTokens)
 }
 
 func hasMediaRole(roles []string) bool {
@@ -1413,6 +1677,8 @@ func preparedCrossSingleToken(tok string, keys []string) Prepared {
 	p := Prepared{
 		Raw:        tok,
 		Norm:       tok,
+		HasCyr:     HasCyrillic(tok),
+		HasLat:     HasLatin(tok),
 		SingleWord: true,
 		RuneLen:    utf8.RuneCountInString(tok),
 		CrossKeys:  keys,
@@ -1430,6 +1696,16 @@ func preparedCrossSingleToken(tok string, keys []string) Prepared {
 func residualTokenCompat(a, b string, opts MatchOptions) float64 {
 	if a == b {
 		return 1.0
+	}
+	if canonA, okA := enCategoryEquivalents[a]; okA {
+		if roleB, okB := distinctRoleTokens[b]; okB && canonA == roleB {
+			return 1.0
+		}
+	}
+	if canonB, okB := enCategoryEquivalents[b]; okB {
+		if roleA, okA := distinctRoleTokens[a]; okA && canonB == roleA {
+			return 1.0
+		}
 	}
 	if hasPrefixAbbrev(a, b) {
 		return 0.75
@@ -1493,26 +1769,435 @@ type residualPair struct {
 	hi  string
 }
 
+func isPureConsonantToken(tok string) bool {
+	rc := 0
+	for _, r := range tok {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+		if isCyrVowel(r) || isLatVowel(r) {
+			return false
+		}
+		rc++
+	}
+	return rc >= 2 && rc <= 5
+}
+
+func isAllCapsTokenInRaw(normTok, raw string) bool {
+	rc := utf8.RuneCountInString(normTok)
+	if rc < 2 || rc > 6 || raw == "" {
+		return false
+	}
+	rawToks := strings.FieldsFunc(raw, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for _, rt := range rawToks {
+		if utf8.RuneCountInString(rt) != rc {
+			continue
+		}
+		allUp := true
+		for _, r := range rt {
+			if !unicode.IsLetter(r) || !unicode.IsUpper(r) {
+				allUp = false
+				break
+			}
+		}
+		if allUp && strings.ReplaceAll(strings.ToLower(rt), "ё", "е") == normTok {
+			return true
+		}
+	}
+	return false
+}
+
+func isDistinctAcronymToken(normTok, raw string) bool {
+	return isPureConsonantToken(normTok) || isAllCapsTokenInRaw(normTok, raw)
+}
+
+var crossIgnorableSubsetTokens = map[string]struct{}{
+	// Articles, prepositions & conjunctions
+	"для": {}, "на": {}, "в": {}, "во": {}, "с": {}, "со": {}, "к": {}, "ко": {},
+	"по": {}, "из": {}, "от": {}, "до": {}, "за": {}, "под": {}, "над": {}, "при": {},
+	"без": {}, "о": {}, "об": {}, "и": {}, "а": {}, "но": {}, "или": {},
+	"the": {}, "of": {}, "for": {}, "on": {}, "in": {}, "at": {}, "to": {}, "by": {},
+	"and": {}, "a": {}, "an": {}, "de": {}, "du": {}, "des": {}, "la": {}, "le": {},
+	"les": {}, "el": {}, "los": {}, "las": {}, "il": {}, "der": {}, "die": {}, "das": {},
+	"di": {}, "da": {}, "van": {}, "von": {},
+	"dos": {}, "do": {}, "del": {}, "della": {}, "degli": {}, "dei": {},
+	"sur": {}, "en": {}, "au": {}, "aux": {}, "am": {}, "im": {}, "zum": {}, "zur": {},
+	"und": {}, "et": {}, "y": {}, "e": {}, "o": {},
+	// Cyrillic transliterations of those articles/prepositions (keeps 2-vs-2 toponyms symmetric:
+	// e.g. "Лос-Текес" <-> "Los Teques", "Ла-Серена" <-> "La Serena", "Канзас-Сити" <-> "Kansas City")
+	"лос": {}, "лас": {}, "ла": {}, "ле": {}, "де": {}, "дес": {}, "дю": {}, "ду": {},
+	"дус": {}, "дас": {}, "дель": {}, "ди": {}, "да": {}, "ван": {}, "фон": {}, "дер": {},
+	"сити": {},
+	// Arabic/Romance/Japanese toponymic articles, prefixes & municipal suffixes
+	"al": {}, "аль": {}, "ал": {}, "эль": {}, "эн": {}, "эр": {}, "эт": {}, "эс": {},
+	"эш": {}, "эд": {}, "ас": {}, "ар": {}, "ан": {}, "аш": {}, "ат": {}, "аз": {},
+	"shi": {}, "ku": {}, "gun": {}, "cho": {}, "machi": {},
+	"san": {}, "sao": {}, "сан": {}, "сен": {}, "сент": {}, "saint": {}, "st": {},
+	"city": {},
+	// Optional agency prefixes, sovereign tails, corporate/club/GI designators
+	"иа": {}, "иаа": {}, "рф": {},
+	"oao": {}, "zao": {}, "ooo": {}, "pao": {}, "fgup": {},
+	"jsc": {}, "ojsc": {}, "pjsc": {}, "cjsc": {}, "ad": {}, "sa": {}, "ag": {},
+	"nv": {}, "bv": {}, "ab": {}, "as": {}, "oy": {}, "npo": {}, "нпо": {},
+	"group": {}, "груп": {}, "групп": {}, "группа": {}, "holding": {}, "холдинг": {},
+	"foods": {}, "company": {}, "компания": {},
+	"fc": {}, "hc": {}, "sc": {}, "ac": {}, "bc": {}, "cf": {}, "fk": {}, "hk": {},
+	"фк": {}, "хк": {}, "пфк": {}, "мфк": {},
+	"pdo": {}, "pgi": {}, "doc": {}, "aoc": {},
+}
+
+func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOptions) []string {
+	var base, paren []string
+	if strings.IndexByte(p.Raw, '(') >= 0 {
+		base, paren = splitParenTokens(p.Raw, opts.Normalize)
+	} else {
+		base = preparedTokens(p)
+	}
+	out := make([]string, 0, len(base)+len(paren))
+	for _, t := range base {
+		if _, ign := crossIgnorableSubsetTokens[t]; ign {
+			continue
+		}
+		if isOrgSuffixContainedIn(t, otherToks) {
+			continue
+		}
+		out = append(out, t)
+	}
+	for _, t := range paren {
+		if _, ign := crossIgnorableSubsetTokens[t]; ign {
+			continue
+		}
+		if isAcronymOfTokens(t, base) || isAcronymOfTokens(t, otherToks) || isLegalQualifierToken(t) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func isOrgSuffixContainedIn(tok string, otherToks []string) bool {
+	isRole := false
+	for _, r := range orgRoleSuffixes {
+		if tok == r {
+			isRole = true
+			break
+		}
+	}
+	if !isRole {
+		return false
+	}
+	for _, o := range otherToks {
+		if len(o) > len(tok)+2 && strings.HasSuffix(o, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func maxJoinedCrossSim(ka, kb []string) float64 {
+	best := 0.0
+	for i, x := range ka {
+		if x == "" {
+			continue
+		}
+		jx := strings.ReplaceAll(x, " ", "")
+		for j, y := range kb {
+			if y == "" {
+				continue
+			}
+			jy := strings.ReplaceAll(y, " ", "")
+			s := weightedASCIIKeySim(jx, jy)
+			if i > 0 && j > 0 {
+				s *= 0.98
+			}
+			if s > best {
+				best = s
+				if best >= 1.0 {
+					return 1.0
+				}
+			}
+		}
+	}
+	return best
+}
+
+// crossSubsetCompress applies smooth monotonic per-pair compression above 0.70 when one side
+// carries extra substantive token(s) missing on the other (e.g. "California Post" vs "Калифорния",
+// "Premier" vs "Матч Премьер", "Daily Карелия" vs "Карелия", "FlyOne Armenia" vs "Армения",
+// "RT France" vs "Франция", "Telegram" vs "ЧП Сочи / Telegram"), while preserving fused/split
+// compounds ("Суши шоп" <-> "Sushishop", "Doctor Питера" <-> "doctorpiter.ru"), articles
+// ("The Independent" <-> "Индепендент"), agency prefixes ("ИА UssurMedia" <-> "UssurMedia.ru"),
+// parenthetical acronyms ("Financial Times (FT)"), and relative order among compressed scores.
+func crossSubsetCompress(pa, pb Prepared, score float64, opts MatchOptions) float64 {
+	if score <= 0.70 {
+		return score
+	}
+	if maxJoinedCrossSim(pa.CrossKeys, pb.CrossKeys) >= 0.85 {
+		return score
+	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	eaAll := filterCrossSubstantiveTokens(pa, tb, opts)
+	ebAll := filterCrossSubstantiveTokens(pb, ta, opts)
+	if len(eaAll) == 0 || len(ebAll) == 0 || len(eaAll) == len(ebAll) {
+		return score
+	}
+	// Strip exact shared tokens with multiplicity before bounding at maxResidualTokens so long
+	// inputs stay O(maxResidualTokens^2) without truncating trailing differences.
+	countsB := make(map[string]int, len(ebAll))
+	for _, t := range ebAll {
+		countsB[t]++
+	}
+	var ea, eb []string
+	for _, t := range eaAll {
+		if countsB[t] > 0 {
+			countsB[t]--
+			continue
+		}
+		ea = append(ea, t)
+	}
+	countsA := make(map[string]int, len(eaAll))
+	for _, t := range eaAll {
+		countsA[t]++
+	}
+	for _, t := range ebAll {
+		if countsA[t] > 0 {
+			countsA[t]--
+			continue
+		}
+		eb = append(eb, t)
+	}
+	if len(ea) == len(eb) {
+		return score
+	}
+	shorter, longer := ea, eb
+	if len(eb) < len(ea) {
+		shorter, longer = eb, ea
+	}
+	if len(shorter) == 0 {
+		extraRunes := 0
+		for _, lt := range longer {
+			extraRunes += utf8.RuneCountInString(lt)
+			if extraRunes >= 2 {
+				return 0.70 + 0.25*(score-0.70)
+			}
+		}
+		return score
+	}
+	// Preserve spelled-out multi-syllable Cyrillic renderings of a single Latin acronym
+	// (e.g. "BBC" <-> "Би би си").
+	if len(shorter) == 1 && len(longer) <= maxResidualTokens {
+		if _, isAcro := isShortLatinAcronymToken(shorter[0]); isAcro {
+			joinedLong := strings.Join(longer, "")
+			if HasCyrillic(joinedLong) && !HasLatin(joinedLong) && residualTokenCompat(shorter[0], joinedLong, opts) >= 0.80 {
+				return score
+			}
+		}
+	}
+	extraUnchecked := false
+	if len(longer) > maxResidualTokens {
+		for _, lt := range longer[maxResidualTokens:] {
+			if utf8.RuneCountInString(lt) >= 2 {
+				extraUnchecked = true
+				break
+			}
+		}
+		longer = longer[:maxResidualTokens]
+	}
+	if len(shorter) > maxResidualTokens {
+		shorter = shorter[:maxResidualTokens]
+	}
+	if extraUnchecked {
+		return 0.70 + 0.25*(score-0.70)
+	}
+	// Ensure at least one extra token has >= 2 runes after aligning shorter tokens 1-to-1.
+	usedL := make([]bool, len(longer))
+	for _, st := range shorter {
+		bestJ := -1
+		bestS := -1.0
+		for j, lt := range longer {
+			if usedL[j] {
+				continue
+			}
+			if s := residualTokenCompat(st, lt, opts); s > bestS {
+				bestS = s
+				bestJ = j
+			}
+		}
+		if bestJ >= 0 {
+			usedL[bestJ] = true
+		}
+	}
+	extraRunes := 0
+	for j, lt := range longer {
+		if !usedL[j] {
+			extraRunes += utf8.RuneCountInString(lt)
+		}
+	}
+	if extraRunes < 2 {
+		return score
+	}
+	return 0.70 + 0.25*(score-0.70)
+}
+
+// hasFusedCrossCompoundConflict detects 2-token vs 1-fused-token cross-script pairs that
+// match primarily on a shared trailing/leading stem while their remaining part conflicts
+// (e.g. "Gemi Trafık" vs "СитиТрафик", where "trafik"=="трафик" but "gemi" != "сити"), while
+// keeping genuine split/fused equivalents ("Doctor Питера" <-> "doctorpiter.ru", "Суши шоп" <->
+// "Sushishop") and redundant org-role prefixes ("банк Сбербанк" <-> "Sberbank") intact.
+// Callers apply smooth monotonic per-pair compression above 0.70, preserving relative order
+// among compressed scores.
+func hasFusedCrossCompoundConflict(pa, pb Prepared, opts MatchOptions) bool {
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) == len(tb) {
+		return false
+	}
+	ea := filterCrossSubstantiveTokens(pa, tb, opts)
+	eb := filterCrossSubstantiveTokens(pb, ta, opts)
+	var multi []string
+	var single string
+	switch {
+	case len(ea) == 2 && len(eb) == 1:
+		multi, single = ea, eb[0]
+	case len(eb) == 2 && len(ea) == 1:
+		multi, single = eb, ea[0]
+	default:
+		return false
+	}
+	if isOrgSuffixContainedIn(multi[0], multi) || isOrgSuffixContainedIn(multi[1], multi) {
+		return false
+	}
+	sr := []rune(single)
+	if len(sr) < 6 {
+		return false
+	}
+	bestPartMin := -1.0
+	bestSum := -1.0
+	for split := 2; split <= len(sr)-2; split++ {
+		left := string(sr[:split])
+		right := string(sr[split:])
+		s0 := residualTokenCompat(multi[0], left, opts)
+		s1 := residualTokenCompat(multi[1], right, opts)
+		if s0+s1 > bestSum {
+			bestSum = s0 + s1
+			bestPartMin = math.Min(s0, s1)
+		}
+	}
+	return bestPartMin >= 0 && bestPartMin < 0.56
+}
+
+// crossMultiWordHasResidualConflict detects multi-word cross-script pairs (without shared
+// Cyrillic prefix handled by residualTokenConflictPenalty) that share at least one strong
+// phonetically matched word (e.g. "RT France" vs "МИД Франции", "Alta Banka" vs "Альфа-банк",
+// "Лос-Анджелес Лейкерс" vs "Los Angeles Times", "Daily Карелия" vs "Daily Caller",
+// "МТС-банк" vs "Deutsche Bank", "bank.yuga.ru" vs "Инго Банк", "Taction Technology" vs
+// "Т-Технологии") while their remaining substantive tokens diverge. Callers apply smooth
+// monotonic per-pair compression above 0.68, preserving relative order among compressed scores
+// without depressing lower-scoring retrieval candidates.
+func crossMultiWordHasResidualConflict(pa, pb Prepared, opts MatchOptions) bool {
+	if !opts.EnableCrossScript {
+		return false
+	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	eaAll := filterCrossSubstantiveTokens(pa, tb, opts)
+	ebAll := filterCrossSubstantiveTokens(pb, ta, opts)
+	if len(eaAll) < 2 || len(ebAll) < 2 {
+		return false
+	}
+	// Strip exact shared tokens first so long shared prefixes never truncate trailing differences.
+	hasStrongShared := false
+	var ea, eb []string
+	for _, t := range eaAll {
+		if containsToken(ebAll, t) {
+			hasStrongShared = true
+			continue
+		}
+		ea = append(ea, t)
+	}
+	for _, t := range ebAll {
+		if containsToken(eaAll, t) {
+			continue
+		}
+		eb = append(eb, t)
+	}
+	if len(ea) == 0 || len(eb) == 0 {
+		return false
+	}
+	if len(ea) > maxResidualTokens {
+		ea = ea[:maxResidualTokens]
+	}
+	if len(eb) > maxResidualTokens {
+		eb = eb[:maxResidualTokens]
+	}
+	var cands []residualPair
+	for i, a := range ea {
+		for j, b := range eb {
+			s := residualTokenCompat(a, b, opts)
+			if s >= 0.72 {
+				hasStrongShared = true
+			}
+			if s >= 0.66 {
+				lo, hi := a, b
+				if hi < lo {
+					lo, hi = hi, lo
+				}
+				cands = append(cands, residualPair{i: i, j: j, sim: s, lo: lo, hi: hi})
+			}
+		}
+	}
+	if !hasStrongShared {
+		return false
+	}
+	if len(cands) > 1 {
+		sort.Slice(cands, func(x, y int) bool {
+			if cands[x].sim != cands[y].sim {
+				return cands[x].sim > cands[y].sim
+			}
+			if cands[x].lo != cands[y].lo {
+				return cands[x].lo < cands[y].lo
+			}
+			return cands[x].hi < cands[y].hi
+		})
+	}
+	usedA := make([]bool, len(ea))
+	usedB := make([]bool, len(eb))
+	for _, p := range cands {
+		if usedA[p.i] || usedB[p.j] {
+			continue
+		}
+		usedA[p.i] = true
+		usedB[p.j] = true
+	}
+	var remA, remB []string
+	for i, a := range ea {
+		if !usedA[i] {
+			remA = append(remA, a)
+		}
+	}
+	for j, b := range eb {
+		if !usedB[j] {
+			remB = append(remB, b)
+		}
+	}
+	if len(remA) == 0 || len(remB) == 0 {
+		return false
+	}
+	return residualTokenCompat(strings.Join(remA, ""), strings.Join(remB, ""), opts) < 0.66
+}
+
 // residualTokenConflictPenalty penalizes multi-word pairs (both same-script and mixed/cross-script)
 // that share a category/brand prefix while their remaining brand/model tokens are completely
-// unrelated (e.g. "Чехол для смартфона POCO" vs "Чехол для смартфона Nike" or "... Найк",
-// "Аэрогриль DEMIAND Duos" vs "Аэрогриль Demiand Sanders", "Xiaomi Dual Zone" vs "Smart",
-// "SHOCK G-Shock" vs "Souvenirclock"), while preserving cross-script brand equivalents
-// ("Чехол для смартфона POCO" <-> "... Поко"), pure-Cyrillic rewordings ("Почта Греции" <->
-// "Греческая почта"), typos, inflections ("смартфона" <-> "смартфон"), joined spellings
-// ("Dual Zone" <-> "DualZone"), and prefix abbreviations.
-//
-// Each residual token pair compatibility is computed at most once (bounded to maxResidualTokens
-// per side) and matched in descending similarity order with symmetric tie-breaking.
+// unrelated (e.g. "Чехол для смартфона POCO" vs "Nike", "Главное управление МЧС России" vs
+// "МВД России"), while preserving cross-script equivalents, pure-Cyrillic rewordings, typos,
+// inflections, joined spellings, and prefix abbreviations.
 func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair bool) float64 {
 	ta, tb := preparedTokens(pa), preparedTokens(pb)
 	if len(ta) < 2 || len(tb) < 2 {
 		return 0.0
 	}
 	bothProductCat := hasProductCategoryRole(pa.RoleTokens) && hasProductCategoryRole(pb.RoleTokens)
-	if !crossPair && !bothProductCat && (!pa.HasLat || !pb.HasLat) {
-		return 0.0
-	}
+	bothHaveLat := pa.HasLat && pb.HasLat
 	var diffAStack, diffBStack [16]string
 	diffA := diffAStack[:0]
 	diffB := diffBStack[:0]
@@ -1564,16 +2249,24 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 		if crossPair {
 			return sharedHasCyr && (sliceHasLatin(remA) || sliceHasLatin(remB))
 		}
-		return sliceHasLatin(remA) && sliceHasLatin(remB)
+		return bothHaveLat && sliceHasLatin(remA) && sliceHasLatin(remB)
 	}
 
 	if len(diffA) == 1 && len(diffB) == 1 {
+		if !crossPair && isDistinctAcronymToken(diffA[0], pa.Raw) && isDistinctAcronymToken(diffB[0], pb.Raw) &&
+			WeightedDamerau(diffA[0], diffB[0], opts.Weights) < 0.60 {
+			return 0.30
+		}
 		if !appliesTo(diffA, diffB) {
 			return 0.0
 		}
 		if residualTokenCompat(diffA[0], diffB[0], opts) < 0.48 {
 			return 0.35
 		}
+		return 0.0
+	}
+
+	if !crossPair && !bothProductCat && !bothHaveLat {
 		return 0.0
 	}
 
@@ -1630,6 +2323,11 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 	}
 	if len(remA) == 0 || len(remB) == 0 {
 		return 0.0
+	}
+	if len(remA) == 1 && len(remB) == 1 &&
+		isDistinctAcronymToken(remA[0], pa.Raw) && isDistinctAcronymToken(remB[0], pb.Raw) &&
+		WeightedDamerau(remA[0], remB[0], opts.Weights) < 0.60 {
+		return 0.30
 	}
 	if !appliesTo(remA, remB) {
 		return 0.0
@@ -2694,18 +3392,177 @@ func spelledAcronymVoicingPenalty(pa, pb Prepared) float64 {
 	return 0.0
 }
 
+type stopFeature struct {
+	cls       byte
+	voiced    bool
+	preVowel  bool
+	preSonor  bool
+}
+
+func extractLatStopFeatures(tok string) []stopFeature {
+	rs := []rune(tok)
+	n := len(rs)
+	var out []stopFeature
+	for i := 0; i < n; i++ {
+		if i+1 == n {
+			break // ignore word-final stop (devoicing in Russian loanwords: Ford <-> Форт)
+		}
+		r := rs[i]
+		nextIdx := i + 1
+		if r == 'c' && i+1 < n && rs[i+1] == 'h' {
+			if i+2 >= n {
+				break
+			}
+			nr := rs[i+2]
+			out = append(out, stopFeature{cls: 'K', voiced: false, preVowel: isLatVowel(nr), preSonor: isVoicedInitialContext(nr)})
+			i++
+			continue
+		}
+		var cls byte
+		var voiced bool
+		switch r {
+		case 'b':
+			cls, voiced = 'P', true
+		case 'p':
+			if rs[nextIdx] == 'h' {
+				i++
+				continue
+			}
+			cls, voiced = 'P', false
+		case 'd':
+			cls, voiced = 'T', true
+		case 't':
+			cls, voiced = 'T', false
+		case 'g':
+			if isFrontVowel(rs[nextIdx]) {
+				continue
+			}
+			cls, voiced = 'K', true
+		case 'k', 'q':
+			cls, voiced = 'K', false
+		case 'c':
+			if isFrontVowel(rs[nextIdx]) {
+				continue
+			}
+			cls, voiced = 'K', false
+		default:
+			continue
+		}
+		if len(out) > 0 && out[len(out)-1].cls == cls && rs[i-1] == r {
+			continue // skip geminate second char
+		}
+		nr := rs[nextIdx]
+		out = append(out, stopFeature{cls: cls, voiced: voiced, preVowel: isLatVowel(nr), preSonor: isVoicedInitialContext(nr)})
+	}
+	return out
+}
+
+func extractCyrStopFeatures(tok string) []stopFeature {
+	rs := []rune(tok)
+	n := len(rs)
+	var out []stopFeature
+	for i := 0; i < n; i++ {
+		if i+1 == n {
+			break
+		}
+		r := rs[i]
+		var cls byte
+		var voiced bool
+		switch r {
+		case 'б':
+			cls, voiced = 'P', true
+		case 'п':
+			cls, voiced = 'P', false
+		case 'д':
+			if rs[i+1] == 'ж' || rs[i+1] == 'з' || rs[i+1] == 'ц' {
+				i++
+				continue
+			}
+			cls, voiced = 'T', true
+		case 'т':
+			if rs[i+1] == 'ч' {
+				i++
+				continue
+			}
+			cls, voiced = 'T', false
+		case 'г':
+			cls, voiced = 'K', true
+		case 'к':
+			cls, voiced = 'K', false
+		default:
+			continue
+		}
+		if len(out) > 0 && out[len(out)-1].cls == cls && rs[i-1] == r {
+			continue
+		}
+		nr := rs[i+1]
+		out = append(out, stopFeature{cls: cls, voiced: voiced, preVowel: isCyrVowel(nr), preSonor: isVoicedInitialContext(nr)})
+	}
+	return out
+}
+
+// shortCrossStopVoicingConflict catches non-final hard-stop voicing reversals on very short
+// single-word EN<->RU pairs (<= 5 runes, e.g. "ECHL" vs "ИГИЛ" ch!=г, "CBOS" vs "КПСС" b!=п),
+// while allowing final devoicing ("Ford" <-> "Форт") and spelled Latin acronyms.
+func shortCrossStopVoicingConflict(pa, pb Prepared) bool {
+	if max(pa.RuneLen, pb.RuneLen) > 5 {
+		return false
+	}
+	var lat, cyr string
+	if pa.HasLat && !pa.HasCyr && pb.HasCyr && !pb.HasLat {
+		lat, cyr = pa.Norm, pb.Norm
+	} else if pb.HasLat && !pb.HasCyr && pa.HasCyr && !pa.HasLat {
+		lat, cyr = pb.Norm, pa.Norm
+	} else {
+		return false
+	}
+	if rs, ok := isShortLatinAcronymToken(lat); ok {
+		if used, _ := spelledAcronymCompare(lat, rs, cyr); used {
+			return false
+		}
+	}
+	ls := extractLatStopFeatures(lat)
+	cs := extractCyrStopFeatures(cyr)
+	if len(ls) == 0 || len(ls) != len(cs) {
+		return false
+	}
+	for i := range ls {
+		if ls[i].cls != cs[i].cls {
+			return false
+		}
+	}
+	for i := range ls {
+		if ls[i].voiced == cs[i].voiced {
+			continue
+		}
+		// Voiced Latin stop directly before vowel disagrees with voiceless Cyrillic stop ("CBOS" vs "КПСС"),
+		// or voiceless Latin stop/ch before vowel/sonorant disagrees with voiced Cyrillic stop before vowel/sonorant ("ECHL" vs "ИГИЛ").
+		if (ls[i].voiced && ls[i].preVowel && !cs[i].voiced) ||
+			(!ls[i].voiced && ls[i].preSonor && cs[i].voiced && cs[i].preSonor) {
+			return true
+		}
+	}
+	return false
+}
+
 // preparedCrossShortEntityPenalty guards single-word EN<->RU pairs against false phonetic
 // collapses caused by:
-//  1. conflicting initial obstruent voicing before a vowel/sonorant ("Дайсон" vs "Tyson"),
+//  1. conflicting initial obstruent voicing before a vowel/sonorant ("Дайсон" vs "Tyson",
+//     "FEELZ" vs "Велес" while keeping German "Volkswagen" <-> "Фольксваген"),
 //  2. missing/added or incompatible word-initial phoneme ("Smartavia" vs "Мордовия",
 //     "ChatGPT" vs "ОДКБ", "NOAA" vs "ЯНАО", "Lada" vs "НАТО"),
-//  3. differing consonant skeletons on very short (<= 5 runes) cross-script words
-//     ("Metro" vs "Метео", "Kyodo" vs "Катар", "NASA" vs "НАТО").
+//  3. extreme length disparity on tiny tokens ("ICEYE" vs "Из.ru", preserving "LG" <-> "элджи"),
+//  4. non-final hard-stop voicing reversals on very short words ("ECHL" vs "ИГИЛ", "CBOS" vs "КПСС"),
+//  5. differing consonant skeletons across short (<= 5), medium (6..8, e.g. "BluRadio" vs "Бурятия",
+//     "Antara" vs "Анталья", "Levita" vs "Ливия", "Parade" vs "Париж", "Tefal" vs "Тайвань",
+//     "Stampa" vs "Стамбул", "SOUTHCOM" vs "Следком", "BBCNews" vs "ПГНИУ"), and long (>= 9,
+//     e.g. "crossover" vs "кроссовки", "progoroduhta" vs "прокуратура") cross-script words.
 func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 	if !pa.SingleWord || !pb.SingleWord {
 		return 0.0
 	}
 	pen := 0.0
+	minL := min(pa.RuneLen, pb.RuneLen)
 	maxL := max(pa.RuneLen, pb.RuneLen)
 	if maxL <= 7 {
 		ca, va, oka := initialObstruentClass(pa.FirstRune)
@@ -2717,6 +3574,15 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 				pen = math.Max(pen, 0.25)
 			}
 		}
+		// Guard f <-> в and w <-> ф before vowels/sonorants ("FEELZ" != "Велес") without penalizing
+		// German initial v -> ф ("Volkswagen" <-> "Фольксваген", "Vogel" <-> "Фогель").
+		fvConflict := (pa.FirstRune == 'f' && pb.FirstRune == 'в') ||
+			(pb.FirstRune == 'f' && pa.FirstRune == 'в') ||
+			(pa.FirstRune == 'w' && pb.FirstRune == 'ф') ||
+			(pb.FirstRune == 'w' && pa.FirstRune == 'ф')
+		if fvConflict && isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
+			pen = math.Max(pen, 0.25)
+		}
 		if maxL <= 5 {
 			// Guard short spelled Latin g/j acronyms ("gt" -> CITI) against colliding with
 			// Cyrillic words starting with plain с/з ("сити" -> SITI).
@@ -2724,6 +3590,31 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 				((pb.FirstRune == 'g' || pb.FirstRune == 'j') && (pa.FirstRune == 'с' || pa.FirstRune == 'з'))
 			if gVsS {
 				pen = math.Max(pen, 0.22)
+			}
+			// Guard extreme length mismatch on very short non-acronym words ("ICEYE" vs "из"),
+			// preserving spelled acronyms ("LG" <-> "элджи", "DJ" <-> "диджей").
+			if minL <= 2 && maxL >= 5 {
+				shortTok := pa.Norm
+				if pb.RuneLen < pa.RuneLen {
+					shortTok = pb.Norm
+				}
+				if _, isAcro := isShortLatinAcronymToken(shortTok); !isAcro {
+					pen = math.Max(pen, 0.22)
+				}
+			}
+			if shortCrossStopVoicingConflict(pa, pb) {
+				pen = math.Max(pen, 0.22)
+			}
+			// Guard short Latin words with silent final '-e' (no '-ia/-io/-ie/-y') against Russian
+			// '-ия/-ие' nouns when matched only via secondary final-e expansion ("Mere" != "мэрия").
+			silentEvsIa := func(lat, cyr string) bool {
+				return len(lat) >= 4 && strings.HasSuffix(lat, "e") &&
+					!strings.HasSuffix(lat, "ie") && !strings.HasSuffix(lat, "ye") &&
+					(strings.HasSuffix(cyr, "ия") || strings.HasSuffix(cyr, "ие"))
+			}
+			if (pa.HasLat && !pa.HasCyr && pb.HasCyr && !pb.HasLat && silentEvsIa(pa.Norm, pb.Norm)) ||
+				(pb.HasLat && !pb.HasCyr && pa.HasCyr && !pa.HasLat && silentEvsIa(pb.Norm, pa.Norm)) {
+				pen = math.Max(pen, 0.16)
 			}
 		}
 	}
@@ -2780,9 +3671,11 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 			}
 		} else if maxL >= 9 {
 			// Guard long vowel-rich single words (e.g. glued domains like "progoroduhta" vs
-			// "прокуратура") where shared vowels dilute multiple hard consonant mismatches.
+			// "прокуратура", or "crossover" KRSFR vs "кроссовки" KRSFK) where shared vowels
+			// dilute hard consonant mismatches.
 			checkedLongCons := false
 			bestConsSim := 0.0
+			bestMaxCons := 0
 			for _, ka := range pa.CrossKeys {
 				if ka == "" || !isASCIIString(ka) {
 					continue
@@ -2796,21 +3689,110 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 						continue
 					}
 					cb := stripCrossKeyVowels(kb)
-					if len(cb) < 5 || max(len(ca), len(cb)) < 6 {
+					if len(cb) < 5 {
 						continue
 					}
 					checkedLongCons = true
-					if s := weightedASCIIKeySim(ca, cb); s > bestConsSim {
+					s := weightedASCIIKeySim(ca, cb)
+					mc := max(len(ca), len(cb))
+					if s > bestConsSim || (s == bestConsSim && mc > bestMaxCons) {
 						bestConsSim = s
+						bestMaxCons = mc
 					}
 				}
 			}
-			if checkedLongCons && bestConsSim < 0.75 {
-				pen = math.Max(pen, 0.15)
+			if checkedLongCons {
+				if bestMaxCons >= 6 && bestConsSim < 0.75 {
+					pen = math.Max(pen, 0.15)
+				} else if bestMaxCons == 5 && bestConsSim < 0.81 {
+					pen = math.Max(pen, 0.12)
+				}
 			}
 		}
 	}
 	return pen
+}
+
+// crossMediumConsonantCompress smoothly compresses medium-length (6..8 runes) single-word
+// cross-script scores above 0.74 when their consonant skeletons diverge ("BluRadio" PLRT vs
+// "Бурятия" PRT, "Esquire" SKFR vs "Искра" SKR, "Antara" NTR vs "Анталья" NTL, "Levita" LFT vs
+// "Ливия" LF, "Parade" PRT vs "Париж" PRZ, "Tefal" TFL vs "Тайвань" TFN, "Stampa" STMP vs
+// "Стамбул" STMPL, "SOUTHCOM" STKM vs "Следком" SLTKM, "BBCNews" PKNS vs "ПГНИУ" PKN), without
+// depressing genuine French silent-ending brand matches ("Peugeot" <-> "пежо", "Renault" <-> "рено")
+// or 6+ consonant typos ("Grundfos" <-> "грюнфос").
+func crossMediumConsonantCompress(pa, pb Prepared, score float64) float64 {
+	if score <= 0.74 || !pa.SingleWord || !pb.SingleWord {
+		return score
+	}
+	maxL := max(pa.RuneLen, pb.RuneLen)
+	if maxL < 6 || maxL > 8 || len(pa.CrossKeys) == 0 || len(pb.CrossKeys) == 0 {
+		return score
+	}
+	checked := false
+	bestConsSim := 0.0
+	bestMaxCons := 0
+	for _, ka := range pa.CrossKeys {
+		if ka == "" || !isASCIIString(ka) {
+			continue
+		}
+		ca := stripCrossKeyVowels(ka)
+		if len(ca) < 2 {
+			continue
+		}
+		for _, kb := range pb.CrossKeys {
+			if kb == "" || !isASCIIString(kb) {
+				continue
+			}
+			cb := stripCrossKeyVowels(kb)
+			if len(cb) < 2 {
+				continue
+			}
+			checked = true
+			s := weightedASCIIKeySim(ca, cb)
+			mc := max(len(ca), len(cb))
+			if s > bestConsSim || (s == bestConsSim && mc > bestMaxCons) {
+				bestConsSim = s
+				bestMaxCons = mc
+			}
+		}
+	}
+	if !checked {
+		return score
+	}
+	if bestConsSim < 0.72 || (bestConsSim <= 0.805 && hasAlignedStopVoicingMismatch(pa, pb)) {
+		return 0.74 + 0.25*(score-0.74)
+	}
+	return score
+}
+
+// hasAlignedStopVoicingMismatch reports whether a cross-script single-word pair shares the
+// exact same sequence of non-final hard-stop places of articulation (P/T/K) with at least one
+// voicing reversal (e.g. "BluRadio" d!=т "Бурятия", "BBCNews" b!=п/c!=г "ПГНИУ",
+// "Stampa" p!=б "Стамбул", "SOUTHCOM" t!=д "Следком").
+func hasAlignedStopVoicingMismatch(pa, pb Prepared) bool {
+	var lat, cyr string
+	if pa.HasLat && !pa.HasCyr && pb.HasCyr && !pb.HasLat {
+		lat, cyr = pa.Norm, pb.Norm
+	} else if pb.HasLat && !pb.HasCyr && pa.HasCyr && !pa.HasLat {
+		lat, cyr = pb.Norm, pa.Norm
+	} else {
+		return false
+	}
+	ls := extractLatStopFeatures(lat)
+	cs := extractCyrStopFeatures(cyr)
+	if len(ls) == 0 || len(ls) != len(cs) {
+		return false
+	}
+	mismatch := false
+	for i := range ls {
+		if ls[i].cls != cs[i].cls {
+			return false
+		}
+		if ls[i].voiced != cs[i].voiced {
+			mismatch = true
+		}
+	}
+	return mismatch
 }
 
 func preparedShortEntityPenalty(pa, pb Prepared, phoneticSim float64) float64 {

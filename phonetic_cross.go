@@ -657,8 +657,13 @@ func crossLatinToken(tok string) []string {
 				i++
 				continue
 			case "qu":
-				// German/Latin Husqvarna/Liqui -> KF; French/Spanish -> K
-				addOpts("KF", "K")
+				// English "-quire" (Esquire, Squire, Acquire, Require) is always /kw/ (KF).
+				// German/Latin Husqvarna/Liqui -> KF; French/Spanish -> K.
+				if i+4 < n && rs[i+2] == 'i' && rs[i+3] == 'r' && rs[i+4] == 'e' {
+					addOpts("KF")
+				} else {
+					addOpts("KF", "K")
+				}
 				i++
 				continue
 			case "wh":
@@ -796,11 +801,16 @@ func crossLatinToken(tok string) []string {
 				i++
 				continue
 			case "er":
-				// French final "-er" (Rocher -> Роше, Garnier -> Гарньер)
+				// French silent final "-er" occurs in Russian transcription after -i/-y/-g/-ch
+				// (Garnier -> Гарнье, Cartier -> Картье, Rocher -> Роше, Roger -> Роже, Berger -> Берже),
+				// not in English "-over/-aver/-ever/-iver/-ter/-der/-ser/-ker" (crossover, driver, server).
 				if i+2 == n && n >= 5 {
-					addOpts("IR", "I")
-					i++
-					continue
+					prev := rs[i-1]
+					if prev == 'i' || prev == 'y' || prev == 'g' || (prev == 'h' && i >= 2 && rs[i-2] == 'c') {
+						addOpts("IR", "I")
+						i++
+						continue
+					}
 				}
 			}
 		}

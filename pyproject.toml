@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rufuzzy"
-version = "0.5.1"
+version = "0.5.2"
 description = "Быстрый движок русской и кросс-языковой (EN↔RU) фонетики и индексного нечёткого поиска сущностей на Go с нативными Python-биндингами (0 зависимостей) — экосистема rulemma.ru"
 dynamic = ["readme"]
 license = "MIT"

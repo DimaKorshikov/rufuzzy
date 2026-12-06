@@ -141,6 +141,13 @@ func hasAnyGuardHint(tokens []string) bool {
 		if len(t) == 1 && t[0] >= 'a' && t[0] <= 'z' {
 			return true
 		}
+		if len(t) == 2 && t[0] >= 'a' && t[0] <= 'z' && t[1] >= 'a' && t[1] <= 'z' &&
+			!isLatVowel(rune(t[0])) && !isLatVowel(rune(t[1])) {
+			return true
+		}
+		if _, ok := productAudienceTokens[t]; ok {
+			return true
+		}
 		if _, ok := distinctRoleTokens[t]; ok {
 			return true
 		}

@@ -67,6 +67,7 @@ var legalSuffixes = map[string]struct{}{
 	"corp": {}, "corporation": {}, "gmbh": {}, "company": {},
 	"sas": {}, "sarl": {}, "spa": {}, "srl": {}, "oyj": {},
 	"asa": {}, "plc": {}, "llp": {}, "kgaa": {}, "ohg": {}, "pte": {},
+	"fzco": {}, "fze": {},
 }
 
 // trailingLegalSuffixes contains short 2-letter corporate forms that may collide with units
@@ -268,6 +269,33 @@ func isDirectHyphen(r rune) bool {
 	}
 }
 
+// nfdComposeMap recomposes NFD (base letter + combining Mn mark) into the canonical NFC
+// precomposed rune for all Latin/Cyrillic characters with phonetic or diacritic handling,
+// keeping NFC and NFD inputs identical while eliding standalone stress marks (e.g. U+0301 on Russian vowels).
+var nfdComposeMap = map[[2]rune]rune{
+	{'a', '\u0300'}: 'à', {'e', '\u0300'}: 'è', {'i', '\u0300'}: 'ì', {'o', '\u0300'}: 'ò', {'u', '\u0300'}: 'ù',
+	{'a', '\u0301'}: 'á', {'c', '\u0301'}: 'ć', {'e', '\u0301'}: 'é', {'i', '\u0301'}: 'í', {'l', '\u0301'}: 'ĺ',
+	{'n', '\u0301'}: 'ń', {'o', '\u0301'}: 'ó', {'r', '\u0301'}: 'ŕ', {'s', '\u0301'}: 'ś', {'u', '\u0301'}: 'ú',
+	{'y', '\u0301'}: 'ý', {'z', '\u0301'}: 'ź',
+	{'a', '\u0302'}: 'â', {'c', '\u0302'}: 'ĉ', {'e', '\u0302'}: 'ê', {'g', '\u0302'}: 'ĝ', {'i', '\u0302'}: 'î',
+	{'o', '\u0302'}: 'ô', {'s', '\u0302'}: 'ŝ', {'u', '\u0302'}: 'û',
+	{'a', '\u0303'}: 'ã', {'i', '\u0303'}: 'ĩ', {'n', '\u0303'}: 'ñ', {'o', '\u0303'}: 'õ', {'u', '\u0303'}: 'ũ',
+	{'a', '\u0304'}: 'ā', {'e', '\u0304'}: 'ē', {'i', '\u0304'}: 'ī', {'o', '\u0304'}: 'ō', {'u', '\u0304'}: 'ū',
+	{'a', '\u0306'}: 'ă', {'e', '\u0306'}: 'ĕ', {'g', '\u0306'}: 'ğ', {'i', '\u0306'}: 'ĭ', {'o', '\u0306'}: 'ŏ',
+	{'u', '\u0306'}: 'ŭ', {'и', '\u0306'}: 'й',
+	{'c', '\u0307'}: 'ċ', {'e', '\u0307'}: 'ė', {'g', '\u0307'}: 'ġ', {'z', '\u0307'}: 'ż',
+	{'a', '\u0308'}: 'ä', {'e', '\u0308'}: 'ë', {'i', '\u0308'}: 'ï', {'o', '\u0308'}: 'ö', {'u', '\u0308'}: 'ü',
+	{'y', '\u0308'}: 'ÿ', {'е', '\u0308'}: 'ё',
+	{'a', '\u030a'}: 'å', {'u', '\u030a'}: 'ů',
+	{'o', '\u030b'}: 'ő', {'u', '\u030b'}: 'ű',
+	{'c', '\u030c'}: 'č', {'d', '\u030c'}: 'ď', {'e', '\u030c'}: 'ě', {'l', '\u030c'}: 'ľ', {'n', '\u030c'}: 'ň',
+	{'r', '\u030c'}: 'ř', {'s', '\u030c'}: 'š', {'t', '\u030c'}: 'ť', {'z', '\u030c'}: 'ž',
+	{'s', '\u0326'}: 'ș', {'t', '\u0326'}: 'ț',
+	{'c', '\u0327'}: 'ç', {'g', '\u0327'}: 'ģ', {'l', '\u0327'}: 'ļ', {'n', '\u0327'}: 'ņ', {'r', '\u0327'}: 'ŗ',
+	{'s', '\u0327'}: 'ş', {'t', '\u0327'}: 'ţ',
+	{'a', '\u0328'}: 'ą', {'e', '\u0328'}: 'ę', {'i', '\u0328'}: 'į', {'u', '\u0328'}: 'ų',
+}
+
 // splitRawTokens splits s into alphanumeric tokens while preserving inner slashes/dots
 // in numeric dimensions/specs (e.g., "205/55", "2.0") and brand abbreviations ("м.видео").
 func splitRawTokens(s string, stripDomains bool) []string {
@@ -330,6 +358,19 @@ func splitRawTokensWithHyphen(s string, stripDomains bool) ([]string, []bool) {
 				curHyphenBefore = justFlushed && sepCount == 1 && sepHyphen
 			}
 			cur = append(cur, r)
+			continue
+		}
+		// Recompose NFD combining marks (unicode.Mn) into precomposed NFC letters so phonetically
+		// significant diacritics ("C\u030Capek" == "Čapek", "S\u030Ckoda" == "Škoda", "и\u0306" == "й")
+		// match NFC identically, while standalone stress marks ("Кристиа\u0301н") do not split tokens.
+		if unicode.Is(unicode.Mn, r) && len(cur) > 0 && unicode.IsLetter(cur[len(cur)-1]) {
+			prev := cur[len(cur)-1]
+			if comp, ok := nfdComposeMap[[2]rune{unicode.ToLower(prev), r}]; ok {
+				if unicode.IsUpper(prev) {
+					comp = unicode.ToUpper(comp)
+				}
+				cur[len(cur)-1] = comp
+			}
 			continue
 		}
 		// Preserve apostrophe inside brand names ("L'Oréal", "De'Longhi") by eliding it
@@ -544,6 +585,39 @@ func stripLegalTokensWithHyphenFold(toks []string, hyphs []bool, foldLegal bool)
 	curH := make([]bool, len(hyphs))
 	copy(curH, hyphs)
 
+	// 0. Strip compound Free-Zone corporate forms ("FZ-LLC", "FZ-CO", "FZ CO") before trailing
+	// stripping removes "co" alone, leaving model tokens like "Yamaha FZ" and bare "FZ-CO" intact.
+	if len(cur) > 2 {
+		filtered := make([]string, 0, len(cur))
+		filteredH := make([]bool, 0, len(cur))
+		droppedPrev := false
+		for i := 0; i < len(cur); i++ {
+			if i+1 < len(cur) && legalKey(cur[i]) == "fz" {
+				nextK := legalKey(cur[i+1])
+				if nextK == "llc" || nextK == "co" {
+					droppedPrev = true
+					i++
+					continue
+				}
+			}
+			hb := curH[i] && !droppedPrev && len(filtered) > 0
+			filtered = append(filtered, cur[i])
+			filteredH = append(filteredH, hb)
+			droppedPrev = false
+		}
+		hasAlpha := false
+		for _, t := range filtered {
+			if tokenHasLetter(t) {
+				hasAlpha = true
+				break
+			}
+		}
+		if hasAlpha && len(filtered) < len(cur) {
+			cur = filtered
+			curH = filteredH
+		}
+	}
+
 	// 1. Iteratively strip trailing ambiguous 2-letter legal forms (e.g. "Bosch GmbH & Co. KG",
 	// "Siemens AG") only when preceded by a non-numeric token and an alphabetic token remains.
 	for len(cur) > 1 {
@@ -575,7 +649,8 @@ func stripLegalTokensWithHyphenFold(toks []string, hyphs []bool, foldLegal bool)
 		filteredH := make([]bool, 0, len(cur))
 		droppedPrev := false
 		for i, tok := range cur {
-			if _, isLegal := legalSuffixes[legalKey(tok)]; !isLegal {
+			_, isLegal := legalSuffixes[legalKey(tok)]
+			if !isLegal {
 				hb := curH[i] && !droppedPrev && len(filtered) > 0
 				filtered = append(filtered, tok)
 				filteredH = append(filteredH, hb)
