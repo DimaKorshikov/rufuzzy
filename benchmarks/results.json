@@ -1,14 +1,14 @@
 {
-  "stage": "Go-ядро, байтовый индекс и Python ctypes 0.5.2 (качество + масштабирование 10k/50k/200k)",
+  "stage": "Go-ядро, байтовый индекс и Python ctypes 0.5.3 (качество + масштабирование 10k/50k/200k)",
   "input_sha256": {
-    "golden_pairs.tsv": "8f49032a1f39d5b7294b0a8a6379d1f3b80b99ec65c68e4fbaf9ef229020f2c0",
+    "golden_pairs.tsv": "31fc422ddbdc5df83bedffb6a4cf0493f5410e237a11b209c32912168720fd20",
     "wikidata_test_pairs.tsv": "63aedf4e39459a571a9f5c88acebaf0c7d814b5ec706af9a5f4b8098a7be9969",
     "wikidata_test_hard_negatives.tsv": "b8dfc20d9997eceb70601e318bf48a0602ecf2c0b2a87e510c2b25416d1a4c97",
     "yandex_geo_orgs_200k.txt": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1"
   },
-  "date": "2026-12-06",
-  "quality_date": "2026-12-06",
-  "scaling_date": "2026-12-06",
+  "date": "2026-12-07",
+  "quality_date": "2026-12-07",
+  "scaling_date": "2026-12-07",
   "env": {
     "platform": "Linux x86_64",
     "cpu_count": 32,
@@ -49,12 +49,12 @@
   "quality": [
     {
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
+        "pos_n": 351,
+        "neg_n": 135,
         "roc_auc": 0.9988,
         "fp_at_080": 0,
         "fpr_at_080": 0,
-        "fpr_at_070": 18.6,
+        "fpr_at_070": 17.8,
         "best": {
           "f1": 99.4,
           "threshold": 0.79,
@@ -64,11 +64,11 @@
         }
       },
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 20.499,
+        "corpus_size": 517,
+        "build_ms": 12.326,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 98.8,
             "recall_at_5": 100,
             "recall_at_10": 100,
@@ -82,11 +82,11 @@
             "mrr": 0.982
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 90.5,
+            "n": 43,
+            "recall_at_1": 90.7,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.952
+            "mrr": 0.953
           },
           "phonetic_ru": {
             "n": 49,
@@ -96,15 +96,15 @@
             "mrr": 1
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 97.3,
+            "n": 38,
+            "recall_at_1": 97.4,
             "recall_at_5": 100,
             "recall_at_10": 100,
-            "mrr": 0.986
+            "mrr": 0.987
           }
         },
         "overall": {
-          "n": 348,
+          "n": 351,
           "recall_at_1": 97.4,
           "recall_at_5": 100,
           "recall_at_10": 100,
@@ -120,15 +120,15 @@
           "index_r5": 99.1
         },
         "wikidata_en_to_ru": {
-          "index_r1": 85.8,
+          "index_r1": 85.9,
           "index_r5": 91.1,
           "n": 1748
         },
         "wikidata_ru_to_en": {
           "brute_r1": 84.7,
-          "brute_r5": 91.5,
-          "delta_pp": 0.2,
-          "index_r1": 85,
+          "brute_r5": 91.7,
+          "delta_pp": -0.1,
+          "index_r1": 84.8,
           "index_r5": 91.6,
           "n": 1748
         },
@@ -142,7 +142,7 @@
       "indexed": true,
       "key": "rufuzzy_v01",
       "license": "MIT",
-      "model": "rufuzzy 0.5.2 (Go stdlib)",
+      "model": "rufuzzy 0.5.3 (Go stdlib)",
       "type": "Индекс на байтовых аренах + фонетика EN↔RU + взвешенный Damerau (Go, MIT)",
       "wikidata_test": {
         "cross_by_kind": {
@@ -172,21 +172,21 @@
             "recall_at_1": 63.1,
             "recall_at_5": 75.7,
             "recall_at_10": 79.6,
-            "mrr": 0.685
+            "mrr": 0.686
           },
           "enterprise": {
             "n": 206,
-            "recall_at_1": 67,
-            "recall_at_5": 78.2,
+            "recall_at_1": 67.5,
+            "recall_at_5": 79.1,
             "recall_at_10": 83,
-            "mrr": 0.719
+            "mrr": 0.722
           },
           "trademark": {
             "n": 151,
             "recall_at_1": 82.1,
-            "recall_at_5": 86.8,
+            "recall_at_5": 88.1,
             "recall_at_10": 90.7,
-            "mrr": 0.842
+            "mrr": 0.845
           }
         },
         "cross_en_ru": {
@@ -195,20 +195,20 @@
           "n": 1748,
           "recall_at_1": 84.7,
           "recall_at_10": 93.7,
-          "recall_at_5": 91.5
+          "recall_at_5": 91.7
         },
         "pairwise": {
           "pos_n": 400,
           "neg_n": 400,
-          "roc_auc": 0.9041,
+          "roc_auc": 0.9038,
           "fp_at_080": 16,
           "fpr_at_080": 4,
           "fpr_at_070": 25.3,
           "best": {
-            "f1": 87,
+            "f1": 86.9,
             "threshold": 0.83,
             "precision": 97.2,
-            "recall": 78.8,
+            "recall": 78.5,
             "fpr": 2.3
           }
         },
@@ -230,15 +230,15 @@
       "license": "MIT + ISC",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 7.68,
+        "corpus_size": 517,
+        "build_ms": 14.0,
         "slices": {
           "cross_script": {
-            "n": 163,
-            "recall_at_1": 82.8,
+            "n": 164,
+            "recall_at_1": 82.9,
             "recall_at_5": 93.3,
-            "recall_at_10": 96.9,
-            "mrr": 0.882
+            "recall_at_10": 97.0,
+            "mrr": 0.883
           },
           "exact_typo_ru": {
             "n": 57,
@@ -248,11 +248,11 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 88.1,
+            "n": 43,
+            "recall_at_1": 76.7,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.94
+            "mrr": 0.88
           },
           "phonetic_ru": {
             "n": 49,
@@ -262,38 +262,38 @@
             "mrr": 0.973
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
+            "n": 38,
+            "recall_at_1": 76.3,
             "recall_at_5": 100.0,
             "recall_at_10": 100.0,
-            "mrr": 0.869
+            "mrr": 0.873
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 87.1,
-          "recall_at_5": 96.8,
+          "n": 351,
+          "recall_at_1": 85.8,
+          "recall_at_5": 96.9,
           "recall_at_10": 98.6,
-          "mrr": 0.918
+          "mrr": 0.912
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.7445,
-        "fpr_at_080": 37.2,
-        "fpr_at_070": 49.6,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.7522,
+        "fpr_at_080": 36.3,
+        "fpr_at_070": 48.1,
         "best": {
-          "f1": 85.1,
-          "threshold": 0.41,
-          "precision": 74.9,
-          "recall": 98.6,
-          "fpr": 89.1
+          "f1": 84.9,
+          "threshold": 0.57,
+          "precision": 77.0,
+          "recall": 94.6,
+          "fpr": 73.3
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 51.4
       },
-      "peak_rss_mb": 31.6,
+      "peak_rss_mb": 31.4,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -379,11 +379,11 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.14,
+        "corpus_size": 517,
+        "build_ms": 0.1,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 3.7,
             "recall_at_5": 4.3,
             "recall_at_10": 4.3,
@@ -397,11 +397,11 @@
             "mrr": 0.982
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 81.0,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.895
+            "n": 43,
+            "recall_at_1": 76.7,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.862
           },
           "phonetic_ru": {
             "n": 49,
@@ -411,38 +411,38 @@
             "mrr": 0.942
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.851
+            "n": 38,
+            "recall_at_1": 76.3,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.855
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 48.3,
-          "recall_at_5": 54.6,
-          "recall_at_10": 54.6,
-          "mrr": 0.51
+          "n": 351,
+          "recall_at_1": 47.9,
+          "recall_at_5": 54.4,
+          "recall_at_10": 54.4,
+          "mrr": 0.507
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.5074,
-        "fpr_at_080": 40.3,
-        "fpr_at_070": 49.6,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.519,
+        "fpr_at_080": 38.5,
+        "fpr_at_070": 47.4,
         "best": {
           "f1": 61.9,
           "threshold": 0.05,
-          "precision": 66.8,
-          "recall": 57.8,
-          "fpr": 77.5
+          "precision": 66.9,
+          "recall": 57.5,
+          "fpr": 74.1
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 65.7
       },
-      "peak_rss_mb": 31.0,
+      "peak_rss_mb": 30.9,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -528,11 +528,11 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.14,
+        "corpus_size": 517,
+        "build_ms": 0.07,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -546,11 +546,11 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 90.5,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.952
+            "n": 43,
+            "recall_at_1": 81.4,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.895
           },
           "phonetic_ru": {
             "n": 49,
@@ -560,33 +560,33 @@
             "mrr": 0.99
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.856
+            "n": 38,
+            "recall_at_1": 76.3,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.86
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 51.1,
-          "recall_at_5": 55.2,
-          "recall_at_10": 55.2,
-          "mrr": 0.531
+          "n": 351,
+          "recall_at_1": 50.1,
+          "recall_at_5": 55.0,
+          "recall_at_10": 55.0,
+          "mrr": 0.525
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.495,
-        "fpr_at_080": 35.7,
-        "fpr_at_070": 47.3,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5073,
+        "fpr_at_080": 34.1,
+        "fpr_at_070": 45.2,
         "best": {
           "f1": 61.9,
           "threshold": 0.05,
-          "precision": 66.8,
-          "recall": 57.8,
-          "fpr": 77.5
+          "precision": 66.9,
+          "recall": 57.5,
+          "fpr": 74.1
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 48.6
@@ -677,11 +677,11 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.13,
+        "corpus_size": 517,
+        "build_ms": 0.05,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -695,11 +695,11 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 76.2,
-            "recall_at_5": 97.6,
-            "recall_at_10": 97.6,
-            "mrr": 0.857
+            "n": 43,
+            "recall_at_1": 72.1,
+            "recall_at_5": 95.3,
+            "recall_at_10": 95.3,
+            "mrr": 0.82
           },
           "phonetic_ru": {
             "n": 49,
@@ -709,33 +709,33 @@
             "mrr": 1.0
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.856
+            "n": 38,
+            "recall_at_1": 76.3,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.86
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 49.7,
-          "recall_at_5": 54.9,
-          "recall_at_10": 54.9,
-          "mrr": 0.521
+          "n": 351,
+          "recall_at_1": 49.3,
+          "recall_at_5": 54.7,
+          "recall_at_10": 54.7,
+          "mrr": 0.517
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.4831,
-        "fpr_at_080": 29.5,
-        "fpr_at_070": 40.3,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.496,
+        "fpr_at_080": 28.1,
+        "fpr_at_070": 38.5,
         "best": {
           "f1": 61.9,
           "threshold": 0.05,
-          "precision": 66.8,
-          "recall": 57.8,
-          "fpr": 77.5
+          "precision": 66.9,
+          "recall": 57.5,
+          "fpr": 74.1
         },
         "fpr_080_short_confusable": 15.8,
         "fpr_080_numeric_and_role": 34.3
@@ -826,11 +826,11 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.1,
+        "corpus_size": 517,
+        "build_ms": 0.05,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -844,52 +844,52 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 73.8,
-            "recall_at_5": 92.9,
-            "recall_at_10": 92.9,
-            "mrr": 0.823
+            "n": 43,
+            "recall_at_1": 67.4,
+            "recall_at_5": 90.7,
+            "recall_at_10": 90.7,
+            "mrr": 0.777
           },
           "phonetic_ru": {
             "n": 49,
             "recall_at_1": 91.8,
-            "recall_at_5": 98.0,
+            "recall_at_5": 95.9,
             "recall_at_10": 100.0,
-            "mrr": 0.943
+            "mrr": 0.942
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.86
+            "n": 38,
+            "recall_at_1": 76.3,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.864
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 48.3,
-          "recall_at_5": 54.0,
-          "recall_at_10": 54.3,
-          "mrr": 0.509
+          "n": 351,
+          "recall_at_1": 47.6,
+          "recall_at_5": 53.6,
+          "recall_at_10": 54.1,
+          "mrr": 0.504
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.4701,
-        "fpr_at_080": 52.7,
-        "fpr_at_070": 63.6,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.4836,
+        "fpr_at_080": 50.4,
+        "fpr_at_070": 60.7,
         "best": {
-          "f1": 61.6,
+          "f1": 61.5,
           "threshold": 0.37,
-          "precision": 66.8,
-          "recall": 57.2,
-          "fpr": 76.7
+          "precision": 66.9,
+          "recall": 57.0,
+          "fpr": 73.3
         },
         "fpr_080_short_confusable": 47.4,
         "fpr_080_numeric_and_role": 71.4
       },
-      "peak_rss_mb": 30.2,
+      "peak_rss_mb": 30.1,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -975,11 +975,11 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.48,
+        "corpus_size": 517,
+        "build_ms": 0.06,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -993,11 +993,11 @@
             "mrr": 0.988
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 78.6,
-            "recall_at_5": 97.6,
-            "recall_at_10": 100.0,
-            "mrr": 0.877
+            "n": 43,
+            "recall_at_1": 72.1,
+            "recall_at_5": 95.3,
+            "recall_at_10": 97.7,
+            "mrr": 0.831
           },
           "phonetic_ru": {
             "n": 49,
@@ -1007,33 +1007,33 @@
             "mrr": 0.99
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 35.1,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.635
+            "n": 38,
+            "recall_at_1": 34.2,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.632
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 45.4,
-          "recall_at_5": 54.9,
-          "recall_at_10": 55.2,
-          "mrr": 0.498
+          "n": 351,
+          "recall_at_1": 44.4,
+          "recall_at_5": 54.7,
+          "recall_at_10": 55.0,
+          "mrr": 0.492
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.4799,
-        "fpr_at_080": 36.4,
-        "fpr_at_070": 48.1,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.4929,
+        "fpr_at_080": 34.8,
+        "fpr_at_070": 45.9,
         "best": {
           "f1": 61.9,
           "threshold": 0.05,
-          "precision": 66.8,
-          "recall": 57.8,
-          "fpr": 77.5
+          "precision": 66.9,
+          "recall": 57.5,
+          "fpr": 74.1
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 51.4
@@ -1124,15 +1124,15 @@
       "license": "MIT",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.14,
+        "corpus_size": 517,
+        "build_ms": 0.07,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 3.7,
             "recall_at_5": 4.3,
             "recall_at_10": 4.3,
-            "mrr": 0.039
+            "mrr": 0.038
           },
           "exact_typo_ru": {
             "n": 57,
@@ -1142,11 +1142,11 @@
             "mrr": 0.982
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 90.5,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.952
+            "n": 43,
+            "recall_at_1": 88.4,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.93
           },
           "phonetic_ru": {
             "n": 49,
@@ -1156,38 +1156,38 @@
             "mrr": 0.942
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 70.3,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.822
+            "n": 38,
+            "recall_at_1": 71.1,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.827
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 48.9,
-          "recall_at_5": 54.6,
-          "recall_at_10": 54.6,
-          "mrr": 0.514
+          "n": 351,
+          "recall_at_1": 48.7,
+          "recall_at_5": 54.4,
+          "recall_at_10": 54.4,
+          "mrr": 0.512
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.5165,
-        "fpr_at_080": 40.3,
-        "fpr_at_070": 49.6,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5278,
+        "fpr_at_080": 38.5,
+        "fpr_at_070": 47.4,
         "best": {
-          "f1": 62.2,
+          "f1": 62.1,
           "threshold": 0.05,
-          "precision": 66.6,
-          "recall": 58.3,
-          "fpr": 79.1
+          "precision": 66.7,
+          "recall": 58.1,
+          "fpr": 75.6
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 65.7
       },
-      "peak_rss_mb": 31.9,
+      "peak_rss_mb": 32.0,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1273,11 +1273,11 @@
       "license": "PSF (stdlib)",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.1,
+        "corpus_size": 517,
+        "build_ms": 0.06,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -1291,11 +1291,11 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 90.5,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.952
+            "n": 43,
+            "recall_at_1": 81.4,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.895
           },
           "phonetic_ru": {
             "n": 49,
@@ -1305,38 +1305,38 @@
             "mrr": 0.971
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 75.7,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.856
+            "n": 38,
+            "recall_at_1": 76.3,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.86
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 50.9,
-          "recall_at_5": 54.9,
-          "recall_at_10": 55.2,
-          "mrr": 0.528
+          "n": 351,
+          "recall_at_1": 49.9,
+          "recall_at_5": 54.7,
+          "recall_at_10": 55.0,
+          "mrr": 0.522
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.4954,
-        "fpr_at_080": 35.7,
-        "fpr_at_070": 46.5,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5077,
+        "fpr_at_080": 34.1,
+        "fpr_at_070": 44.4,
         "best": {
           "f1": 61.9,
           "threshold": 0.05,
-          "precision": 66.8,
-          "recall": 57.8,
-          "fpr": 77.5
+          "precision": 66.9,
+          "recall": 57.5,
+          "fpr": 74.1
         },
         "fpr_080_short_confusable": 18.4,
         "fpr_080_numeric_and_role": 48.6
       },
-      "peak_rss_mb": 25.7,
+      "peak_rss_mb": 25.8,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 250,
@@ -1422,11 +1422,11 @@
       "license": "BSD-2",
       "indexed": false,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 0.39,
+        "corpus_size": 517,
+        "build_ms": 0.05,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.9,
             "recall_at_5": 4.9,
             "recall_at_10": 4.9,
@@ -1440,52 +1440,52 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 73.8,
-            "recall_at_5": 92.9,
-            "recall_at_10": 92.9,
-            "mrr": 0.823
+            "n": 43,
+            "recall_at_1": 67.4,
+            "recall_at_5": 90.7,
+            "recall_at_10": 90.7,
+            "mrr": 0.777
           },
           "phonetic_ru": {
             "n": 49,
             "recall_at_1": 91.8,
             "recall_at_5": 98.0,
             "recall_at_10": 100.0,
-            "mrr": 0.944
+            "mrr": 0.943
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 73.0,
-            "recall_at_5": 97.3,
-            "recall_at_10": 97.3,
-            "mrr": 0.838
+            "n": 38,
+            "recall_at_1": 73.7,
+            "recall_at_5": 97.4,
+            "recall_at_10": 97.4,
+            "mrr": 0.842
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 48.0,
-          "recall_at_5": 54.0,
-          "recall_at_10": 54.3,
-          "mrr": 0.507
+          "n": 351,
+          "recall_at_1": 47.3,
+          "recall_at_5": 53.8,
+          "recall_at_10": 54.1,
+          "mrr": 0.502
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.4701,
-        "fpr_at_080": 52.7,
-        "fpr_at_070": 63.6,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.4836,
+        "fpr_at_080": 50.4,
+        "fpr_at_070": 60.7,
         "best": {
-          "f1": 61.6,
+          "f1": 61.5,
           "threshold": 0.37,
-          "precision": 66.8,
-          "recall": 57.2,
-          "fpr": 76.7
+          "precision": 66.9,
+          "recall": 57.0,
+          "fpr": 73.3
         },
         "fpr_080_short_confusable": 47.4,
         "fpr_080_numeric_and_role": 71.4
       },
-      "peak_rss_mb": 26.3,
+      "peak_rss_mb": 26.4,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1571,11 +1571,11 @@
       "license": "Public algorithm",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 1.58,
+        "corpus_size": 517,
+        "build_ms": 1.48,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 1.2,
             "recall_at_5": 1.8,
             "recall_at_10": 1.8,
@@ -1589,11 +1589,11 @@
             "mrr": 0.991
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 69.0,
-            "recall_at_5": 78.6,
-            "recall_at_10": 78.6,
-            "mrr": 0.738
+            "n": 43,
+            "recall_at_1": 67.4,
+            "recall_at_5": 76.7,
+            "recall_at_10": 76.7,
+            "mrr": 0.721
           },
           "phonetic_ru": {
             "n": 49,
@@ -1603,38 +1603,38 @@
             "mrr": 1.0
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 21.6,
-            "recall_at_5": 27.0,
-            "recall_at_10": 27.0,
-            "mrr": 0.239
+            "n": 38,
+            "recall_at_1": 21.1,
+            "recall_at_5": 26.3,
+            "recall_at_10": 26.3,
+            "mrr": 0.232
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 41.4,
-          "recall_at_5": 43.7,
-          "recall_at_10": 43.7,
-          "mrr": 0.424
+          "n": 351,
+          "recall_at_1": 41.0,
+          "recall_at_5": 43.3,
+          "recall_at_10": 43.3,
+          "mrr": 0.42
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.5788,
-        "fpr_at_080": 12.4,
-        "fpr_at_070": 17.1,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5828,
+        "fpr_at_080": 11.9,
+        "fpr_at_070": 16.3,
         "best": {
-          "f1": 57.6,
+          "f1": 57.3,
           "threshold": 0.65,
           "precision": 86.7,
-          "recall": 43.1,
-          "fpr": 17.8
+          "recall": 42.7,
+          "fpr": 17.0
         },
         "fpr_080_short_confusable": 10.5,
         "fpr_080_numeric_and_role": 14.3
       },
-      "peak_rss_mb": 29.8,
+      "peak_rss_mb": 29.9,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -1720,11 +1720,11 @@
       "license": "Algorithm baseline",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 3.05,
+        "corpus_size": 517,
+        "build_ms": 2.19,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.3,
             "recall_at_5": 4.3,
             "recall_at_10": 4.3,
@@ -1738,47 +1738,47 @@
             "mrr": 0.988
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 95.2,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.976
+            "n": 43,
+            "recall_at_1": 93.0,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.953
           },
           "phonetic_ru": {
             "n": 49,
             "recall_at_1": 89.8,
             "recall_at_5": 93.9,
             "recall_at_10": 95.9,
-            "mrr": 0.921
+            "mrr": 0.918
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 70.3,
-            "recall_at_5": 97.3,
+            "n": 38,
+            "recall_at_1": 71.1,
+            "recall_at_5": 97.4,
             "recall_at_10": 100.0,
-            "mrr": 0.808
+            "mrr": 0.813
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 49.7,
-          "recall_at_5": 54.0,
-          "recall_at_10": 54.6,
-          "mrr": 0.515
+          "n": 351,
+          "recall_at_1": 49.6,
+          "recall_at_5": 53.8,
+          "recall_at_10": 54.4,
+          "mrr": 0.513
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.488,
-        "fpr_at_080": 2.3,
-        "fpr_at_070": 10.1,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5002,
+        "fpr_at_080": 2.2,
+        "fpr_at_070": 9.6,
         "best": {
-          "f1": 60.8,
+          "f1": 60.7,
           "threshold": 0.25,
-          "precision": 72.0,
-          "recall": 52.6,
-          "fpr": 55.0
+          "precision": 72.2,
+          "recall": 52.4,
+          "fpr": 52.6
         },
         "fpr_080_short_confusable": 0.0,
         "fpr_080_numeric_and_role": 0.0
@@ -1795,10 +1795,10 @@
         },
         "ru_alias": {
           "n": 681,
-          "recall_at_1": 58.7,
-          "recall_at_5": 65.8,
-          "recall_at_10": 67.3,
-          "mrr": 0.613,
+          "recall_at_1": 58.6,
+          "recall_at_5": 65.6,
+          "recall_at_10": 67.1,
+          "mrr": 0.612,
           "corpus_size": 1734
         },
         "pairwise": {
@@ -1869,11 +1869,11 @@
       "license": "BSD-3",
       "indexed": true,
       "golden_retrieval": {
-        "corpus_size": 503,
-        "build_ms": 11.5,
+        "corpus_size": 517,
+        "build_ms": 9.94,
         "slices": {
           "cross_script": {
-            "n": 163,
+            "n": 164,
             "recall_at_1": 4.3,
             "recall_at_5": 4.3,
             "recall_at_10": 4.3,
@@ -1887,52 +1887,52 @@
             "mrr": 0.988
           },
           "multi_word_orgs": {
-            "n": 42,
-            "recall_at_1": 90.5,
-            "recall_at_5": 100.0,
-            "recall_at_10": 100.0,
-            "mrr": 0.948
+            "n": 43,
+            "recall_at_1": 88.4,
+            "recall_at_5": 97.7,
+            "recall_at_10": 97.7,
+            "mrr": 0.926
           },
           "phonetic_ru": {
             "n": 49,
             "recall_at_1": 85.7,
             "recall_at_5": 91.8,
             "recall_at_10": 91.8,
-            "mrr": 0.888
+            "mrr": 0.884
           },
           "sku_and_units": {
-            "n": 37,
-            "recall_at_1": 64.9,
-            "recall_at_5": 97.3,
+            "n": 38,
+            "recall_at_1": 65.8,
+            "recall_at_5": 97.4,
             "recall_at_10": 100.0,
-            "mrr": 0.783
+            "mrr": 0.789
           }
         },
         "overall": {
-          "n": 348,
-          "recall_at_1": 48.0,
-          "recall_at_5": 53.7,
-          "recall_at_10": 54.0,
-          "mrr": 0.505
+          "n": 351,
+          "recall_at_1": 47.9,
+          "recall_at_5": 53.6,
+          "recall_at_10": 53.8,
+          "mrr": 0.503
         }
       },
       "golden_pairwise": {
-        "pos_n": 348,
-        "neg_n": 129,
-        "roc_auc": 0.5176,
-        "fpr_at_080": 10.9,
-        "fpr_at_070": 22.5,
+        "pos_n": 351,
+        "neg_n": 135,
+        "roc_auc": 0.5268,
+        "fpr_at_080": 10.4,
+        "fpr_at_070": 23.0,
         "best": {
-          "f1": 61.5,
-          "threshold": 0.27,
-          "precision": 72.4,
-          "recall": 53.4,
-          "fpr": 55.0
+          "f1": 61.3,
+          "threshold": 0.23,
+          "precision": 71.8,
+          "recall": 53.6,
+          "fpr": 54.8
         },
         "fpr_080_short_confusable": 0.0,
         "fpr_080_numeric_and_role": 17.1
       },
-      "peak_rss_mb": 117.3,
+      "peak_rss_mb": 116.6,
       "wikidata_test": {
         "cross_en_ru": {
           "n": 1748,
@@ -2018,100 +2018,100 @@
         "arena_mb": 0.72,
         "base_rss_mb": 7.2,
         "catalog_size": 10000,
-        "first_query_ms": 1.35,
+        "first_query_ms": 1.1,
         "key": "rufuzzy_v01",
-        "load_ms": 8,
+        "load_ms": 7.2,
         "load_peak_rss_mb": 7.2,
-        "mean_ms": 1.82,
-        "model": "rufuzzy 0.5.2 Index (Go stdlib)",
+        "mean_ms": 1.73,
+        "model": "rufuzzy 0.5.3 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 1.24,
-        "p99_ms": 9.65,
-        "peak_rss_mb": 12.1,
-        "posting_mb": 2.28,
-        "qps": 548.1,
+        "p50_ms": 1.2,
+        "p99_ms": 8.99,
+        "peak_rss_mb": 11.4,
+        "posting_mb": 2.27,
+        "qps": 578,
         "top5_hit_pct": 100,
-        "build_ms": 152.3,
-        "save_ms": 8.3,
+        "build_ms": 124.3,
+        "save_ms": 6.9,
         "file_mb": 3,
-        "total_postings": 340002,
-        "build_peak_rss_mb": 16.5
-      },
-      {
-        "arena_mb": 0.72,
-        "base_rss_mb": 7.1,
-        "catalog_size": 10000,
-        "key": "rufuzzy_v02_batch",
-        "load_ms": 19.5,
-        "mean_ms": 1.4,
-        "model": "rufuzzy 0.5.2 Index batch (32 cores)",
-        "n_queries": 100,
-        "non_empty_pct": 100,
-        "p50_ms": null,
-        "p99_ms": null,
-        "peak_rss_mb": 19.1,
-        "posting_mb": 2.28,
-        "qps": 711.9,
-        "top5_hit_pct": 100,
-        "build_ms": 137.8,
-        "save_ms": 17.4,
-        "file_mb": 3,
-        "total_postings": 340002,
+        "total_postings": 339791,
         "build_peak_rss_mb": 18.3
       },
       {
+        "arena_mb": 0.72,
+        "base_rss_mb": 7.4,
+        "catalog_size": 10000,
+        "key": "rufuzzy_v02_batch",
+        "load_ms": 6.5,
+        "mean_ms": 0.42,
+        "model": "rufuzzy 0.5.3 Index batch (32 cores)",
+        "n_queries": 100,
+        "non_empty_pct": 100,
+        "p50_ms": null,
+        "p99_ms": null,
+        "peak_rss_mb": 15.9,
+        "posting_mb": 2.27,
+        "qps": 2363.1,
+        "top5_hit_pct": 100,
+        "build_ms": 115.3,
+        "save_ms": 7.2,
+        "file_mb": 3,
+        "total_postings": 339791,
+        "build_peak_rss_mb": 18.1
+      },
+      {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.5.2 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.5.3 Python ctypes (1 поток)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "load_ms": 8.0,
-        "base_rss_mb": 32.0,
-        "peak_rss_mb": 37.1,
-        "p50_ms": 2.39,
-        "p99_ms": 16.75,
-        "mean_ms": 3.37,
-        "qps": 296.4,
+        "load_ms": 7.2,
+        "base_rss_mb": 32.2,
+        "peak_rss_mb": 37.0,
+        "p50_ms": 1.5,
+        "p99_ms": 8.93,
+        "mean_ms": 2.03,
+        "qps": 493.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 145.5,
-        "save_ms": 7.9,
+        "build_ms": 118.7,
+        "save_ms": 7.6,
         "file_mb": 3,
-        "total_postings": 340002,
-        "build_peak_rss_mb": 18.2
+        "total_postings": 339791,
+        "build_peak_rss_mb": 21
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.5.2 Python batch (all cores)",
+        "model": "rufuzzy 0.5.3 Python batch (all cores)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "load_ms": 28.7,
-        "base_rss_mb": 32.4,
-        "peak_rss_mb": 43.5,
+        "load_ms": 7.6,
+        "base_rss_mb": 32.2,
+        "peak_rss_mb": 42.3,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 2.49,
-        "qps": 401.7,
+        "mean_ms": 0.47,
+        "qps": 2114.2,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 500.2,
-        "save_ms": 21.1,
+        "build_ms": 127.4,
+        "save_ms": 7.9,
         "file_mb": 3,
-        "total_postings": 340002,
-        "build_peak_rss_mb": 27.2
+        "total_postings": 339791,
+        "build_peak_rss_mb": 18.1
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
         "model": "AnyAscii + RapidFuzz ratio",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 87.6,
+        "build_ms": 20.0,
         "base_rss_mb": 38.1,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 0.92,
-        "p99_ms": 9.5,
-        "mean_ms": 1.42,
-        "qps": 701.4,
+        "peak_rss_mb": 50.7,
+        "p50_ms": 0.44,
+        "p99_ms": 0.53,
+        "mean_ms": 0.44,
+        "qps": 2270.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2120,13 +2120,13 @@
         "model": "RapidFuzz WRatio",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 2.9,
-        "base_rss_mb": 37.2,
-        "peak_rss_mb": 50.5,
-        "p50_ms": 33.0,
-        "p99_ms": 132.61,
-        "mean_ms": 41.22,
-        "qps": 24.2,
+        "build_ms": 1.0,
+        "base_rss_mb": 37.1,
+        "peak_rss_mb": 50.9,
+        "p50_ms": 19.16,
+        "p99_ms": 74.95,
+        "mean_ms": 24.56,
+        "qps": 40.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       },
@@ -2135,13 +2135,13 @@
         "model": "RapidFuzz ratio",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 8.1,
-        "base_rss_mb": 37.2,
+        "build_ms": 0.9,
+        "base_rss_mb": 37.6,
         "peak_rss_mb": 51.1,
-        "p50_ms": 1.6,
-        "p99_ms": 4.03,
-        "mean_ms": 1.7,
-        "qps": 587.7,
+        "p50_ms": 0.91,
+        "p99_ms": 1.21,
+        "mean_ms": 0.88,
+        "qps": 1135.0,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2150,13 +2150,13 @@
         "model": "RapidFuzz DamerauLevenshtein",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 5.4,
-        "base_rss_mb": 37.2,
+        "build_ms": 1.0,
+        "base_rss_mb": 37.1,
         "peak_rss_mb": 50.9,
-        "p50_ms": 21.9,
-        "p99_ms": 89.15,
-        "mean_ms": 25.54,
-        "qps": 39.1,
+        "p50_ms": 13.24,
+        "p99_ms": 62.85,
+        "mean_ms": 16.55,
+        "qps": 60.4,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 99.0
       },
@@ -2165,13 +2165,13 @@
         "model": "RapidFuzz JaroWinkler",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 4.2,
-        "base_rss_mb": 37.2,
-        "peak_rss_mb": 50.4,
-        "p50_ms": 1.7,
-        "p99_ms": 3.73,
-        "mean_ms": 1.9,
-        "qps": 522.9,
+        "build_ms": 0.9,
+        "base_rss_mb": 37.4,
+        "peak_rss_mb": 50.9,
+        "p50_ms": 1.09,
+        "p99_ms": 1.66,
+        "mean_ms": 1.03,
+        "qps": 969.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       },
@@ -2180,13 +2180,13 @@
         "model": "RapidFuzz WRatio cdist (all cores)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 9.3,
-        "base_rss_mb": 37.2,
+        "build_ms": 0.9,
+        "base_rss_mb": 37.1,
         "peak_rss_mb": 55.1,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 10.34,
-        "qps": 96.7,
+        "mean_ms": 2.17,
+        "qps": 460.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       },
@@ -2195,13 +2195,13 @@
         "model": "thefuzz WRatio (v0.22)",
         "catalog_size": 10000,
         "n_queries": 15,
-        "build_ms": 8.2,
+        "build_ms": 1.5,
         "base_rss_mb": 37.9,
         "peak_rss_mb": 50.9,
-        "p50_ms": 161.6,
-        "p99_ms": 221.04,
-        "mean_ms": 149.46,
-        "qps": 6.7,
+        "p50_ms": 37.45,
+        "p99_ms": 70.31,
+        "mean_ms": 44.26,
+        "qps": 22.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2210,13 +2210,13 @@
         "model": "difflib SequenceMatcher (stdlib)",
         "catalog_size": 10000,
         "n_queries": 10,
-        "build_ms": 5.7,
+        "build_ms": 0.9,
         "base_rss_mb": 34.2,
-        "peak_rss_mb": 50.8,
-        "p50_ms": 356.09,
-        "p99_ms": 1204.2,
-        "mean_ms": 465.41,
-        "qps": 2.1,
+        "peak_rss_mb": 51.1,
+        "p50_ms": 334.87,
+        "p99_ms": 755.59,
+        "mean_ms": 353.45,
+        "qps": 2.8,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2225,13 +2225,13 @@
         "model": "jellyfish JaroWinkler",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 2.6,
-        "base_rss_mb": 34.7,
-        "peak_rss_mb": 50.6,
-        "p50_ms": 16.85,
-        "p99_ms": 89.46,
-        "mean_ms": 24.07,
-        "qps": 41.5,
+        "build_ms": 2.9,
+        "base_rss_mb": 35.1,
+        "peak_rss_mb": 51.1,
+        "p50_ms": 22.05,
+        "p99_ms": 99.41,
+        "mean_ms": 27.07,
+        "qps": 36.9,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       },
@@ -2240,13 +2240,13 @@
         "model": "RuMetaphone (Каньковский 2002)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 63.7,
-        "base_rss_mb": 38.1,
+        "build_ms": 62.4,
+        "base_rss_mb": 38.0,
         "peak_rss_mb": 50.9,
-        "p50_ms": 1.1,
-        "p99_ms": 3.89,
-        "mean_ms": 1.16,
-        "qps": 861.7,
+        "p50_ms": 1.05,
+        "p99_ms": 3.69,
+        "mean_ms": 1.13,
+        "qps": 886.7,
         "non_empty_pct": 89.0,
         "top5_hit_pct": 83.0
       },
@@ -2255,13 +2255,13 @@
         "model": "3-граммы (pg_trgm-style)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 54.9,
+        "build_ms": 45.5,
         "base_rss_mb": 35.1,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 0.37,
-        "p99_ms": 1.62,
-        "mean_ms": 0.49,
-        "qps": 2038.3,
+        "peak_rss_mb": 50.8,
+        "p50_ms": 0.36,
+        "p99_ms": 1.58,
+        "mean_ms": 0.47,
+        "qps": 2117.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2270,13 +2270,13 @@
         "model": "scikit-learn TF-IDF (char 3-gram)",
         "catalog_size": 10000,
         "n_queries": 100,
-        "build_ms": 81.0,
-        "base_rss_mb": 119.9,
-        "peak_rss_mb": 120.5,
-        "p50_ms": 1.0,
-        "p99_ms": 1.35,
-        "mean_ms": 1.02,
-        "qps": 976.9,
+        "build_ms": 75.4,
+        "base_rss_mb": 119.7,
+        "peak_rss_mb": 120.3,
+        "p50_ms": 0.99,
+        "p99_ms": 1.25,
+        "mean_ms": 1.01,
+        "qps": 987.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       }
@@ -2284,102 +2284,102 @@
     "50000": [
       {
         "arena_mb": 3.75,
-        "base_rss_mb": 17.3,
+        "base_rss_mb": 17.6,
         "catalog_size": 50000,
-        "first_query_ms": 0.98,
+        "first_query_ms": 1.35,
         "key": "rufuzzy_v01",
-        "load_ms": 28.9,
-        "load_peak_rss_mb": 17.3,
-        "mean_ms": 1.83,
-        "model": "rufuzzy 0.5.2 Index (Go stdlib)",
+        "load_ms": 25.8,
+        "load_peak_rss_mb": 17.6,
+        "mean_ms": 1.62,
+        "model": "rufuzzy 0.5.3 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 1.05,
-        "p99_ms": 8.29,
-        "peak_rss_mb": 31.3,
-        "posting_mb": 9.77,
-        "qps": 546.5,
+        "p50_ms": 0.91,
+        "p99_ms": 7.35,
+        "peak_rss_mb": 31.6,
+        "posting_mb": 9.76,
+        "qps": 616.2,
         "top5_hit_pct": 100,
-        "build_ms": 608.2,
-        "save_ms": 31.5,
-        "file_mb": 13.52,
-        "total_postings": 1674361,
-        "build_peak_rss_mb": 76.3
+        "build_ms": 622.2,
+        "save_ms": 28.7,
+        "file_mb": 13.51,
+        "total_postings": 1673372,
+        "build_peak_rss_mb": 76.4
       },
       {
         "arena_mb": 3.75,
-        "base_rss_mb": 17.2,
+        "base_rss_mb": 17.3,
         "catalog_size": 50000,
         "key": "rufuzzy_v02_batch",
-        "load_ms": 27.7,
-        "mean_ms": 0.35,
-        "model": "rufuzzy 0.5.2 Index batch (32 cores)",
+        "load_ms": 26.7,
+        "mean_ms": 0.28,
+        "model": "rufuzzy 0.5.3 Index batch (32 cores)",
         "n_queries": 100,
         "non_empty_pct": 100,
         "p50_ms": null,
         "p99_ms": null,
-        "peak_rss_mb": 40.4,
-        "posting_mb": 9.77,
-        "qps": 2883.4,
+        "peak_rss_mb": 40.2,
+        "posting_mb": 9.76,
+        "qps": 3593.1,
         "top5_hit_pct": 100,
-        "build_ms": 603.6,
-        "save_ms": 29.1,
-        "file_mb": 13.52,
-        "total_postings": 1674361,
-        "build_peak_rss_mb": 75
+        "build_ms": 590.6,
+        "save_ms": 27.1,
+        "file_mb": 13.51,
+        "total_postings": 1673372,
+        "build_peak_rss_mb": 78.9
       },
       {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.5.2 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.5.3 Python ctypes (1 поток)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "load_ms": 28.6,
-        "base_rss_mb": 42.4,
+        "load_ms": 26.9,
+        "base_rss_mb": 42.2,
         "peak_rss_mb": 57.2,
-        "p50_ms": 1.25,
-        "p99_ms": 7.9,
-        "mean_ms": 1.99,
-        "qps": 502.6,
+        "p50_ms": 1.2,
+        "p99_ms": 7.35,
+        "mean_ms": 1.87,
+        "qps": 533.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 594.1,
-        "save_ms": 29.2,
-        "file_mb": 13.52,
-        "total_postings": 1674361,
-        "build_peak_rss_mb": 77.6
+        "build_ms": 609.8,
+        "save_ms": 27.9,
+        "file_mb": 13.51,
+        "total_postings": 1673372,
+        "build_peak_rss_mb": 77.7
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.5.2 Python batch (all cores)",
+        "model": "rufuzzy 0.5.3 Python batch (all cores)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "load_ms": 39.2,
-        "base_rss_mb": 42.7,
-        "peak_rss_mb": 64.4,
+        "load_ms": 26.7,
+        "base_rss_mb": 42.2,
+        "peak_rss_mb": 66.2,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 0.38,
-        "qps": 2613.8,
+        "mean_ms": 0.31,
+        "qps": 3242.5,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0,
-        "build_ms": 601.6,
-        "save_ms": 30.3,
-        "file_mb": 13.52,
-        "total_postings": 1674361,
-        "build_peak_rss_mb": 75.2
+        "build_ms": 569.3,
+        "save_ms": 28.5,
+        "file_mb": 13.51,
+        "total_postings": 1673372,
+        "build_peak_rss_mb": 72.4
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
         "model": "AnyAscii + RapidFuzz ratio",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 102.6,
+        "build_ms": 98.6,
         "base_rss_mb": 44.1,
-        "peak_rss_mb": 51.1,
-        "p50_ms": 2.18,
-        "p99_ms": 3.36,
-        "mean_ms": 2.3,
-        "qps": 433.9,
+        "peak_rss_mb": 50.6,
+        "p50_ms": 2.15,
+        "p99_ms": 2.62,
+        "mean_ms": 2.18,
+        "qps": 458.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 99.0
       },
@@ -2388,13 +2388,13 @@
         "model": "RapidFuzz WRatio",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 6.9,
-        "base_rss_mb": 44.0,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 181.86,
-        "p99_ms": 1473.05,
-        "mean_ms": 320.59,
-        "qps": 3.1,
+        "build_ms": 6.2,
+        "base_rss_mb": 44.1,
+        "peak_rss_mb": 50.6,
+        "p50_ms": 112.41,
+        "p99_ms": 822.96,
+        "mean_ms": 167.14,
+        "qps": 6.0,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 93.0
       },
@@ -2403,13 +2403,13 @@
         "model": "RapidFuzz ratio",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 15.9,
-        "base_rss_mb": 44.2,
-        "peak_rss_mb": 51.1,
-        "p50_ms": 27.31,
-        "p99_ms": 87.65,
-        "mean_ms": 31.8,
-        "qps": 31.4,
+        "build_ms": 6.1,
+        "base_rss_mb": 44.1,
+        "peak_rss_mb": 50.6,
+        "p50_ms": 4.78,
+        "p99_ms": 6.43,
+        "mean_ms": 4.58,
+        "qps": 218.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 99.0
       },
@@ -2418,13 +2418,13 @@
         "model": "RapidFuzz DamerauLevenshtein",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 51.4,
-        "base_rss_mb": 44.2,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 226.63,
-        "p99_ms": 988.4,
-        "mean_ms": 287.14,
-        "qps": 3.5,
+        "build_ms": 6.1,
+        "base_rss_mb": 44.1,
+        "peak_rss_mb": 51.1,
+        "p50_ms": 68.2,
+        "p99_ms": 296.08,
+        "mean_ms": 86.29,
+        "qps": 11.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2433,13 +2433,13 @@
         "model": "RapidFuzz JaroWinkler",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 41.0,
-        "base_rss_mb": 44.2,
-        "peak_rss_mb": 51.1,
-        "p50_ms": 30.07,
-        "p99_ms": 66.58,
-        "mean_ms": 34.04,
-        "qps": 29.3,
+        "build_ms": 8.7,
+        "base_rss_mb": 44.0,
+        "peak_rss_mb": 50.9,
+        "p50_ms": 5.69,
+        "p99_ms": 9.07,
+        "mean_ms": 5.48,
+        "qps": 182.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 97.0
       },
@@ -2448,13 +2448,13 @@
         "model": "RapidFuzz WRatio cdist (all cores)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 52.9,
+        "build_ms": 6.4,
         "base_rss_mb": 44.1,
         "peak_rss_mb": 113.5,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 34.63,
-        "qps": 28.9,
+        "mean_ms": 10.72,
+        "qps": 93.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 93.0
       },
@@ -2463,13 +2463,13 @@
         "model": "thefuzz WRatio (v0.22)",
         "catalog_size": 50000,
         "n_queries": 5,
-        "build_ms": 67.0,
-        "base_rss_mb": 46.1,
-        "peak_rss_mb": 51.6,
-        "p50_ms": 647.86,
-        "p99_ms": 878.12,
-        "mean_ms": 713.08,
-        "qps": 1.4,
+        "build_ms": 9.5,
+        "base_rss_mb": 46.0,
+        "peak_rss_mb": 51.9,
+        "p50_ms": 186.64,
+        "p99_ms": 205.29,
+        "mean_ms": 190.73,
+        "qps": 5.2,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2478,13 +2478,13 @@
         "model": "difflib SequenceMatcher (stdlib)",
         "catalog_size": 50000,
         "n_queries": 5,
-        "build_ms": 32.4,
-        "base_rss_mb": 40.7,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 1358.66,
-        "p99_ms": 1692.6,
-        "mean_ms": 1407.91,
-        "qps": 0.7,
+        "build_ms": 6.0,
+        "base_rss_mb": 40.8,
+        "peak_rss_mb": 51.1,
+        "p50_ms": 639.35,
+        "p99_ms": 823.27,
+        "mean_ms": 675.87,
+        "qps": 1.5,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2493,13 +2493,13 @@
         "model": "jellyfish JaroWinkler",
         "catalog_size": 50000,
         "n_queries": 20,
-        "build_ms": 9.0,
-        "base_rss_mb": 41.3,
-        "peak_rss_mb": 50.8,
-        "p50_ms": 72.41,
-        "p99_ms": 119.27,
-        "mean_ms": 78.26,
-        "qps": 12.8,
+        "build_ms": 5.9,
+        "base_rss_mb": 41.4,
+        "peak_rss_mb": 51.1,
+        "p50_ms": 49.22,
+        "p99_ms": 100.04,
+        "mean_ms": 56.92,
+        "qps": 17.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2508,13 +2508,13 @@
         "model": "RuMetaphone (Каньковский 2002)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 396.9,
-        "base_rss_mb": 48.0,
+        "build_ms": 306.7,
+        "base_rss_mb": 47.9,
         "peak_rss_mb": 50.9,
-        "p50_ms": 0.99,
-        "p99_ms": 4.31,
-        "mean_ms": 1.08,
-        "qps": 924.4,
+        "p50_ms": 0.78,
+        "p99_ms": 4.02,
+        "mean_ms": 0.86,
+        "qps": 1157.0,
         "non_empty_pct": 86.0,
         "top5_hit_pct": 75.0
       },
@@ -2523,13 +2523,13 @@
         "model": "3-граммы (pg_trgm-style)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 263.0,
+        "build_ms": 222.6,
         "base_rss_mb": 41.5,
-        "peak_rss_mb": 50.9,
-        "p50_ms": 2.02,
-        "p99_ms": 8.45,
-        "mean_ms": 2.75,
-        "qps": 363.6,
+        "peak_rss_mb": 50.6,
+        "p50_ms": 1.76,
+        "p99_ms": 7.32,
+        "mean_ms": 2.36,
+        "qps": 423.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 99.0
       },
@@ -2538,13 +2538,13 @@
         "model": "scikit-learn TF-IDF (char 3-gram)",
         "catalog_size": 50000,
         "n_queries": 100,
-        "build_ms": 388.2,
-        "base_rss_mb": 139.1,
-        "peak_rss_mb": 139.7,
-        "p50_ms": 4.12,
-        "p99_ms": 7.32,
-        "mean_ms": 4.4,
-        "qps": 227.0,
+        "build_ms": 339.3,
+        "base_rss_mb": 143.3,
+        "peak_rss_mb": 143.9,
+        "p50_ms": 3.52,
+        "p99_ms": 5.49,
+        "mean_ms": 3.64,
+        "qps": 274.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       }
@@ -2552,102 +2552,102 @@
     "200000": [
       {
         "arena_mb": 17.63,
-        "base_rss_mb": 50.8,
+        "base_rss_mb": 50.7,
         "catalog_size": 200000,
-        "first_query_ms": 1.52,
+        "first_query_ms": 1.25,
         "key": "rufuzzy_v01",
-        "load_ms": 102,
-        "load_peak_rss_mb": 50.8,
-        "mean_ms": 2.3,
-        "model": "rufuzzy 0.5.2 Index (Go stdlib)",
+        "load_ms": 88.4,
+        "load_peak_rss_mb": 50.7,
+        "mean_ms": 2.07,
+        "model": "rufuzzy 0.5.3 Index (Go stdlib)",
         "n_queries": 100,
         "non_empty_pct": 100,
-        "p50_ms": 1.58,
-        "p99_ms": 9.6,
-        "peak_rss_mb": 80.9,
-        "posting_mb": 30.55,
-        "qps": 434.3,
+        "p50_ms": 1.43,
+        "p99_ms": 8.87,
+        "peak_rss_mb": 80.7,
+        "posting_mb": 30.5,
+        "qps": 483.5,
         "top5_hit_pct": 98,
-        "build_ms": 3337,
-        "save_ms": 165.3,
-        "file_mb": 48.17,
-        "total_postings": 5209966,
-        "build_peak_rss_mb": 338.9
+        "build_ms": 2871.2,
+        "save_ms": 103,
+        "file_mb": 48.13,
+        "total_postings": 5206347,
+        "build_peak_rss_mb": 331
       },
       {
         "arena_mb": 17.63,
-        "base_rss_mb": 50.8,
+        "base_rss_mb": 50.7,
         "catalog_size": 200000,
         "key": "rufuzzy_v02_batch",
-        "load_ms": 283.4,
-        "mean_ms": 2.15,
-        "model": "rufuzzy 0.5.2 Index batch (32 cores)",
+        "load_ms": 93.9,
+        "mean_ms": 0.31,
+        "model": "rufuzzy 0.5.3 Index batch (32 cores)",
         "n_queries": 100,
         "non_empty_pct": 100,
         "p50_ms": null,
         "p99_ms": null,
-        "peak_rss_mb": 96.6,
-        "posting_mb": 30.55,
-        "qps": 464.9,
+        "peak_rss_mb": 94.4,
+        "posting_mb": 30.5,
+        "qps": 3242.5,
         "top5_hit_pct": 98,
-        "build_ms": 4244.5,
-        "save_ms": 286.6,
-        "file_mb": 48.17,
-        "total_postings": 5209966,
-        "build_peak_rss_mb": 318.9
+        "build_ms": 2897.9,
+        "save_ms": 109.1,
+        "file_mb": 48.13,
+        "total_postings": 5206347,
+        "build_peak_rss_mb": 329.3
       },
       {
         "key": "rufuzzy_py_ctypes",
-        "model": "rufuzzy 0.5.2 Python ctypes (1 поток)",
+        "model": "rufuzzy 0.5.3 Python ctypes (1 поток)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "load_ms": 355.3,
+        "load_ms": 87.2,
         "base_rss_mb": 75.6,
-        "peak_rss_mb": 107.4,
-        "p50_ms": 2.48,
-        "p99_ms": 14.05,
-        "mean_ms": 3.36,
-        "qps": 297.5,
+        "peak_rss_mb": 107.1,
+        "p50_ms": 1.83,
+        "p99_ms": 9.26,
+        "mean_ms": 2.52,
+        "qps": 396.6,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0,
-        "build_ms": 9065.5,
-        "save_ms": 434.5,
-        "file_mb": 48.17,
-        "total_postings": 5209966,
-        "build_peak_rss_mb": 312.6
+        "build_ms": 2839.4,
+        "save_ms": 120.5,
+        "file_mb": 48.13,
+        "total_postings": 5206347,
+        "build_peak_rss_mb": 305.2
       },
       {
         "key": "rufuzzy_py_batch",
-        "model": "rufuzzy 0.5.2 Python batch (all cores)",
+        "model": "rufuzzy 0.5.3 Python batch (all cores)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "load_ms": 115.8,
-        "base_rss_mb": 75.6,
-        "peak_rss_mb": 120.3,
+        "load_ms": 89.0,
+        "base_rss_mb": 75.5,
+        "peak_rss_mb": 120.9,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 0.67,
-        "qps": 1494.1,
+        "mean_ms": 0.37,
+        "qps": 2671.8,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0,
-        "build_ms": 4162.5,
-        "save_ms": 201.6,
-        "file_mb": 48.17,
-        "total_postings": 5209966,
-        "build_peak_rss_mb": 301.6
+        "build_ms": 2792,
+        "save_ms": 123.3,
+        "file_mb": 48.13,
+        "total_postings": 5206347,
+        "build_peak_rss_mb": 333.8
       },
       {
         "key": "rapidfuzz_anyascii_ratio",
         "model": "AnyAscii + RapidFuzz ratio",
         "catalog_size": 200000,
         "n_queries": 40,
-        "build_ms": 580.9,
-        "base_rss_mb": 69.1,
+        "build_ms": 428.5,
+        "base_rss_mb": 69.0,
         "peak_rss_mb": 81.5,
-        "p50_ms": 13.25,
-        "p99_ms": 20.46,
-        "mean_ms": 13.53,
-        "qps": 73.9,
+        "p50_ms": 9.44,
+        "p99_ms": 14.3,
+        "mean_ms": 10.08,
+        "qps": 99.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 97.5
       },
@@ -2656,13 +2656,13 @@
         "model": "RapidFuzz WRatio",
         "catalog_size": 200000,
         "n_queries": 40,
-        "build_ms": 50.4,
-        "base_rss_mb": 73.7,
+        "build_ms": 30.0,
+        "base_rss_mb": 73.8,
         "peak_rss_mb": 87.2,
-        "p50_ms": 625.8,
-        "p99_ms": 2054.25,
-        "mean_ms": 838.92,
-        "qps": 1.2,
+        "p50_ms": 468.84,
+        "p99_ms": 1529.88,
+        "mean_ms": 576.36,
+        "qps": 1.7,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 90.0
       },
@@ -2671,13 +2671,13 @@
         "model": "RapidFuzz ratio",
         "catalog_size": 200000,
         "n_queries": 40,
-        "build_ms": 64.0,
-        "base_rss_mb": 73.7,
-        "peak_rss_mb": 86.2,
-        "p50_ms": 46.98,
-        "p99_ms": 194.32,
-        "mean_ms": 69.26,
-        "qps": 14.4,
+        "build_ms": 30.8,
+        "base_rss_mb": 73.6,
+        "peak_rss_mb": 86.3,
+        "p50_ms": 23.48,
+        "p99_ms": 34.64,
+        "mean_ms": 23.81,
+        "qps": 42.0,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 97.5
       },
@@ -2686,13 +2686,13 @@
         "model": "RapidFuzz DamerauLevenshtein",
         "catalog_size": 200000,
         "n_queries": 40,
-        "build_ms": 160.4,
+        "build_ms": 31.8,
         "base_rss_mb": 73.7,
         "peak_rss_mb": 86.1,
-        "p50_ms": 629.09,
-        "p99_ms": 1666.42,
-        "mean_ms": 729.94,
-        "qps": 1.4,
+        "p50_ms": 306.5,
+        "p99_ms": 1381.91,
+        "mean_ms": 442.51,
+        "qps": 2.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2701,13 +2701,13 @@
         "model": "RapidFuzz JaroWinkler",
         "catalog_size": 200000,
         "n_queries": 40,
-        "build_ms": 127.9,
+        "build_ms": 33.1,
         "base_rss_mb": 73.7,
         "peak_rss_mb": 86.7,
-        "p50_ms": 255.77,
-        "p99_ms": 1237.6,
-        "mean_ms": 370.03,
-        "qps": 2.7,
+        "p50_ms": 26.44,
+        "p99_ms": 42.74,
+        "mean_ms": 26.77,
+        "qps": 37.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 87.5
       },
@@ -2716,13 +2716,13 @@
         "model": "RapidFuzz WRatio cdist (all cores)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "build_ms": 471.2,
-        "base_rss_mb": 73.7,
-        "peak_rss_mb": 323.1,
+        "build_ms": 29.8,
+        "base_rss_mb": 73.8,
+        "peak_rss_mb": 323.2,
         "p50_ms": null,
         "p99_ms": null,
-        "mean_ms": 379.41,
-        "qps": 2.6,
+        "mean_ms": 46.63,
+        "qps": 21.4,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 91.0
       },
@@ -2731,13 +2731,13 @@
         "model": "thefuzz WRatio (v0.22)",
         "catalog_size": 200000,
         "n_queries": 3,
-        "build_ms": 343.0,
-        "base_rss_mb": 94.9,
-        "peak_rss_mb": 127.6,
-        "p50_ms": 3088.06,
-        "p99_ms": 5659.85,
-        "mean_ms": 3942.6,
-        "qps": 0.3,
+        "build_ms": 55.2,
+        "base_rss_mb": 94.8,
+        "peak_rss_mb": 128.9,
+        "p50_ms": 889.46,
+        "p99_ms": 921.39,
+        "mean_ms": 879.26,
+        "qps": 1.1,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2746,13 +2746,13 @@
         "model": "difflib SequenceMatcher (stdlib)",
         "catalog_size": 200000,
         "n_queries": 2,
-        "build_ms": 333.7,
+        "build_ms": 30.4,
         "base_rss_mb": 70.4,
-        "peak_rss_mb": 92.5,
-        "p50_ms": 18780.54,
-        "p99_ms": 19024.7,
-        "mean_ms": 18780.54,
-        "qps": 0.1,
+        "peak_rss_mb": 94.9,
+        "p50_ms": 3255.69,
+        "p99_ms": 3692.49,
+        "mean_ms": 3255.69,
+        "qps": 0.3,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 100.0
       },
@@ -2761,13 +2761,13 @@
         "model": "jellyfish JaroWinkler",
         "catalog_size": 200000,
         "n_queries": 10,
-        "build_ms": 246.0,
-        "base_rss_mb": 70.9,
+        "build_ms": 29.4,
+        "base_rss_mb": 71.0,
         "peak_rss_mb": 78.7,
-        "p50_ms": 886.49,
-        "p99_ms": 2261.64,
-        "mean_ms": 1062.14,
-        "qps": 0.9,
+        "p50_ms": 241.27,
+        "p99_ms": 307.86,
+        "mean_ms": 238.4,
+        "qps": 4.2,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 80.0
       },
@@ -2776,13 +2776,13 @@
         "model": "RuMetaphone (Каньковский 2002)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "build_ms": 8673.4,
-        "base_rss_mb": 113.8,
-        "peak_rss_mb": 115.0,
-        "p50_ms": 2.89,
-        "p99_ms": 22.8,
-        "mean_ms": 5.09,
-        "qps": 195.6,
+        "build_ms": 1543.8,
+        "base_rss_mb": 115.1,
+        "peak_rss_mb": 115.5,
+        "p50_ms": 0.45,
+        "p99_ms": 2.37,
+        "mean_ms": 0.56,
+        "qps": 1789.3,
         "non_empty_pct": 82.0,
         "top5_hit_pct": 61.0
       },
@@ -2791,13 +2791,13 @@
         "model": "3-граммы (pg_trgm-style)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "build_ms": 11652.4,
-        "base_rss_mb": 89.4,
-        "peak_rss_mb": 108.1,
-        "p50_ms": 185.52,
-        "p99_ms": 1472.22,
-        "mean_ms": 289.74,
-        "qps": 3.5,
+        "build_ms": 1055.0,
+        "base_rss_mb": 89.7,
+        "peak_rss_mb": 108.8,
+        "p50_ms": 9.15,
+        "p99_ms": 39.02,
+        "mean_ms": 12.35,
+        "qps": 80.9,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 98.0
       },
@@ -2806,13 +2806,13 @@
         "model": "scikit-learn TF-IDF (char 3-gram)",
         "catalog_size": 200000,
         "n_queries": 100,
-        "build_ms": 10095.2,
+        "build_ms": 1512.3,
         "base_rss_mb": 216.3,
         "peak_rss_mb": 216.9,
-        "p50_ms": 49.07,
-        "p99_ms": 155.99,
-        "mean_ms": 60.51,
-        "qps": 16.5,
+        "p50_ms": 14.76,
+        "p99_ms": 22.62,
+        "mean_ms": 14.96,
+        "qps": 66.8,
         "non_empty_pct": 100.0,
         "top5_hit_pct": 95.0
       }
@@ -2885,94 +2885,94 @@
       {
         "cross_script": "Да",
         "kind": "Байтовый индекс + фонетика EN↔RU + Myers u64",
-        "mean_200k_ms": 6.03,
+        "mean_200k_ms": 1.88,
         "n_queries": 100,
-        "name": "rufuzzy 0.5.2 (Index + Levenshtein)",
-        "p50_200k_ms": 3.8,
-        "p99_200k_ms": 28.56,
-        "pair_ns": 1650,
-        "qps": 166,
-        "score_ns": 70675,
+        "name": "rufuzzy 0.5.3 (Index + Levenshtein)",
+        "p50_200k_ms": 1.28,
+        "p99_200k_ms": 8.05,
+        "pair_ns": 508,
+        "qps": 531.7,
+        "score_ns": 14252,
         "top5_hit_pct": 98
       },
       {
         "cross_script": "Нет",
         "kind": "Линейный перебор Levenshtein O(N)",
-        "mean_200k_ms": 1005.35,
+        "mean_200k_ms": 136.39,
         "n_queries": 30,
         "name": "agnivade/levenshtein v1.2.2",
-        "p50_200k_ms": 753.22,
-        "p99_200k_ms": 4189.12,
-        "pair_ns": 399,
-        "qps": 1,
+        "p50_200k_ms": 102.33,
+        "p99_200k_ms": 433.99,
+        "pair_ns": 109,
+        "qps": 7.3,
         "top5_hit_pct": 100
       },
       {
         "cross_script": "Нет",
         "kind": "Подпоследовательность (subsequence) O(N)",
-        "mean_200k_ms": 2102.13,
+        "mean_200k_ms": 417.33,
         "n_queries": 100,
         "name": "lithammer/fuzzysearch v1.1.8",
-        "p50_200k_ms": 2085.9,
-        "p99_200k_ms": 4328.99,
-        "pair_ns": 751,
-        "qps": 0.5,
+        "p50_200k_ms": 388.14,
+        "p99_200k_ms": 757.6,
+        "pair_ns": 255,
+        "qps": 2.4,
         "top5_hit_pct": 44
       },
       {
         "cross_script": "Нет",
         "kind": "Подпоследовательность (VSCode-стиль) O(N)",
-        "mean_200k_ms": 844.78,
+        "mean_200k_ms": 312.86,
         "n_queries": 100,
         "name": "sahilm/fuzzy v0.1.1",
-        "p50_200k_ms": 692.46,
-        "p99_200k_ms": 2101.63,
-        "pair_ns": 2846,
-        "qps": 1.2,
+        "p50_200k_ms": 280.5,
+        "p99_200k_ms": 688.33,
+        "pair_ns": 779,
+        "qps": 3.2,
         "top5_hit_pct": 44
       }
     ],
-    "rufuzzy_version": "0.5.2"
+    "rufuzzy_version": "0.5.3"
   },
   "wasm": {
-    "date": "2026-12-06",
-    "rufuzzy_version": "0.5.2",
+    "date": "2026-12-07",
+    "rufuzzy_version": "0.5.3",
     "wasm_api_version": 1,
-    "phonetic_rules_version": 8,
+    "phonetic_rules_version": 9,
     "runtime": "Node.js v22.22.0 (V8) + Chromium (cold start)",
     "catalog_sha256": "2670f4faa652a946d49c760ab6b5048748cfce7f51d6df205f8c97d790d653e1",
-    "raw_bytes": 4241232,
-    "raw_mib": 4.04,
-    "gzip_bytes": 1171679,
+    "raw_bytes": 4255005,
+    "raw_mib": 4.06,
+    "gzip_bytes": 1174576,
     "gzip_mib": 1.12,
-    "node_init_ms": 364.1,
-    "chromium_init_ms": 92.3,
+    "node_init_ms": 31.1,
+    "chromium_init_ms": 56.7,
     "search_runtime": "Node.js v22.22.0 (V8)",
     "catalogs": [
       {
         "size": 10000,
         "n_queries": 100,
-        "build_ms": 5518,
-        "rfz_bytes": 3000694,
+        "build_ms": 898.5,
+        "rfz_bytes": 2997559,
         "rfz_mib": 2.86,
-        "save_ms": 406.4,
-        "load_ms": 241,
-        "p50_ms": 19.08,
-        "p95_ms": 116.78,
-        "qps": 30.9,
+        "save_ms": 42.6,
+        "load_ms": 36,
+        "p50_ms": 4.06,
+        "p95_ms": 18.02,
+        "qps": 178.1,
         "top5_hit_pct": 100
       },
       {
         "size": 50000,
         "n_queries": 100,
-        "build_ms": 12870.3,
-        "rfz_bytes": 13521574,
-        "rfz_mib": 12.9,
-        "save_ms": 481.2,
-        "load_ms": 480.9,
-        "p50_ms": 9.83,
-        "p95_ms": 45.94,
-        "qps": 64.6,
+        "build_ms": 4525.6,
+        "rfz_bytes": 13508159,
+        "rfz_mib": 12.88,
+        "save_ms": 180.1,
+        "load_ms": 145.6,
+        "p50_ms": 3.16,
+        "p95_ms": 19.75,
+        "qps": 187,
         "top5_hit_pct": 100
       }
     ]

@@ -6,10 +6,10 @@ and thread-safe in-process byte-arena index search (`RuFuzzy`, `RuFuzzyIndex`).
 """
 from __future__ import annotations
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 EXPECTED_ABI_VERSION = 1
 EXPECTED_INDEX_SCHEMA_VERSION = 1
-EXPECTED_PHONETIC_RULES_VERSION = 8
+EXPECTED_PHONETIC_RULES_VERSION = 9
 
 from .client import (
     IndexMeta,

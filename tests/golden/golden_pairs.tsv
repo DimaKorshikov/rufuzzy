@@ -487,3 +487,12 @@ label	slice	query	target	note
 0	hard_negative	Tefal	Тайвань	cross_medium_consonant_skeleton
 0	hard_negative	Stampa	Стамбул	cross_medium_cons_stop_voicing
 0	hard_negative	BluRadio	Бурятия	cross_medium_cons_stop_voicing
+1	multi_word_orgs	Tsargrad.tv	Царьград	domain_tv_cross_script
+1	cross_script	bogart	Богарт	cross_non_french_final_rt_positive
+1	sku_and_units	Electrolux ECH/AS-2000	Electrolux ECH/AS2000	sku_hyphen_bound_two_letter_prefix
+0	hard_negative	bogart	Бакор	cross_final_rt_and_stop_voicing
+0	hard_negative	WomanHit	Оман	cross_final_it_and_nh_h
+0	hard_negative	Yonhap	ЯНАО	cross_nh_before_a_consonant_skeleton
+0	hard_negative	WABC	АО «ФПК»	cross_initial_w_vs_f_acronym
+0	hard_negative	valeriya	Вильярреал	cross_long_vowel_rich_cons_ending
+0	hard_negative	Ъ-Волга	Volga	cross_standalone_hard_sign_prefix

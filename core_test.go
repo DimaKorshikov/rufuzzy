@@ -1507,8 +1507,8 @@ func TestPhoneticRulesV7AuditRegressions(t *testing.T) {
 }
 
 func TestPhoneticRulesV8(t *testing.T) {
-	if PhoneticRulesVersion != 8 {
-		t.Fatalf("expected PhoneticRulesVersion=8, got %d", PhoneticRulesVersion)
+	if PhoneticRulesVersion < 8 {
+		t.Fatalf("expected PhoneticRulesVersion>=8, got %d", PhoneticRulesVersion)
 	}
 	ent := DefaultMatchOptions()
 	prod := ProductMatchOptions()
@@ -1771,5 +1771,186 @@ func TestPhoneticRulesV8(t *testing.T) {
 		if ab.Score < tc.min {
 			t.Errorf("product positive regression %q <-> %q: got %.4f (want >= %.2f), bd=%+v", tc.a, tc.b, ab.Score, tc.min, ab.Breakdown)
 		}
+	}
+}
+
+func TestPhoneticRulesV9(t *testing.T) {
+	if PhoneticRulesVersion != 9 {
+		t.Fatalf("expected PhoneticRulesVersion=9, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	assertParity := func(label, q, doc string, idxOpts IndexOptions, evalOpts *MatchOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		var hits []MatchResult
+		if evalOpts == nil {
+			hits = idx.Search(q, 1)
+		} else {
+			hits = idx.SearchWithOptions(q, 1, *evalOpts)
+		}
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s expected 1 hit for %q -> %q (score=%.6f), got 0", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Abs(hits[0].Score-want.Score) > 1e-9 || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s mismatch %q -> %q: got=%+v want=%+v", label, q, doc, hits[0], want)
+		}
+		base := idxOpts.Match
+		if evalOpts != nil {
+			base = *evalOpts
+		}
+		if want.Score < 1.0 {
+			eqOpts := base
+			eqOpts.MinScore = want.Score
+			if len(idx.SearchWithOptions(q, 1, eqOpts)) != 1 {
+				t.Errorf("%s MinScore==score dropped hit for %q -> %q", label, q, doc)
+			}
+			hiOpts := base
+			hiOpts.MinScore = math.Nextafter(want.Score, 1.0)
+			if len(idx.SearchWithOptions(q, 1, hiOpts)) != 0 {
+				t.Errorf("%s MinScore>score kept hit for %q -> %q", label, q, doc)
+			}
+		}
+	}
+
+	// 1. Extended safe domain stripping (only after '.', leaving space-separated "Samsung TV" intact).
+	for _, tc := range []struct{ in, want string }{
+		{"Tsargrad.tv", "tsargrad"},
+		{"example.io", "example"},
+		{"t.me", "t.me"}, // 1-rune stem before .me must NOT be stripped
+		{"brand.me", "brand"},
+		{"radio.fm", "radio"},
+		{"shop.by", "shop"},
+		{"bank.kz", "bank"},
+		{"tool.ai", "tool"},
+		{"Samsung TV", "samsung tv"},
+	} {
+		if got := NormalizeEntity(tc.in, ent.Normalize); got != tc.want {
+			t.Errorf("NormalizeEntity(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// 2. Entity false positives fixed in rules v9.
+	entNeg := []struct {
+		a, b string
+		max  float64
+		req  bool
+	}{
+		{"bogart", "Бакор", 0.70, true},
+		{"Jacques Bogart", "Бакор", 0.70, false},
+		{"WomanHit", "Оман", 0.70, false},
+		{"Yonhap", "ЯНАО", 0.70, false},
+		{"WABC", "АО «ФПК»", 0.70, false},
+		{"valeriya", "Вильярреал", 0.76, false},
+		{"Ъ-Волга", "Volga", 0.79, true},
+	}
+	for _, tc := range entNeg {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("symmetry mismatch %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score >= tc.max {
+			t.Errorf("v9 FP regression %q <-> %q: got %.4f (want < %.2f), bd=%+v", tc.a, tc.b, ab.Score, tc.max, ab.Breakdown)
+		}
+		assertParity("ent neg fwd", tc.a, tc.b, DefaultIndexOptions(), nil, ab, tc.req)
+		assertParity("ent neg rev", tc.b, tc.a, DefaultIndexOptions(), nil, ab, tc.req)
+	}
+
+	// 3. Entity positive invariants (French silent -t, German silent h, .tv domain, non-French -rt/-st).
+	entPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"Tsargrad.tv", "Царьград", 0.99},
+		{"bogart", "Богарт", 0.99},
+		{"Brest", "Брест", 0.99},
+		{"Smart", "Смарт", 0.99},
+		{"Tissot", "тиссо", 0.99},
+		{"Laurent", "лоран", 0.90},
+		{"Chevrolet", "шевроле", 0.99},
+		{"Peugeot", "пежо", 0.72},
+		{"Renault", "рено", 0.75},
+		{"Sennheiser", "зенхайзер", 0.99},
+		{"Liebherr", "либхер", 0.99},
+	}
+	for _, tc := range entPos {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("pos symmetry %q <-> %q: %.6f vs %.6f", tc.a, tc.b, ab.Score, ba.Score)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("v9 pos regression %q <-> %q: got %.4f (want >= %.2f)", tc.a, tc.b, ab.Score, tc.min)
+		}
+	}
+
+	// 4. Product profile fixes: parenthetical acronyms not penalized as 2-letter series;
+	// direct-hyphen-bound 2-letter SKU prefixes before >=3 digits ("AS-2000", "IS-250").
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"The Financial Times (FT)", "The Financial Times", 0.90},
+		{"Financial Times (FT)", "Financial Times", 0.90},
+		{"Electrolux ECH/AS-2000", "Electrolux ECH/AS2000", 0.99},
+		{"Electrolux ECH/AS-2000W", "Electrolux ECH/AS2000W", 0.99},
+		{"AS-2000W", "AS2000W", 0.99},
+		{"AS-2000 K", "AS2000K", 0.99},
+		{"Lexus IS-250", "Lexus IS250", 0.99},
+	} {
+		ab := Score(tc.a, tc.b, prod)
+		ba := Score(tc.b, tc.a, prod)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("prod symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("prod pos regression %q <-> %q: got %.4f (want >= %.2f), bd=%+v", tc.a, tc.b, ab.Score, tc.min, ab.Breakdown)
+		}
+		assertParity("prod pos fwd", tc.a, tc.b, ProductIndexOptions(), nil, ab, true)
+		assertParity("prod pos rev", tc.b, tc.a, ProductIndexOptions(), nil, ab, true)
+		assertParity("ent->prod", tc.a, tc.b, DefaultIndexOptions(), &prod, ab, true)
+	}
+	if sr := Score("газонокосилка husqvarna", "газонокосилка husqvarna lc", prod); sr.Score >= 0.70 {
+		t.Errorf("husqvarna vs lc should still be penalized, got %.4f", sr.Score)
+	}
+	// Non-acronym parenthetical series must preserve positional order ("Husqvarna (LC) пила" == "Husqvarna LC пила").
+	hqParen := Score("Husqvarna (LC) пила", "Husqvarna пила", prod)
+	hqPlain := Score("Husqvarna LC пила", "Husqvarna пила", prod)
+	if math.Abs(hqParen.Breakdown.NumericPenalty-hqPlain.Breakdown.NumericPenalty) > 1e-9 || hqParen.Breakdown.NumericPenalty < 0.27 {
+		t.Errorf("paren series penalty mismatch: paren=%.4f plain=%.4f (want 0.28)", hqParen.Breakdown.NumericPenalty, hqPlain.Breakdown.NumericPenalty)
+	}
+	if math.Abs(hqParen.Score-hqPlain.Score) > 1e-9 || hqParen.Score >= 0.70 {
+		t.Errorf("paren series score mismatch: paren=%.4f plain=%.4f", hqParen.Score, hqPlain.Score)
+	}
+	// Mixed acronym + non-acronym parentheses keep positional context for the series token.
+	ftMix := Score("Financial Times (FT) (LC) edition", "Financial Times edition", prod)
+	if ftMix.Breakdown.NumericPenalty < 0.27 {
+		t.Errorf("mixed (FT) (LC) series penalty lost: got %.4f (want 0.28)", ftMix.Breakdown.NumericPenalty)
+	}
+	if sr := Score("2-in-1", "2in1", prod); sr.Score >= 0.70 {
+		t.Errorf("2-in-1 must not compact 'in-1', got %.4f", sr.Score)
+	}
+	if sr := Score("Electrolux ECH/AS-2000", "Electrolux ECH/AS-2500", prod); sr.Score >= 0.70 {
+		t.Errorf("different AS model numbers must still conflict, got %.4f", sr.Score)
+	}
+	if sr := Score("AS-2000W", "AS-2500W", prod); sr.Score >= 0.70 {
+		t.Errorf("different AS-2000W/AS-2500W numbers must still conflict, got %.4f", sr.Score)
+	}
+	// Direct monotonicity check around 0.64 and 0.74 for crossMediumConsonantCompress.
+	pa := Prepare("bogart", ent)
+	pb := Prepare("Бакор", ent)
+	prev := -1.0
+	for step := 60; step <= 100; step++ {
+		raw := float64(step) / 100.0
+		got := crossMediumConsonantCompress(pa, pb, raw)
+		if got < prev-1e-12 {
+			t.Fatalf("crossMediumConsonantCompress non-monotonic at %.2f: %.6f < %.6f", raw, got, prev)
+		}
+		prev = got
 	}
 }

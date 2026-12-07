@@ -800,8 +800,8 @@ func preparedNumericAndRolePenalty(pa, pb Prepared, opts MatchOptions, crossPair
 			}
 		}
 		if !opts.Normalize.StripLegalSuffixes {
-			s2a := extractProductTwoLetterSeries(ta)
-			s2b := extractProductTwoLetterSeries(tb)
+			s2a := extractProductTwoLetterSeries(pa.Raw, ta, opts.Normalize)
+			s2b := extractProductTwoLetterSeries(pb.Raw, tb, opts.Normalize)
 			if len(s2a) > 0 && len(s2b) > 0 {
 				if !sameStringSet(s2a, s2b) {
 					pen = math.Max(pen, 0.38)
@@ -956,14 +956,68 @@ func isProductTwoLetterSeriesAt(toks []string, i int) bool {
 	return HasLatin(prev) && !HasCyrillic(prev) && len(prev) >= 2 && !isPureQuantityNumber(prev)
 }
 
-func extractProductTwoLetterSeries(toks []string) []string {
+func extractProductTwoLetterSeries(raw string, toks []string, normOpts NormalizeOptions) []string {
 	if len(toks) < 2 {
 		return nil
 	}
+	checkToks := toks
+	if strings.IndexByte(raw, '(') >= 0 {
+		base, paren := splitParenTokens(raw, normOpts)
+		hasParenAcronym := false
+		for _, pt := range paren {
+			if isAcronymOfTokens(pt, base) {
+				hasParenAcronym = true
+				break
+			}
+		}
+		if hasParenAcronym {
+			// Rebuild token list in original positional order, dropping only parenthetical
+			// tokens that spell an acronym of the outside text so non-acronym tokens inside
+			// parentheses keep their preceding token context (e.g. "Husqvarna (LC) пила").
+			checkToks = make([]string, 0, len(toks))
+			depth := 0
+			outStart := 0
+			parenStart := -1
+			appendParen := func(seg string) {
+				for _, pt := range tokenizeAndCompactModelCodes(seg, normOpts) {
+					if isAcronymOfTokens(pt, base) {
+						continue
+					}
+					checkToks = append(checkToks, pt)
+				}
+			}
+			for i := 0; i < len(raw); i++ {
+				switch raw[i] {
+				case '(':
+					if depth == 0 {
+						if i > outStart {
+							checkToks = append(checkToks, tokenizeAndCompactModelCodes(raw[outStart:i], normOpts)...)
+						}
+						parenStart = i + 1
+					}
+					depth++
+				case ')':
+					if depth > 0 {
+						depth--
+						if depth == 0 && parenStart >= 0 {
+							appendParen(raw[parenStart:i])
+							parenStart = -1
+							outStart = i + 1
+						}
+					}
+				}
+			}
+			if depth > 0 && parenStart >= 0 && parenStart < len(raw) {
+				appendParen(raw[parenStart:])
+			} else if depth == 0 && outStart < len(raw) {
+				checkToks = append(checkToks, tokenizeAndCompactModelCodes(raw[outStart:], normOpts)...)
+			}
+		}
+	}
 	var out []string
-	for i := 1; i < len(toks); i++ {
-		if isProductTwoLetterSeriesAt(toks, i) && !containsToken(out, toks[i]) {
-			out = append(out, toks[i])
+	for i := 1; i < len(checkToks); i++ {
+		if isProductTwoLetterSeriesAt(checkToks, i) && !containsToken(out, checkToks[i]) {
+			out = append(out, checkToks[i])
 		}
 	}
 	return out
@@ -1934,10 +1988,15 @@ func crossSubsetCompress(pa, pb Prepared, score float64, opts MatchOptions) floa
 	if score <= 0.70 {
 		return score
 	}
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	// Standalone Cyrillic hard-sign brand prefix ("Ъ-Волга" vs "Volga") produces an empty
+	// phonetic key and would otherwise bypass maxJoinedCrossSim at 1.000.
+	if containsToken(ta, "ъ") != containsToken(tb, "ъ") {
+		return 0.70 + 0.25*(score-0.70)
+	}
 	if maxJoinedCrossSim(pa.CrossKeys, pb.CrossKeys) >= 0.85 {
 		return score
 	}
-	ta, tb := preparedTokens(pa), preparedTokens(pb)
 	eaAll := filterCrossSubstantiveTokens(pa, tb, opts)
 	ebAll := filterCrossSubstantiveTokens(pb, ta, opts)
 	if len(eaAll) == 0 || len(ebAll) == 0 || len(eaAll) == len(ebAll) {
@@ -2756,7 +2815,27 @@ func compactModelCodeTokensWithHyphen(toks []string, hyphenBefore []bool) []stri
 	out := make([]string, 0, len(toks))
 	for i := 0; i < len(toks); i++ {
 		if i+1 < len(toks) {
-			if okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(toks[i]); okPrefix {
+			okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(toks[i])
+			// Allow direct-hyphen-bound 2-letter Latin SKU prefixes ("AS-2000", "AS-2000W", "IS-250") even
+			// when the letters overlap an English function word in nonModelCodePrefixes, provided the
+			// numeric tail starts with at least 3 ASCII digits and satisfies isModelCodeNumericTail
+			// (leaving "2-in-1", "top-10", "win-11" and multi-char units like "in-200gb" intact).
+			if !okPrefix && i+1 < len(hyphenBefore) && hyphenBefore[i+1] && len(toks[i]) == 2 &&
+				toks[i][0] >= 'a' && toks[i][0] <= 'z' && toks[i][1] >= 'a' && toks[i][1] <= 'z' {
+				dLen := 0
+				for dLen < len(toks[i+1]) && toks[i+1][dLen] >= '0' && toks[i+1][dLen] <= '9' {
+					dLen++
+				}
+				if dLen >= 3 && isModelCodeNumericTail(toks[i+1], false, true) {
+					_, isUnit := canonicalMeasurementUnits[toks[i]]
+					_, isMod := modelModifiers[toks[i]]
+					_, isLeg := legalSuffixes[toks[i]]
+					if !isUnit && !isMod && !isLeg {
+						okPrefix, prefixIsCyr, requireMultiDigit = true, false, true
+					}
+				}
+			}
+			if okPrefix {
 				// Do not merge if the prefix itself acts as a measurement unit for a preceding pure number
 				// ("16 мб 23", "5 кг 10") or if the following number is followed by a unit ("x 5 kg", "GSB 18 V").
 				// Preceding non-unit quantities like "220V P-6000" still merge "P-6000" -> "p6000".
@@ -3574,13 +3653,16 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 				pen = math.Max(pen, 0.25)
 			}
 		}
-		// Guard f <-> в and w <-> ф before vowels/sonorants ("FEELZ" != "Велес") without penalizing
+		// Guard f <-> в and w <-> ф before vowels/sonorants ("FEELZ" != "Велес") and w <-> ф
+		// against pure-consonant Cyrillic acronyms ("WABC" != "ФПК") without penalizing
 		// German initial v -> ф ("Volkswagen" <-> "Фольксваген", "Vogel" <-> "Фогель").
-		fvConflict := (pa.FirstRune == 'f' && pb.FirstRune == 'в') ||
-			(pb.FirstRune == 'f' && pa.FirstRune == 'в') ||
-			(pa.FirstRune == 'w' && pb.FirstRune == 'ф') ||
-			(pb.FirstRune == 'w' && pa.FirstRune == 'ф')
-		if fvConflict && isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
+		fVsV := (pa.FirstRune == 'f' && pb.FirstRune == 'в') || (pb.FirstRune == 'f' && pa.FirstRune == 'в')
+		wVsF := (pa.FirstRune == 'w' && pb.FirstRune == 'ф') || (pb.FirstRune == 'w' && pa.FirstRune == 'ф')
+		if fVsV && isVoicedInitialContext(pa.SecondRune) && isVoicedInitialContext(pb.SecondRune) {
+			pen = math.Max(pen, 0.25)
+		} else if wVsF &&
+			(isVoicedInitialContext(pa.SecondRune) || isPureConsonantToken(pa.Norm)) &&
+			(isVoicedInitialContext(pb.SecondRune) || isPureConsonantToken(pb.Norm)) {
 			pen = math.Max(pen, 0.25)
 		}
 		if maxL <= 5 {
@@ -3676,28 +3758,37 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 			checkedLongCons := false
 			bestConsSim := 0.0
 			bestMaxCons := 0
+			checkedShortLong := false
+			bestShortLongSim := 0.0
+			bestShortLongMin := 0
+			bestShortLongMax := 0
 			for _, ka := range pa.CrossKeys {
 				if ka == "" || !isASCIIString(ka) {
 					continue
 				}
 				ca := stripCrossKeyVowels(ka)
-				if len(ca) < 5 {
-					continue
-				}
 				for _, kb := range pb.CrossKeys {
 					if kb == "" || !isASCIIString(kb) {
 						continue
 					}
 					cb := stripCrossKeyVowels(kb)
-					if len(cb) < 5 {
-						continue
-					}
-					checkedLongCons = true
-					s := weightedASCIIKeySim(ca, cb)
-					mc := max(len(ca), len(cb))
-					if s > bestConsSim || (s == bestConsSim && mc > bestMaxCons) {
-						bestConsSim = s
-						bestMaxCons = mc
+					if len(ca) >= 5 && len(cb) >= 5 {
+						checkedLongCons = true
+						s := weightedASCIIKeySim(ca, cb)
+						mc := max(len(ca), len(cb))
+						if s > bestConsSim || (s == bestConsSim && mc > bestMaxCons) {
+							bestConsSim = s
+							bestMaxCons = mc
+						}
+					} else if len(ca) >= 3 && len(cb) >= 3 {
+						checkedShortLong = true
+						s := weightedASCIIKeySim(ca, cb)
+						mn, mc := min(len(ca), len(cb)), max(len(ca), len(cb))
+						if s > bestShortLongSim || (s == bestShortLongSim && (mc > bestShortLongMax || (mc == bestShortLongMax && mn > bestShortLongMin))) {
+							bestShortLongSim = s
+							bestShortLongMin = mn
+							bestShortLongMax = mc
+						}
 					}
 				}
 			}
@@ -3705,6 +3796,16 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 				if bestMaxCons >= 6 && bestConsSim < 0.75 {
 					pen = math.Max(pen, 0.15)
 				} else if bestMaxCons == 5 && bestConsSim < 0.81 {
+					pen = math.Max(pen, 0.12)
+				}
+			} else if checkedShortLong && bestShortLongMin == 3 && bestShortLongMax == 4 && bestShortLongSim <= 0.75 {
+				// Vowel-rich long words with diverging 3-vs-4 consonant skeleton and different
+				// vowel/consonant ending ("valeriya" FLR/-я vs "вильярреал" FLRL/-л).
+				la, _ := utf8.DecodeLastRuneInString(pa.Norm)
+				lb, _ := utf8.DecodeLastRuneInString(pb.Norm)
+				va := isLatVowel(la) || isCyrVowel(la)
+				vb := isLatVowel(lb) || isCyrVowel(lb)
+				if va != vb {
 					pen = math.Max(pen, 0.12)
 				}
 			}
@@ -3721,7 +3822,7 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 // depressing genuine French silent-ending brand matches ("Peugeot" <-> "пежо", "Renault" <-> "рено")
 // or 6+ consonant typos ("Grundfos" <-> "грюнфос").
 func crossMediumConsonantCompress(pa, pb Prepared, score float64) float64 {
-	if score <= 0.74 || !pa.SingleWord || !pb.SingleWord {
+	if score <= 0.64 || !pa.SingleWord || !pb.SingleWord {
 		return score
 	}
 	maxL := max(pa.RuneLen, pb.RuneLen)
@@ -3759,7 +3860,10 @@ func crossMediumConsonantCompress(pa, pb Prepared, score float64) float64 {
 	if !checked {
 		return score
 	}
-	if bestConsSim < 0.72 || (bestConsSim <= 0.805 && hasAlignedStopVoicingMismatch(pa, pb)) {
+	if bestConsSim <= 0.805 && hasAlignedStopVoicingMismatch(pa, pb) {
+		return 0.64 + 0.25*(score-0.64)
+	}
+	if score > 0.74 && bestConsSim < 0.72 {
 		return 0.74 + 0.25*(score-0.74)
 	}
 	return score

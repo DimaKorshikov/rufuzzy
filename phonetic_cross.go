@@ -895,9 +895,24 @@ func crossLatinToken(tok string) []string {
 			// English "j" -> C; French "j" -> Z; Spanish "j" (Navojoa) -> H; German/Slavic "j" -> I
 			addOpts("C", "Z", "H", "I")
 		case 'd', 't', 'đ', 'ð', 'ď', 'ť', 'ţ', 'ț':
-			// French silent final 't' after vowel/sonorant/s (Peugeot, Renault, Tissot, Laurent, Brest),
-			// never after stops such as -pt/-kt/-ft (ChatGPT, Microsoft).
-			if r == 't' && i == n-1 && n >= 5 && (isLatVowel(rs[i-1]) || rs[i-1] == 'l' || rs[i-1] == 'n' || rs[i-1] == 'r' || rs[i-1] == 's') {
+			// French silent final 't' occurs in Russian transcription in "-ot" (Peugeot, Tissot, Merlot),
+			// "-et" (Piaget, Breguet, Chevrolet, Moët), "-ault"/"-ult" (Renault, Dassault), and
+			// "-ent"/"-ant"/"-ont" (Laurent, Dupont, Croissant) — NOT in English/Germanic "-rt" (Bogart,
+			// Smart, Walmart), "-it" (WomanHit, Credit, Reddit), "-st" (Brest, Post), "-at", or "-ut".
+			silentFinalT := false
+			if r == 't' && i == n-1 && n >= 5 {
+				prev := rs[i-1]
+				prev2 := rs[i-2]
+				switch {
+				case prev == 'o' || prev == 'e':
+					silentFinalT = true
+				case prev == 'l' && prev2 == 'u':
+					silentFinalT = true
+				case prev == 'n' && (prev2 == 'e' || prev2 == 'a' || prev2 == 'o'):
+					silentFinalT = true
+				}
+			}
+			if silentFinalT {
 				addOpts("T", "")
 			} else {
 				addOpts("T")
@@ -940,11 +955,13 @@ func crossLatinToken(tok string) []string {
 		case 'h':
 			// Silent 'h' occurs word-initially (Honor, Hermes), word-finally (Sarah, Utah),
 			// in final "-he" (Grohe), as lengthening 'h' before sonorants l/m/n/r (Stihl, Kohl,
-			// Lehmann, Bahnhof), or after a consonant (Liebherr, Sennheiser).
+			// Lehmann, Bahnhof), or after a consonant (Liebherr, Sennheiser), except "nh" before
+			// non-'e' vowels where compounds/transcriptions pronounce /h/ (Yonhap, WomanHit, Manhattan).
 			// Intervocalic medial 'h' (VALEHINO, Yamaha) and 'h' before stops (progoroduhta) stay 'H'.
+			afterConsSilent := i > 0 && !isLatVowel(rs[i-1]) && (rs[i-1] != 'n' || (i+1 < n && rs[i+1] == 'e'))
 			silentH := i == 0 || i == n-1 ||
 				(i+1 == n-1 && rs[i+1] == 'e') ||
-				(i > 0 && !isLatVowel(rs[i-1])) ||
+				afterConsSilent ||
 				(i+1 < n && (rs[i+1] == 'l' || rs[i+1] == 'm' || rs[i+1] == 'n' || rs[i+1] == 'r'))
 			if silentH {
 				addOpts("H", "")

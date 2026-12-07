@@ -78,7 +78,10 @@ var trailingLegalSuffixes = map[string]struct{}{
 	"oy": {}, "ab": {}, "as": {}, "lp": {}, "ug": {}, "од": {},
 }
 
-var domainSuffixes = []string{".ру", ".ru", ".рф", ".su", ".com", ".net", ".org"}
+var domainSuffixes = []string{
+	".ру", ".ru", ".рф", ".su", ".by", ".kz",
+	".com", ".net", ".org", ".tv", ".io", ".me", ".fm", ".ai", ".info", ".biz",
+}
 
 var latToCyrHomoglyph = map[rune]rune{
 	'a': 'а', 'c': 'с', 'e': 'е', 'h': 'н', 'k': 'к',
