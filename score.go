@@ -399,12 +399,11 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 			}
 			ta, tb := preparedTokens(pa), preparedTokens(pb)
 			if len(ta) != len(tb) {
-				if extra, isMedia := hasRoleOrgExtraQualifier(pa, pb, opts); extra {
-					if isMedia {
-						pen = math.Max(pen, 0.25)
-					} else {
-						pen = math.Max(pen, 0.22)
-					}
+				switch hasRoleOrgExtraQualifier(pa, pb, opts) {
+				case roleQualMedia:
+					pen = math.Max(pen, 0.25)
+				case roleQualDefault, roleQualInst:
+					pen = math.Max(pen, 0.22)
 				}
 			}
 			if hasAsymmetricParenQualifier(pa, pb, opts) {
@@ -490,12 +489,33 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		}
 	}
 
-	hasExtraRoleQual := false
-	hasExtraMediaQual := false
+	dedRel := dedRelNone
+	var dedA, dedB dedicationSpec
+	roleQual := roleQualNone
 	hasParenQual := false
 	if opts.GuardNumbers {
-		if len(pa.Tokens) != len(pb.Tokens) {
-			hasExtraRoleQual, hasExtraMediaQual = hasRoleOrgExtraQualifier(pa, pb, opts)
+		dedA, dedB, dedRel = evaluateDedications(pa, pb, opts)
+		switch dedRel {
+		case dedRelCompat:
+			if len(dedA.base) != len(dedB.base) {
+				roleQual = hasRoleOrgExtraQualifierTokens(dedA.base, dedB.base, pa, pb, opts)
+			}
+		case dedRelOneSide:
+			dBase, oBase := dedA.base, dedB.base
+			if dedB.kind == dedicationPerson {
+				dBase, oBase = dedB.base, dedA.base
+			}
+			if isSpecificDedicationBase(oBase) {
+				if len(dBase) != len(oBase) {
+					roleQual = hasRoleOrgExtraQualifierTokens(dBase, oBase, pa, pb, opts)
+				}
+			} else if len(pa.Tokens) != len(pb.Tokens) {
+				roleQual = hasRoleOrgExtraQualifier(pa, pb, opts)
+			}
+		default:
+			if len(pa.Tokens) != len(pb.Tokens) {
+				roleQual = hasRoleOrgExtraQualifier(pa, pb, opts)
+			}
 		}
 		hasParenQual = hasAsymmetricParenQualifier(pa, pb, opts)
 	}
@@ -504,8 +524,9 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
 		suppressTokenSet := opts.GuardNumbers && (preparedConflictingRole(pa, pb) ||
 			hasAsymmetricProductCategory(pa, pb) ||
-			hasExtraRoleQual ||
+			roleQual != roleQualNone ||
 			hasParenQual ||
+			dedRel == dedRelConflict ||
 			hasProductExtraLatinQualifier(pa, pb, opts))
 		if !suppressTokenSet {
 			surface = 0.35*surface + 0.65*bd.TokenSet
@@ -522,14 +543,25 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 			score = boosted
 		}
 	}
+	if opts.GuardNumbers && roleQual == roleQualNone {
+		if canonScore := canonicalDedicationScore(dedA, dedB, dedRel, pa, pb, opts); canonScore > score {
+			score = canonScore
+		}
+	}
 
 	if opts.GuardNumbers {
 		pen := preparedNumericAndRolePenalty(pa, pb, opts, false)
-		if hasExtraMediaQual {
+		switch roleQual {
+		case roleQualMedia:
 			pen = math.Max(pen, 0.22)
+		case roleQualInst:
+			pen = math.Max(pen, 0.12)
 		}
 		if hasParenQual {
 			pen = math.Max(pen, 0.22)
+		}
+		if dedRel == dedRelConflict {
+			pen = math.Max(pen, 0.25)
 		}
 		if rPen := residualTokenConflictPenalty(pa, pb, opts, false); rPen > pen {
 			pen = rPen
@@ -962,55 +994,40 @@ func extractProductTwoLetterSeries(raw string, toks []string, normOpts Normalize
 	}
 	checkToks := toks
 	if strings.IndexByte(raw, '(') >= 0 {
-		base, paren := splitParenTokens(raw, normOpts)
+		base, groups := splitParenGroups(raw, normOpts)
 		hasParenAcronym := false
-		for _, pt := range paren {
-			if isAcronymOfTokens(pt, base) {
-				hasParenAcronym = true
+		for _, g := range groups {
+			for _, pt := range g.tokens {
+				if isParenTokenAcronym(pt, base, nil, g.prefixLen) {
+					hasParenAcronym = true
+					break
+				}
+			}
+			if hasParenAcronym {
 				break
 			}
 		}
 		if hasParenAcronym {
 			// Rebuild token list in original positional order, dropping only parenthetical
-			// tokens that spell an acronym of the outside text so non-acronym tokens inside
-			// parentheses keep their preceding token context (e.g. "Husqvarna (LC) пила").
+			// tokens that spell an acronym of the outside text or preceding prefix so
+			// non-acronym tokens inside parentheses keep their preceding token context
+			// (e.g. "Husqvarna (LC) пила", "Financial Times (FT) (LC) edition").
 			checkToks = make([]string, 0, len(toks))
-			depth := 0
-			outStart := 0
-			parenStart := -1
-			appendParen := func(seg string) {
-				for _, pt := range tokenizeAndCompactModelCodes(seg, normOpts) {
-					if isAcronymOfTokens(pt, base) {
+			basePos := 0
+			for _, g := range groups {
+				if g.prefixLen > basePos {
+					checkToks = append(checkToks, base[basePos:g.prefixLen]...)
+					basePos = g.prefixLen
+				}
+				for _, pt := range g.tokens {
+					if isParenTokenAcronym(pt, base, nil, g.prefixLen) {
 						continue
 					}
 					checkToks = append(checkToks, pt)
 				}
 			}
-			for i := 0; i < len(raw); i++ {
-				switch raw[i] {
-				case '(':
-					if depth == 0 {
-						if i > outStart {
-							checkToks = append(checkToks, tokenizeAndCompactModelCodes(raw[outStart:i], normOpts)...)
-						}
-						parenStart = i + 1
-					}
-					depth++
-				case ')':
-					if depth > 0 {
-						depth--
-						if depth == 0 && parenStart >= 0 {
-							appendParen(raw[parenStart:i])
-							parenStart = -1
-							outStart = i + 1
-						}
-					}
-				}
-			}
-			if depth > 0 && parenStart >= 0 && parenStart < len(raw) {
-				appendParen(raw[parenStart:])
-			} else if depth == 0 && outStart < len(raw) {
-				checkToks = append(checkToks, tokenizeAndCompactModelCodes(raw[outStart:], normOpts)...)
+			if basePos < len(base) {
+				checkToks = append(checkToks, base[basePos:]...)
 			}
 		}
 	}
@@ -1058,7 +1075,10 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 	if len(ta) < 2 || len(tb) < 2 {
 		return false
 	}
-	checkExtra := func(src, dst []string, dstRoles []string) bool {
+	checkExtra := func(srcRaw string, src, dst []string, dstRoles []string) bool {
+		var pBase []string
+		var pGroups []parenTokenGroup
+		parsedParen := false
 		for i, t := range src {
 			if containsToken(dst, t) {
 				continue
@@ -1081,6 +1101,15 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 			if isAcronymOfTokens(t, dst) {
 				continue
 			}
+			if strings.IndexByte(srcRaw, '(') >= 0 {
+				if !parsedParen {
+					pBase, pGroups = splitParenGroups(srcRaw, opts.Normalize)
+					parsedParen = true
+				}
+				if len(pGroups) > 0 && isTokenAnyParenAcronym(t, pBase, dst, pGroups) {
+					continue
+				}
+			}
 			// Ignore close spelling typos of a token already present on dst
 			isTypo := false
 			for _, o := range dst {
@@ -1095,7 +1124,7 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 		}
 		return false
 	}
-	return checkExtra(ta, tb, pb.RoleTokens) || checkExtra(tb, ta, pa.RoleTokens)
+	return checkExtra(pa.Raw, ta, tb, pb.RoleTokens) || checkExtra(pb.Raw, tb, ta, pa.RoleTokens)
 }
 
 func hasMediaRole(roles []string) bool {
@@ -1258,14 +1287,69 @@ func initialLetterEquiv(a, b rune) bool {
 	return false
 }
 
+// russianCompoundStemPrefixes lists unambiguous Russian combining first stems (plus narrow
+// non-compound stem exclusions such as "туристический", "автоматический", "информационный")
+// used to locate true internal morpheme boundaries for single-extra-letter compound initialisms
+// (e.g. "тур|операторов" -> АТОР, "нефте|перерабатывающий" -> МНПЗ, "газо|химический" -> АГХК,
+// "аэро|гидродинамический" -> ЦАГИ, "электро|механический" -> УЭМЗ) without accepting arbitrary
+// internal letters such as "(АТЕР)" or "(АТПР)" or false splits inside plain adjectives
+// ("государственный", "российский", "городской", "финансовый").
+var russianCompoundStemPrefixes = []string{
+	"тур", "нефте", "газо", "аэро", "электро", "авто", "авиа", "судо", "рыбо",
+	"энерго", "радио", "теле", "тепло", "гидро", "био", "хим", "машино",
+	"приборо", "станко", "металло", "вагоно", "сельхоз", "лесо", "горно",
+	"водо", "градо", "здраво", "микро", "нано", "кино", "фото", "метео",
+	"крипто", "кибер", "строй", "информ",
+}
+
+func isNonCompoundPrefixRest(pref, rest string) bool {
+	switch pref {
+	case "тур":
+		return strings.HasPrefix(rest, "ист")
+	case "авто":
+		return strings.HasPrefix(rest, "мат") || strings.HasPrefix(rest, "ном") ||
+			strings.HasPrefix(rest, "риз") || strings.HasPrefix(rest, "рит")
+	case "био":
+		return strings.HasPrefix(rest, "граф") || strings.HasPrefix(rest, "лог")
+	case "хим":
+		return strings.HasPrefix(rest, "ич") || strings.HasPrefix(rest, "ик")
+	case "информ":
+		return strings.HasPrefix(rest, "ац") || strings.HasPrefix(rest, "ир")
+	}
+	return false
+}
+
+func compoundSecondStemInitial(tok string) (rune, bool) {
+	if utf8.RuneCountInString(tok) < 9 {
+		return 0, false
+	}
+	for _, pref := range russianCompoundStemPrefixes {
+		if strings.HasPrefix(tok, pref) {
+			rest := tok[len(pref):]
+			if utf8.RuneCountInString(rest) >= 4 && !isNonCompoundPrefixRest(pref, rest) {
+				r, _ := utf8.DecodeRuneInString(rest)
+				if r != utf8.RuneError && unicode.IsLetter(r) {
+					return r, true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
 // isAcronymOfTokens reports whether cand is an initialism/acronym formed from the leading
 // letters of baseToks (e.g. "ap" for ["associated", "press"], "мгу" or "mgu" for ["московский",
-// "государственный", "университет"], "срнц" or "srnc").
+// "государственный", "университет"], "срнц" or "srnc"), including single-extra-letter Russian
+// compound initialisms where one long compound word (>= 9 runes) splits on a recognized
+// Russian combining prefix and contributes both its leading letter and the exact second-stem
+// initial (e.g. "атор" for "ассоциация тур|операторов россии", "мнпз" for
+// "московский нефте|перерабатывающий завод", "агхк", "цаги").
 func isAcronymOfTokens(cand string, baseToks []string) bool {
 	cr := []rune(cand)
-	if len(cr) < 2 || len(cr) > len(baseToks) {
+	if len(cr) < 2 || len(cr) > len(baseToks)+1 {
 		return false
 	}
+	var contentToks []string
 	var initials []rune
 	for _, bt := range baseToks {
 		if _, skip := residualFunctionWords[bt]; skip {
@@ -1273,6 +1357,7 @@ func isAcronymOfTokens(cand string, baseToks []string) bool {
 		}
 		r, _ := utf8.DecodeRuneInString(bt)
 		if r != utf8.RuneError {
+			contentToks = append(contentToks, bt)
 			initials = append(initials, r)
 		}
 	}
@@ -1289,13 +1374,47 @@ func isAcronymOfTokens(cand string, baseToks []string) bool {
 		}
 	}
 	if len(cr) == len(baseToks) {
+		match := true
 		for i, bt := range baseToks {
 			r, _ := utf8.DecodeRuneInString(bt)
 			if !initialLetterEquiv(cr[i], r) {
-				return false
+				match = false
+				break
 			}
 		}
-		return true
+		if match {
+			return true
+		}
+	}
+	if len(contentToks) >= 3 && len(cr) == len(contentToks)+1 && len(cr) <= 8 {
+		for splitIdx, bt := range contentToks {
+			secInit, hasSplit := compoundSecondStemInitial(bt)
+			if !hasSplit {
+				continue
+			}
+			ok := true
+			for k := 0; k < splitIdx; k++ {
+				if !initialLetterEquiv(cr[k], initials[k]) {
+					ok = false
+					break
+				}
+			}
+			if !ok || !initialLetterEquiv(cr[splitIdx], initials[splitIdx]) {
+				continue
+			}
+			if !initialLetterEquiv(cr[splitIdx+1], secInit) {
+				continue
+			}
+			for k := splitIdx + 1; k < len(contentToks); k++ {
+				if !initialLetterEquiv(cr[k+1], initials[k]) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -1473,51 +1592,111 @@ func extractEnMediaRoles(toks []string) []string {
 	return out
 }
 
+type roleQualKind uint8
+
+const (
+	roleQualNone roleQualKind = iota
+	roleQualDefault
+	roleQualMedia
+	roleQualInst
+)
+
+// institutionalRoleTokens are high-signal Russian public-institution nouns checked strictly
+// inside hasRoleOrgExtraQualifier when BOTH sides share the same canonical role (keeping them
+// out of distinctRoleTokens so they never trigger spurious 0.42 cross-role conflicts such as
+// "Яндекс Такси" vs "Служба такси Яндекс").
+var institutionalRoleTokens = map[string]string{
+	"администрация": "администрация", "администрации": "администрация", "администраций": "администрация",
+	"университет": "университет", "университета": "университет", "университеты": "университет", "университетов": "университет",
+	"суд": "суд", "суда": "суд", "суды": "суд", "судов": "суд",
+	"служба": "служба", "службы": "служба", "служб": "служба",
+	"охрана": "охрана", "охраны": "охрана",
+}
+
+// shortCountryAcronyms lists 3-letter vowel-bearing country abbreviations so institutional
+// qualifier detection stays case-insensitive (e.g. "береговая охрана" != "береговая охрана сша").
+// Pure-consonant 3-letter acronyms (кнр, фрг, снг, мвд, мчс, фсб) are already covered by isPureConsonantToken.
+var shortCountryAcronyms = map[string]struct{}{
+	"сша": {}, "оаэ": {}, "юар": {},
+}
+
+func extractInstitutionalRoles(toks []string) []string {
+	var out []string
+	for _, t := range toks {
+		if canon, ok := institutionalRoleTokens[t]; ok && !containsToken(out, canon) {
+			out = append(out, canon)
+		}
+	}
+	return out
+}
+
+func hasCommonString(a, b []string) bool {
+	for _, x := range a {
+		if containsToken(b, x) {
+			return true
+		}
+	}
+	return false
+}
+
 // hasRoleOrgExtraQualifier prevents TokenSet and cross-script subset matches from inflating
-// asymmetric subsidiary, division, or media-channel names that already carry a role noun
-// (e.g. "СберСтрахование" vs "СберСтрахование жизни", "Telegram-канал" vs "Telegram-канал Baza",
-// "Телеграм-канал" vs "Telegram-канал RT", "Telegram Channel" vs "Telegram Channel RT"), while
-// still allowing harmless repetition of the same role noun ("Газпромбанк" vs "банк Газпромбанк"),
-// articles, and acronyms.
-func hasRoleOrgExtraQualifier(pa, pb Prepared, opts MatchOptions) (bool, bool) {
-	ta, tb := preparedTokens(pa), preparedTokens(pb)
+// asymmetric subsidiary, division, public-institution, or media-channel names that already
+// carry a role noun (e.g. "СберСтрахование" vs "СберСтрахование жизни", "Telegram-канал" vs
+// "Telegram-канал Baza", "администрация" vs "администрация Сочи", "Апелляционный суд" vs
+// "Апелляционный военный суд", "Береговая охрана" vs "Береговая охрана США"), while still
+// allowing harmless repetition of the same role noun ("Газпромбанк" vs "банк Газпромбанк"),
+// articles, legal forms, and parenthetical/prefix acronyms.
+func hasRoleOrgExtraQualifier(pa, pb Prepared, opts MatchOptions) roleQualKind {
+	return hasRoleOrgExtraQualifierTokens(preparedTokens(pa), preparedTokens(pb), pa, pb, opts)
+}
+
+func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts MatchOptions) roleQualKind {
 	if len(ta) == len(tb) || len(ta) == 0 || len(tb) == 0 {
-		return false, false
+		return roleQualNone
 	}
 	var effA, effB, relevant []string
+	isInst := false
 	if len(pa.RoleTokens) > 0 || len(pb.RoleTokens) > 0 {
 		relevant = make([]string, 0, len(pa.RoleTokens)+len(pb.RoleTokens))
 		relevant = append(relevant, pa.RoleTokens...)
 		relevant = append(relevant, pb.RoleTokens...)
 		effA = augmentRolesWithEnEquivalents(pa, pa.RoleTokens, relevant)
 		effB = augmentRolesWithEnEquivalents(pb, pb.RoleTokens, relevant)
-	} else {
-		// Recognize shared English media roles ("Telegram Channel" vs "Telegram Channel RT")
-		// strictly when BOTH sides carry a media container noun.
-		effA = extractEnMediaRoles(ta)
-		if len(effA) == 0 {
-			return false, false
-		}
-		effB = extractEnMediaRoles(tb)
-		if len(effB) == 0 {
-			return false, false
-		}
-		relevant = make([]string, 0, len(effA)+len(effB))
-		relevant = append(relevant, effA...)
-		relevant = append(relevant, effB...)
 	}
 	if len(effA) == 0 || len(effB) == 0 {
-		return false, false
+		// Recognize shared English media roles ("Telegram Channel" vs "Telegram Channel RT")
+		// strictly when BOTH sides carry a media container noun.
+		ma := extractEnMediaRoles(ta)
+		mb := extractEnMediaRoles(tb)
+		if len(ma) > 0 && len(mb) > 0 {
+			effA, effB = ma, mb
+			relevant = make([]string, 0, len(effA)+len(effB))
+			relevant = append(relevant, effA...)
+			relevant = append(relevant, effB...)
+		} else {
+			// Recognize shared Russian institutional nouns ("администрация", "университет",
+			// "суд", "служба", "охрана") strictly when BOTH sides share a canonical noun.
+			ia := extractInstitutionalRoles(ta)
+			ib := extractInstitutionalRoles(tb)
+			if len(ia) == 0 || len(ib) == 0 || !hasCommonString(ia, ib) {
+				return roleQualNone
+			}
+			effA, effB = ia, ib
+			relevant = nil
+			isInst = true
+		}
 	}
 	shorterToks, longerToks := ta, tb
 	shorterRoles := effA
+	longerRaw := pb.Raw
 	if len(tb) < len(ta) {
 		shorterToks, longerToks = tb, ta
 		shorterRoles = effB
+		longerRaw = pa.Raw
 	}
 	usedL, ok := matchShorterTokensOneToOne(shorterToks, longerToks, relevant, opts)
 	if !ok {
-		return false, false
+		return roleQualNone
 	}
 	var matchedLongStack [maxResidualTokens]string
 	matchedLong := matchedLongStack[:0]
@@ -1526,7 +1705,12 @@ func hasRoleOrgExtraQualifier(pa, pb Prepared, opts MatchOptions) (bool, bool) {
 			matchedLong = append(matchedLong, tok)
 		}
 	}
-	isMedia := hasMediaRole(shorterRoles) || hasMediaRole(effA) || hasMediaRole(effB)
+	var parenBase []string
+	var parenGroups []parenTokenGroup
+	if strings.IndexByte(longerRaw, '(') >= 0 {
+		parenBase, parenGroups = splitParenGroups(longerRaw, opts.Normalize)
+	}
+	isMedia := !isInst && (hasMediaRole(shorterRoles) || hasMediaRole(effA) || hasMediaRole(effB))
 	for j, tok := range longerToks {
 		if usedL[j] {
 			continue
@@ -1534,21 +1718,36 @@ func hasRoleOrgExtraQualifier(pa, pb Prepared, opts MatchOptions) (bool, bool) {
 		if containsToken(shorterToks, tok) || containsToken(shorterRoles, tok) {
 			continue
 		}
-		if rc := tokenCanonRole(tok, relevant); rc != "" && containsToken(shorterRoles, rc) {
+		if isInst {
+			if rc, ok := institutionalRoleTokens[tok]; ok && containsToken(shorterRoles, rc) {
+				continue
+			}
+		} else if rc := tokenCanonRole(tok, relevant); rc != "" && containsToken(shorterRoles, rc) {
 			continue
 		}
-		if _, fn := residualFunctionWords[tok]; fn {
+		if _, fn := residualFunctionWords[tok]; fn || isLegalQualifierToken(tok) {
 			continue
 		}
 		if isAcronymOfTokens(tok, shorterToks) || isAcronymOfTokens(tok, matchedLong) {
 			continue
 		}
+		if len(parenGroups) > 0 && isTokenAnyParenAcronym(tok, parenBase, shorterToks, parenGroups) {
+			continue
+		}
 		rlen := utf8.RuneCountInString(tok)
-		if rlen >= 4 || (isMedia && rlen >= 2) {
-			return true, isMedia
+		if isInst {
+			_, shortGeo := shortCountryAcronyms[tok]
+			if rlen >= 4 || (rlen == 3 && (isDistinctAcronymToken(tok, longerRaw) || shortGeo)) {
+				return roleQualInst
+			}
+		} else if rlen >= 4 || (isMedia && rlen >= 2) {
+			if isMedia {
+				return roleQualMedia
+			}
+			return roleQualDefault
 		}
 	}
-	return false, false
+	return roleQualNone
 }
 
 func isLegalQualifierToken(tok string) bool {
@@ -1562,48 +1761,107 @@ func isLegalQualifierToken(tok string) bool {
 	return false
 }
 
-// splitParenTokens splits raw in a single depth-tracking pass into normalized tokens outside
-// parentheses and normalized tokens inside parenthetical groups (including nested or unclosed
-// trailing groups).
-func splitParenTokens(raw string, normOpts NormalizeOptions) (outsideToks, parenToks []string) {
+type parenTokenGroup struct {
+	prefixLen int
+	tokens    []string
+}
+
+// splitParenGroups splits raw in a single depth-tracking pass into normalized tokens outside
+// parentheses and per-group parenthetical tokens annotated with the count of outside tokens
+// preceding each group (including nested or unclosed trailing groups).
+func splitParenGroups(raw string, normOpts NormalizeOptions) (outsideToks []string, groups []parenTokenGroup) {
 	if strings.IndexByte(raw, '(') < 0 {
 		return tokenizeAndCompactModelCodes(raw, normOpts), nil
 	}
-	var outBuf strings.Builder
-	outBuf.Grow(len(raw))
 	depth := 0
-	start := -1
+	outStart := 0
+	parenStart := -1
 	for i := 0; i < len(raw); i++ {
-		ch := raw[i]
-		switch ch {
+		switch raw[i] {
 		case '(':
 			if depth == 0 {
-				outBuf.WriteByte(' ')
-				start = i + 1
+				if i > outStart {
+					outsideToks = append(outsideToks, tokenizeAndCompactModelCodes(raw[outStart:i], normOpts)...)
+				}
+				parenStart = i + 1
 			}
 			depth++
 		case ')':
 			if depth > 0 {
 				depth--
-				if depth == 0 && start >= 0 {
-					parenToks = append(parenToks, tokenizeAndCompactModelCodes(raw[start:i], normOpts)...)
-					outBuf.WriteByte(' ')
-					start = -1
+				if depth == 0 && parenStart >= 0 {
+					if pt := tokenizeAndCompactModelCodes(raw[parenStart:i], normOpts); len(pt) > 0 {
+						groups = append(groups, parenTokenGroup{prefixLen: len(outsideToks), tokens: pt})
+					}
+					parenStart = -1
+					outStart = i + 1
 				}
-			} else {
-				outBuf.WriteByte(' ')
-			}
-		default:
-			if depth == 0 {
-				outBuf.WriteByte(ch)
 			}
 		}
 	}
-	if depth > 0 && start >= 0 && start < len(raw) {
-		parenToks = append(parenToks, tokenizeAndCompactModelCodes(raw[start:], normOpts)...)
+	if depth > 0 && parenStart >= 0 && parenStart < len(raw) {
+		if pt := tokenizeAndCompactModelCodes(raw[parenStart:], normOpts); len(pt) > 0 {
+			groups = append(groups, parenTokenGroup{prefixLen: len(outsideToks), tokens: pt})
+		}
+	} else if depth == 0 && outStart < len(raw) {
+		outsideToks = append(outsideToks, tokenizeAndCompactModelCodes(raw[outStart:], normOpts)...)
 	}
-	outsideToks = tokenizeAndCompactModelCodes(outBuf.String(), normOpts)
-	return outsideToks, parenToks
+	return outsideToks, groups
+}
+
+func flattenUniqueParenGroups(groups []parenTokenGroup, maxScan int) []string {
+	if len(groups) == 0 {
+		return nil
+	}
+	var out []string
+	var seen map[string]struct{}
+	scanned := 0
+	for _, g := range groups {
+		for _, t := range g.tokens {
+			if maxScan > 0 && scanned >= maxScan {
+				return out
+			}
+			scanned++
+			if seen != nil {
+				if _, ok := seen[t]; ok {
+					continue
+				}
+				seen[t] = struct{}{}
+				out = append(out, t)
+				continue
+			}
+			if containsToken(out, t) {
+				continue
+			}
+			out = append(out, t)
+			if len(out) == 16 {
+				seen = make(map[string]struct{}, 32)
+				for _, x := range out {
+					seen[x] = struct{}{}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func isParenTokenAcronym(tok string, baseSrc, baseOther []string, prefixLen int) bool {
+	if isAcronymOfTokens(tok, baseSrc) || (len(baseOther) > 0 && isAcronymOfTokens(tok, baseOther)) {
+		return true
+	}
+	if prefixLen >= 2 && prefixLen < len(baseSrc) && isAcronymOfTokens(tok, baseSrc[:prefixLen]) {
+		return true
+	}
+	return false
+}
+
+func isTokenAnyParenAcronym(tok string, baseSrc, baseOther []string, groups []parenTokenGroup) bool {
+	for _, g := range groups {
+		if containsToken(g.tokens, tok) && isParenTokenAcronym(tok, baseSrc, baseOther, g.prefixLen) {
+			return true
+		}
+	}
+	return false
 }
 
 // parenTokenEquiv checks whether two parenthetical qualifier tokens represent the same
@@ -1611,9 +1869,454 @@ func splitParenTokens(raw string, normOpts NormalizeOptions) (outsideToks, paren
 // identical leading letter and phonetic consonant skeleton such as "тумэн" <-> "тумен"), while
 // keeping distinct near-spelling place names separate ("Малиновка" != "Калиновка",
 // "Ульяновск" != "Ульяновка").
-func parenTokenEquiv(t, o string, opts MatchOptions) bool {
+type dedicationKind uint8
+
+const (
+	dedicationNone dedicationKind = iota
+	dedicationPerson
+	dedicationMulti
+	dedicationOther
+)
+
+type dedicationRelation uint8
+
+const (
+	dedRelNone dedicationRelation = iota
+	dedRelCompat
+	dedRelOneSide
+	dedRelConflict
+)
+
+type dedicationNamePart struct {
+	initial rune
+	full    string
+}
+
+type dedicationSpec struct {
+	base  []string
+	kind  dedicationKind
+	core  string
+	slots [2]dedicationNamePart // [0] given name / first initial, [1] patronymic / second initial
+}
+
+var dedicationNameParticles = map[string]struct{}{
+	"де": {}, "дю": {}, "ла": {}, "ле": {}, "да": {}, "ди": {},
+	"фон": {}, "ван": {}, "дер": {}, "аль": {}, "эль": {}, "ибн": {}, "бен": {},
+}
+
+func isPureCyrillicWord(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for _, r := range tok {
+		if !unicode.Is(unicode.Cyrillic, r) {
+			return false
+		}
+	}
+	return true
+}
+
+func isBareRoleToken(tok string) bool {
+	if _, ok := institutionalRoleTokens[tok]; ok {
+		return true
+	}
+	if _, ok := distinctRoleTokens[tok]; ok {
+		return true
+	}
+	return false
+}
+
+var genericSingleDedicationNouns = map[string]struct{}{
+	"институт": {}, "академия": {}, "колледж": {}, "техникум": {}, "училище": {},
+	"школа": {}, "гимназия": {}, "лицей": {}, "завод": {}, "фабрика": {}, "комбинат": {},
+	"театр": {}, "музей": {}, "библиотека": {}, "больница": {}, "клиника": {}, "госпиталь": {},
+	"парк": {}, "сквер": {}, "площадь": {}, "улица": {}, "проспект": {}, "бульвар": {},
+	"стадион": {}, "дворец": {}, "центр": {}, "фонд": {}, "станция": {}, "аэропорт": {}, "вокзал": {},
+}
+
+func isSpecificDedicationBase(base []string) bool {
+	if len(base) == 0 {
+		return false
+	}
+	if len(base) >= 2 {
+		return true
+	}
+	rlen := utf8.RuneCountInString(base[0])
+	if rlen < 2 || rlen > 5 || isBareRoleToken(base[0]) {
+		return false
+	}
+	_, generic := genericSingleDedicationNouns[base[0]]
+	return !generic
+}
+
+func hasDedicationMarker(toks []string) bool {
+	for i := 1; i < len(toks)-1; i++ {
+		if toks[i] == "имени" || toks[i] == "им" {
+			return true
+		}
+	}
+	return false
+}
+
+func baseTokensForDedication(p Prepared, opts MatchOptions) []string {
+	if strings.IndexByte(p.Raw, '(') >= 0 {
+		out, _ := splitParenGroups(p.Raw, opts.Normalize)
+		return out
+	}
+	return preparedTokens(p)
+}
+
+// dedicationMiddleIHasDot reports whether a 3-token Cyrillic dedication tail
+// [word>=3, "и", word>=2] carries an explicit period right after the middle "и"
+// in raw outside parenthetical groups (e.g. "Михаила И. Глинки" -> true, patronymic
+// initial "И."), distinguishing it from a two-surname conjunction ("Ломоносова и
+// Баумана" -> false). When raw is empty, it returns false so bare "X и Y" defaults
+// safely to multi-person coordination.
+func dedicationMiddleIHasDot(raw string) bool {
+	if raw == "" || strings.IndexByte(raw, '.') < 0 {
+		return false
+	}
+	cleaned := raw
+	if strings.IndexByte(raw, '(') >= 0 {
+		var b strings.Builder
+		b.Grow(len(raw))
+		depth := 0
+		for i := 0; i < len(raw); i++ {
+			switch raw[i] {
+			case '(':
+				if depth == 0 {
+					b.WriteByte(' ')
+				}
+				depth++
+			case ')':
+				if depth > 0 {
+					depth--
+					if depth == 0 {
+						b.WriteByte(' ')
+					}
+				}
+			default:
+				if depth == 0 {
+					b.WriteByte(raw[i])
+				}
+			}
+		}
+		cleaned = b.String()
+	}
+	type rawWord struct {
+		text string
+		dot  bool
+	}
+	rs := []rune(cleaned)
+	var words []rawWord
+	var cur []rune
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			lr := unicode.ToLower(r)
+			if lr == 'ё' {
+				lr = 'е'
+			}
+			cur = append(cur, lr)
+			continue
+		}
+		if unicode.Is(unicode.Mn, r) && len(cur) > 0 {
+			if r == '\u0306' && cur[len(cur)-1] == 'и' {
+				cur[len(cur)-1] = 'й'
+			}
+			continue
+		}
+		if (r == '\'' || r == '’' || r == '`') && len(cur) > 0 && i+1 < len(rs) && unicode.IsLetter(rs[i+1]) {
+			continue
+		}
+		if len(cur) > 0 {
+			words = append(words, rawWord{text: string(cur), dot: r == '.'})
+			cur = cur[:0]
+		}
+	}
+	if len(cur) > 0 {
+		words = append(words, rawWord{text: string(cur)})
+	}
+	for m := 1; m+3 < len(words); m++ {
+		if words[m].text != "имени" && words[m].text != "им" {
+			continue
+		}
+		if words[m+1].text == "имени" || words[m+1].text == "им" {
+			continue
+		}
+		return words[m+2].text == "и" && words[m+2].dot
+	}
+	return false
+}
+
+// parseDedicationSpec parses a trailing Russian eponymous dedication ("имени" / "им.")
+// identically for joined ("М.В." -> "мв") and spaced ("М. В." -> "м", "в") initials,
+// full given/patronymic names ("Михаила Васильевича Ломоносова"), given name with patronymic
+// initial ("Михаила В. Ломоносова", "Михаила И. Глинки" when "И." has a period in raw),
+// and reversed surname-first initials ("Ломоносова М.В.", "Ломоносова М. В."). Multi-person
+// conjunctions ("Ломоносова и Баумана") are tagged as dedicationMulti (while leading initial
+// "И. В. Ломоносова" and dotted middle initial "Михаила И. Глинки" stay a single person).
+// Numeric/anniversary phrases ("50-летия Октября"), role words, foreign scripts, and nobiliary
+// particles ("де Голля") fall through to dedicationOther without modification.
+func parseDedicationSpec(toks []string, raw string) dedicationSpec {
+	markerIdx := -1
+	for i := 1; i < len(toks)-1; i++ {
+		if toks[i] == "имени" || toks[i] == "им" {
+			markerIdx = i
+			break
+		}
+	}
+	if markerIdx < 0 {
+		return dedicationSpec{base: toks, kind: dedicationNone}
+	}
+	base := toks[:markerIdx]
+	tail := toks[markerIdx+1:]
+	if len(tail) == 0 || len(tail) > 5 {
+		return dedicationSpec{base: base, kind: dedicationOther}
+	}
+	for _, t := range tail {
+		if tokenHasDigit(t) || !isPureCyrillicWord(t) || isBareRoleToken(t) {
+			return dedicationSpec{base: base, kind: dedicationOther}
+		}
+		if t == "имени" || t == "им" {
+			return dedicationSpec{base: base, kind: dedicationOther}
+		}
+	}
+	// Detect multi-person coordination ("Ломоносова и Баумана"): conjunction "и" strictly between
+	// two >= 2-rune tokens; leading "и" ("И. В. Ломоносова") is a given-name initial, and a
+	// 3-token tail with a dotted middle initial ("Михаила И. Глинки") is a single person.
+	dottedMiddleI := len(tail) == 3 && tail[1] == "и" &&
+		utf8.RuneCountInString(tail[0]) >= 3 && utf8.RuneCountInString(tail[2]) >= 2 &&
+		dedicationMiddleIHasDot(raw)
+	for k := 1; k < len(tail)-1; k++ {
+		if tail[k] != "и" || (dottedMiddleI && k == 1) {
+			continue
+		}
+		leftWord, rightWord := false, false
+		for _, lt := range tail[:k] {
+			if utf8.RuneCountInString(lt) >= 2 {
+				leftWord = true
+				break
+			}
+		}
+		for _, rt := range tail[k+1:] {
+			if utf8.RuneCountInString(rt) >= 2 {
+				rightWord = true
+				break
+			}
+		}
+		if leftWord && rightWord {
+			return dedicationSpec{base: base, kind: dedicationMulti}
+		}
+	}
+	if len(tail) >= 2 {
+		for _, t := range tail {
+			if _, isPart := dedicationNameParticles[t]; isPart {
+				return dedicationSpec{base: base, kind: dedicationOther}
+			}
+		}
+	}
+	firstRune := func(s string) rune {
+		r, _ := utf8.DecodeRuneInString(s)
+		return r
+	}
+	spec := dedicationSpec{base: base, kind: dedicationPerson}
+	switch len(tail) {
+	case 1:
+		if utf8.RuneCountInString(tail[0]) < 2 {
+			return dedicationSpec{base: base, kind: dedicationOther}
+		}
+		spec.core = tail[0]
+		return spec
+	case 2:
+		r0 := []rune(tail[0])
+		r1 := []rune(tail[1])
+		switch {
+		case len(r0) == 1 && len(r1) >= 2:
+			// "М. Ломоносова"
+			spec.slots[0] = dedicationNamePart{initial: r0[0]}
+			spec.core = tail[1]
+			return spec
+		case len(r0) == 2 && len(r1) >= 3:
+			// "М.В. Ломоносова" (normalize.go joins 1-letter dot-separated initials into "мв")
+			spec.slots[0] = dedicationNamePart{initial: r0[0]}
+			spec.slots[1] = dedicationNamePart{initial: r0[1]}
+			spec.core = tail[1]
+			return spec
+		case len(r0) >= 3 && len(r1) == 1:
+			// "Ломоносова М."
+			spec.core = tail[0]
+			spec.slots[0] = dedicationNamePart{initial: r1[0]}
+			return spec
+		case len(r0) >= 3 && len(r1) == 2:
+			// "Ломоносова М.В."
+			spec.core = tail[0]
+			spec.slots[0] = dedicationNamePart{initial: r1[0]}
+			spec.slots[1] = dedicationNamePart{initial: r1[1]}
+			return spec
+		case len(r0) >= 3 && len(r1) >= 3:
+			// "Михаила Ломоносова"
+			spec.slots[0] = dedicationNamePart{initial: r0[0], full: tail[0]}
+			spec.core = tail[1]
+			return spec
+		}
+	case 3:
+		l0 := utf8.RuneCountInString(tail[0])
+		l1 := utf8.RuneCountInString(tail[1])
+		l2 := utf8.RuneCountInString(tail[2])
+		switch {
+		case l0 == 1 && l1 == 1 && l2 >= 2:
+			// "М. В. Ломоносова"
+			spec.slots[0] = dedicationNamePart{initial: firstRune(tail[0])}
+			spec.slots[1] = dedicationNamePart{initial: firstRune(tail[1])}
+			spec.core = tail[2]
+			return spec
+		case l0 >= 2 && l1 == 1 && l2 == 1:
+			// "Ломоносова М. В."
+			spec.core = tail[0]
+			spec.slots[0] = dedicationNamePart{initial: firstRune(tail[1])}
+			spec.slots[1] = dedicationNamePart{initial: firstRune(tail[2])}
+			return spec
+		case l0 >= 3 && l1 == 1 && l2 >= 2:
+			// "Михаила В. Ломоносова"
+			spec.slots[0] = dedicationNamePart{initial: firstRune(tail[0]), full: tail[0]}
+			spec.slots[1] = dedicationNamePart{initial: firstRune(tail[1])}
+			spec.core = tail[2]
+			return spec
+		case l0 >= 3 && l1 >= 3 && l2 >= 3:
+			// "Михаила Васильевича Ломоносова"
+			spec.slots[0] = dedicationNamePart{initial: firstRune(tail[0]), full: tail[0]}
+			spec.slots[1] = dedicationNamePart{initial: firstRune(tail[1]), full: tail[1]}
+			spec.core = tail[2]
+			return spec
+		}
+	}
+	return dedicationSpec{base: base, kind: dedicationOther}
+}
+
+func symWeightedDamerau(a, b string, w WeightOptions) float64 {
+	if a == b {
+		return 1.0
+	}
+	if b < a {
+		a, b = b, a
+	}
+	return WeightedDamerau(a, b, w)
+}
+
+func dedicationCoresMatch(a, b string, w WeightOptions) bool {
+	if a == b {
+		return true
+	}
+	if utf8.RuneCountInString(a) >= 4 && utf8.RuneCountInString(b) >= 4 {
+		return symWeightedDamerau(a, b, w) >= 0.78
+	}
+	return false
+}
+
+func dedicationSlotCompatible(a, b dedicationNamePart) bool {
+	if a.initial == 0 || b.initial == 0 {
+		return true
+	}
+	if a.initial != b.initial {
+		return false
+	}
+	if a.full != "" && b.full != "" {
+		return a.full == b.full
+	}
+	return true
+}
+
+func evaluateDedications(pa, pb Prepared, opts MatchOptions) (da, db dedicationSpec, rel dedicationRelation) {
+	rawA, rawB := preparedTokens(pa), preparedTokens(pb)
+	if !hasDedicationMarker(rawA) && !hasDedicationMarker(rawB) {
+		return da, db, dedRelNone
+	}
+	ta := baseTokensForDedication(pa, opts)
+	tb := baseTokensForDedication(pb, opts)
+	da = parseDedicationSpec(ta, pa.Raw)
+	db = parseDedicationSpec(tb, pb.Raw)
+	switch {
+	case da.kind == dedicationPerson && db.kind == dedicationPerson:
+		if !dedicationCoresMatch(da.core, db.core, opts.Weights) ||
+			!dedicationSlotCompatible(da.slots[0], db.slots[0]) ||
+			!dedicationSlotCompatible(da.slots[1], db.slots[1]) {
+			return da, db, dedRelConflict
+		}
+		return da, db, dedRelCompat
+	case (da.kind == dedicationPerson && db.kind == dedicationMulti) ||
+		(db.kind == dedicationPerson && da.kind == dedicationMulti):
+		return da, db, dedRelConflict
+	case (da.kind == dedicationPerson && db.kind == dedicationNone) ||
+		(db.kind == dedicationPerson && da.kind == dedicationNone):
+		return da, db, dedRelOneSide
+	default:
+		return da, db, dedRelNone
+	}
+}
+
+// canonicalDedicationScore prevents expanded given/patronymic names ("Михаила Васильевича")
+// or dot-spacing differences ("М.В." vs "М. В.") or an optional dedication on a matching
+// specific base ("МГУ" vs "МГУ имени М.В. Ломоносова") from depressing surface similarity below
+// 0.80 when the base names are identical and dedications are compatible. Applied strictly before
+// independent multiplicative guards (parenthetical/numeric penalties).
+func canonicalDedicationScore(da, db dedicationSpec, rel dedicationRelation, pa, pb Prepared, opts MatchOptions) float64 {
+	switch rel {
+	case dedRelCompat:
+		if !isSpecificDedicationBase(da.base) || !sameTokenMultiset(da.base, db.base) {
+			return 0.0
+		}
+		// Require matching base token order as sorted canonical sequence for exact symmetry.
+		buildCanon := func(spec dedicationSpec, other dedicationSpec) string {
+			toks := make([]string, 0, len(spec.base)+4)
+			toks = append(toks, spec.base...)
+			sort.Strings(toks)
+			toks = append(toks, "имени")
+			for i := 0; i < 2; i++ {
+				if spec.slots[i].initial != 0 && other.slots[i].initial != 0 {
+					toks = append(toks, string(spec.slots[i].initial))
+				}
+			}
+			toks = append(toks, spec.core)
+			return strings.Join(toks, " ")
+		}
+		ca := buildCanon(da, db)
+		cb := buildCanon(db, da)
+		missingSlots := 0
+		for i := 0; i < 2; i++ {
+			if (da.slots[i].initial != 0) != (db.slots[i].initial != 0) {
+				missingSlots++
+			}
+		}
+		capFactor := 0.94
+		if missingSlots == 1 {
+			capFactor = 0.91
+		} else if missingSlots == 2 {
+			capFactor = 0.88
+		}
+		return capFactor * symWeightedDamerau(ca, cb, opts.Weights)
+	case dedRelOneSide:
+		dBase, oBase := da.base, db.base
+		if db.kind == dedicationPerson {
+			dBase, oBase = db.base, da.base
+		}
+		if !isSpecificDedicationBase(oBase) || !sameTokenMultiset(dBase, oBase) {
+			return 0.0
+		}
+		return 0.84
+	default:
+		return 0.0
+	}
+}
+
+func parenTokenEquiv(t, o string, oIsAcronym bool, opts MatchOptions) bool {
 	if t == o {
 		return true
+	}
+	// Never allow a non-acronym parenthetical token (e.g. "(АТЕР)" or "(АТАР)", regardless of
+	// letter case) to fuzzy-collapse into a recognized base-phrase acronym such as "(АТОР)".
+	if oIsAcronym {
+		return false
 	}
 	tCyr, tLat := HasCyrillic(t), HasLatin(t)
 	oCyr, oLat := HasCyrillic(o), HasLatin(o)
@@ -1639,9 +2342,9 @@ func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
 	if strings.IndexByte(pa.Raw, '(') < 0 && strings.IndexByte(pb.Raw, '(') < 0 {
 		return false
 	}
-	baseA, parenA := splitParenTokens(pa.Raw, opts.Normalize)
-	baseB, parenB := splitParenTokens(pb.Raw, opts.Normalize)
-	if len(parenA) == 0 && len(parenB) == 0 {
+	baseA, groupsA := splitParenGroups(pa.Raw, opts.Normalize)
+	baseB, groupsB := splitParenGroups(pb.Raw, opts.Normalize)
+	if len(groupsA) == 0 && len(groupsB) == 0 {
 		return false
 	}
 	if len(baseA) < 2 || len(baseB) < 2 {
@@ -1654,53 +2357,104 @@ func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
 	if _, ok := matchShorterTokensOneToOne(shorterBase, longerBase, nil, opts); !ok {
 		return false
 	}
-	if len(parenA) > maxResidualTokens {
-		parenA = parenA[:maxResidualTokens]
-	}
-	if len(parenB) > maxResidualTokens {
-		parenB = parenB[:maxResidualTokens]
-	}
+	const maxParenScan = 1024
+	parenA := flattenUniqueParenGroups(groupsA, maxParenScan)
+	parenB := flattenUniqueParenGroups(groupsB, maxParenScan)
 
-	hasExtra := func(parenSrc, baseSrc, baseOther, parenOther []string) bool {
+	hasExtra := func(groupsSrc, groupsOther []parenTokenGroup, baseSrc, baseOther, parenOther []string) bool {
+		var exactOther map[string]struct{}
+		if len(baseOther)+len(parenOther) > 16 {
+			exactOther = make(map[string]struct{}, len(baseOther)+len(parenOther))
+			for _, o := range baseOther {
+				exactOther[o] = struct{}{}
+			}
+			for _, o := range parenOther {
+				exactOther[o] = struct{}{}
+			}
+		}
+		hasExact := func(t string) bool {
+			if exactOther != nil {
+				_, ok := exactOther[t]
+				return ok
+			}
+			return containsToken(baseOther, t) || containsToken(parenOther, t)
+		}
 		extraToks := 0
 		extraRunes := 0
+		scanned := 0
+		distinctResidual := 0
+		var seen map[string]struct{}
 		var seenStack [16]string
-		seen := seenStack[:0]
-		for _, t := range parenSrc {
-			if containsToken(seen, t) {
-				continue
-			}
-			seen = append(seen, t)
-			if _, fn := residualFunctionWords[t]; fn {
-				continue
-			}
-			if isAcronymOfTokens(t, baseSrc) || isAcronymOfTokens(t, baseOther) || isLegalQualifierToken(t) {
-				continue
-			}
-			matched := false
-			for _, o := range baseOther {
-				if parenTokenEquiv(t, o, opts) {
-					matched = true
-					break
+		seenSmall := seenStack[:0]
+		alreadySeen := func(t string) bool {
+			if seen != nil {
+				if _, ok := seen[t]; ok {
+					return true
 				}
+				seen[t] = struct{}{}
+				return false
 			}
-			if !matched {
-				for _, o := range parenOther {
-					if parenTokenEquiv(t, o, opts) {
+			if containsToken(seenSmall, t) {
+				return true
+			}
+			if len(seenSmall) < len(seenStack) {
+				seenSmall = append(seenSmall, t)
+			} else {
+				seen = make(map[string]struct{}, 32)
+				for _, x := range seenSmall {
+					seen[x] = struct{}{}
+				}
+				seen[t] = struct{}{}
+			}
+			return false
+		}
+		for _, g := range groupsSrc {
+			for _, t := range g.tokens {
+				if scanned >= maxParenScan || distinctResidual >= maxResidualTokens {
+					return extraToks >= 1 && extraRunes >= 2
+				}
+				scanned++
+				if alreadySeen(t) {
+					continue
+				}
+				if _, fn := residualFunctionWords[t]; fn {
+					continue
+				}
+				if isParenTokenAcronym(t, baseSrc, baseOther, g.prefixLen) || isLegalQualifierToken(t) {
+					continue
+				}
+				// Skip exact shared tokens before consuming the fuzzy residual budget so long
+				// shared parenthetical lists cannot mask a trailing difference ("North" vs "South").
+				if hasExact(t) {
+					continue
+				}
+				distinctResidual++
+				matched := false
+				for _, o := range baseOther {
+					if parenTokenEquiv(t, o, false, opts) {
 						matched = true
 						break
 					}
 				}
+				if !matched {
+					for _, o := range parenOther {
+						oIsAcro := isTokenAnyParenAcronym(o, baseOther, baseSrc, groupsOther)
+						if parenTokenEquiv(t, o, oIsAcro, opts) {
+							matched = true
+							break
+						}
+					}
+				}
+				if matched {
+					continue
+				}
+				extraToks++
+				extraRunes += utf8.RuneCountInString(t)
 			}
-			if matched {
-				continue
-			}
-			extraToks++
-			extraRunes += utf8.RuneCountInString(t)
 		}
 		return extraToks >= 1 && extraRunes >= 2
 	}
-	return hasExtra(parenA, baseA, baseB, parenB) || hasExtra(parenB, baseB, baseA, parenA)
+	return hasExtra(groupsA, groupsB, baseA, baseB, parenB) || hasExtra(groupsB, groupsA, baseB, baseA, parenA)
 }
 
 var residualFunctionWords = map[string]struct{}{
@@ -1903,13 +2657,14 @@ var crossIgnorableSubsetTokens = map[string]struct{}{
 }
 
 func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOptions) []string {
-	var base, paren []string
+	var base []string
+	var groups []parenTokenGroup
 	if strings.IndexByte(p.Raw, '(') >= 0 {
-		base, paren = splitParenTokens(p.Raw, opts.Normalize)
+		base, groups = splitParenGroups(p.Raw, opts.Normalize)
 	} else {
 		base = preparedTokens(p)
 	}
-	out := make([]string, 0, len(base)+len(paren))
+	out := make([]string, 0, len(base)+len(groups))
 	for _, t := range base {
 		if _, ign := crossIgnorableSubsetTokens[t]; ign {
 			continue
@@ -1919,14 +2674,16 @@ func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOpti
 		}
 		out = append(out, t)
 	}
-	for _, t := range paren {
-		if _, ign := crossIgnorableSubsetTokens[t]; ign {
-			continue
+	for _, g := range groups {
+		for _, t := range g.tokens {
+			if _, ign := crossIgnorableSubsetTokens[t]; ign {
+				continue
+			}
+			if isParenTokenAcronym(t, base, otherToks, g.prefixLen) || isLegalQualifierToken(t) {
+				continue
+			}
+			out = append(out, t)
 		}
-		if isAcronymOfTokens(t, base) || isAcronymOfTokens(t, otherToks) || isLegalQualifierToken(t) {
-			continue
-		}
-		out = append(out, t)
 	}
 	return out
 }
@@ -3127,8 +3884,15 @@ func crossConsSkeletonCompatible(ca, cb string) bool {
 			x, y = y, x
 		}
 		switch [2]byte{x, y} {
-		case [2]byte{'C', 'S'}, [2]byte{'C', 'Z'}, [2]byte{'S', 'Z'}, [2]byte{'H', 'K'}, [2]byte{'M', 'N'}:
+		case [2]byte{'C', 'S'}, [2]byte{'C', 'Z'}, [2]byte{'S', 'Z'}, [2]byte{'H', 'K'}:
 			continue
+		case [2]byte{'M', 'N'}:
+			// Allow nasal labial assimilation before 'P' (e.g. "Sinba" <-> "Симба", "Tenpo" <-> "Темпо"),
+			// but separate distinct short roots such as "Атом" (TM) vs "Atan" (TN).
+			if i+1 < len(ca) && ca[i+1] == 'P' && cb[i+1] == 'P' {
+				continue
+			}
+			return false
 		default:
 			return false
 		}

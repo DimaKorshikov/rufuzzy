@@ -2,7 +2,7 @@ package rufuzzy
 
 const (
 	// Version is the semantic version of the rufuzzy library.
-	Version = "0.5.3"
+	Version = "0.5.4"
 
 	// ABIVersion is the C-ABI contract version exported by capi/librufuzzy (append-only).
 	// It is only incremented on breaking C-ABI changes.
@@ -13,7 +13,7 @@ const (
 
 	// PhoneticRulesVersion tracks backward-incompatible changes in canonical phonetic keys
 	// (Russian Metaphone, legal-form stripping, model code compaction, and cross-script projection).
-	PhoneticRulesVersion = 9
+	PhoneticRulesVersion = 10
 )
 
 // EngineVersionInfo captures all four version contracts in a JSON-serializable struct

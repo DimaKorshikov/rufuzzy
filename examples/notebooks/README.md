@@ -12,7 +12,7 @@
 | [02 · Байтовый индекс на 200 тыс. строк и CLI](02_index_200k_and_cli.ipynb) | Замеры задержки, памяти и точности Top-5 на 200 000 организациях, сравнение индекса с полным перебором и `PostgreSQL pg_trgm`, сохранение `.rfz` и потоковый CLI | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/02_index_200k_and_cli.ipynb) |
 | [03 · Связка морфологии (`rulemma`) и `rufuzzy` в Python](03_rulemma_and_rufuzzy.ipynb) | Двухслойный разбор запросов: точная морфология → байтовый индекс `RuFuzzyIndex` (`ctypes`), 3-буквенные артикулы (`BWS-900`, `DWE-560K`) и защита от ложных склеек | [Открыть](https://colab.research.google.com/github/DimaKorshikov/rufuzzy/blob/main/examples/notebooks/03_rulemma_and_rufuzzy.ipynb) |
 
-> В `v0.5.3` доступны готовый Python-пакет из PyPI (`pip install rufuzzy`, `ctypes` поверх `C-ABI v1`, 0 внешних зависимостей) и браузерный WebAssembly (`cmd/rufuzzy-wasm`, `wasm/rufuzzy.js`, `1.12 МБ gzip`) — см. [`../08_python_ctypes_bindings/demo.py`](../08_python_ctypes_bindings/demo.py) и [`../10_browser_wasm/`](../10_browser_wasm/).
+> В `v0.5.4` доступны готовый Python-пакет из PyPI (`pip install rufuzzy`, `ctypes` поверх `C-ABI v1`, 0 внешних зависимостей) и браузерный WebAssembly (`cmd/rufuzzy-wasm`, `wasm/rufuzzy.js`, `1.14 МБ gzip`) — см. [`../08_python_ctypes_bindings/demo.py`](../08_python_ctypes_bindings/demo.py) и [`../10_browser_wasm/`](../10_browser_wasm/).
 
 ### Локальный запуск
 

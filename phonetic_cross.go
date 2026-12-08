@@ -955,10 +955,16 @@ func crossLatinToken(tok string) []string {
 		case 'h':
 			// Silent 'h' occurs word-initially (Honor, Hermes), word-finally (Sarah, Utah),
 			// in final "-he" (Grohe), as lengthening 'h' before sonorants l/m/n/r (Stihl, Kohl,
-			// Lehmann, Bahnhof), or after a consonant (Liebherr, Sennheiser), except "nh" before
-			// non-'e' vowels where compounds/transcriptions pronounce /h/ (Yonhap, WomanHit, Manhattan).
+			// Lehmann, Bahnhof), or after a consonant (Liebherr, Sennheiser), except:
+			//  - "nh" before non-'e' vowels where compounds/transcriptions pronounce /h/ (Yonhap, WomanHit, Manhattan);
+			//  - medial single "dh" where compounds/toponyms pronounce /h/ (HeadHunter, Goldhofer, Eindhoven),
+			//    while keeping word-initial "dh" (Dhaka <-> Дакка, Dharwad <-> Дхарвад) and geminate "ddh"
+			//    (Buddha <-> Будда) dual-keyed ("H" / "").
 			// Intervocalic medial 'h' (VALEHINO, Yamaha) and 'h' before stops (progoroduhta) stay 'H'.
-			afterConsSilent := i > 0 && !isLatVowel(rs[i-1]) && (rs[i-1] != 'n' || (i+1 < n && rs[i+1] == 'e'))
+			silentAfterD := i > 0 && rs[i-1] == 'd' && (i == 1 || rs[i-2] == 'd')
+			afterConsSilent := i > 0 && !isLatVowel(rs[i-1]) &&
+				(rs[i-1] != 'n' || (i+1 < n && rs[i+1] == 'e')) &&
+				(rs[i-1] != 'd' || silentAfterD)
 			silentH := i == 0 || i == n-1 ||
 				(i+1 == n-1 && rs[i+1] == 'e') ||
 				afterConsSilent ||

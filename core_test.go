@@ -947,7 +947,10 @@ func TestPhoneticRulesV6(t *testing.T) {
 		{"пежо", "Peugeot", 0.72},
 		{"Герат", "Herat", 0.88},
 		{"Галле", "Halle", 0.85},
-		{"Bam", "Бан", 0.84},
+		// In rules v10 (v0.5.4), short-word M<->N skeleton compatibility is restricted to
+		// labial assimilation before 'P' (e.g. Simba <-> Синба); non-labial short pairs such as
+		// "Атом" vs "Atan" and "Bam" vs "Бан" receive ShortPenalty=0.20 (see TestPhoneticRulesV10).
+		{"Simba", "Синба", 0.90},
 		// Singular/plural of the same product category must not trigger a role conflict
 		{"планшет Samsung", "планшеты Samsung", 0.88},
 		{"чехол iPhone", "чехлы iPhone", 0.80},
@@ -958,8 +961,8 @@ func TestPhoneticRulesV6(t *testing.T) {
 			t.Errorf("Score(%q, %q) = %.4f, want >= %.2f", tc.a, tc.b, got, tc.minScr)
 		}
 	}
-	if sr := Score("Bam", "Бан", ent); sr.Breakdown.ShortPenalty != 0 {
-		t.Errorf("M<->N skeleton compatibility (Bam vs Бан): ShortPenalty=%.2f, want 0", sr.Breakdown.ShortPenalty)
+	if sr := Score("Simba", "Синба", ent); sr.Breakdown.ShortPenalty != 0 {
+		t.Errorf("labial M<->N skeleton compatibility (Simba vs Синба): ShortPenalty=%.2f, want 0", sr.Breakdown.ShortPenalty)
 	}
 	// Primary match Xiaomi must strictly outrank double-fallback matches samet/SOMMER for "сяоми"
 	sXiaomi := Score("сяоми", "Xiaomi", ent).Score
@@ -1775,8 +1778,8 @@ func TestPhoneticRulesV8(t *testing.T) {
 }
 
 func TestPhoneticRulesV9(t *testing.T) {
-	if PhoneticRulesVersion != 9 {
-		t.Fatalf("expected PhoneticRulesVersion=9, got %d", PhoneticRulesVersion)
+	if PhoneticRulesVersion < 9 {
+		t.Fatalf("expected PhoneticRulesVersion>=9, got %d", PhoneticRulesVersion)
 	}
 	ent := DefaultMatchOptions()
 	prod := ProductMatchOptions()
@@ -1952,5 +1955,392 @@ func TestPhoneticRulesV9(t *testing.T) {
 			t.Fatalf("crossMediumConsonantCompress non-monotonic at %.2f: %.6f < %.6f", raw, got, prev)
 		}
 		prev = got
+	}
+}
+
+func TestPhoneticRulesV10(t *testing.T) {
+	if PhoneticRulesVersion != 10 {
+		t.Fatalf("expected PhoneticRulesVersion=10, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	assertParity := func(label, q, doc string, idxOpts IndexOptions, evalOpts *MatchOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		var hits []MatchResult
+		if evalOpts == nil {
+			hits = idx.Search(q, 1)
+		} else {
+			hits = idx.SearchWithOptions(q, 1, *evalOpts)
+		}
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s: Index.Search(%q -> %q) returned 0 hits (Score=%.4f)", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Abs(hits[0].Score-want.Score) > 1e-9 || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s: parity mismatch %q -> %q: idx=%.6f (%+v) vs score=%.6f (%+v)",
+				label, q, doc, hits[0].Score, hits[0].Breakdown, want.Score, want.Breakdown)
+		}
+		base := idxOpts.Match
+		if evalOpts != nil {
+			base = *evalOpts
+		}
+		if want.Score < 1.0 {
+			eqOpts := base
+			eqOpts.MinScore = want.Score
+			if len(idx.SearchWithOptions(q, 1, eqOpts)) != 1 {
+				t.Errorf("%s MinScore==score dropped hit for %q -> %q", label, q, doc)
+			}
+			hiOpts := base
+			hiOpts.MinScore = math.Nextafter(want.Score, 1.0)
+			if len(idx.SearchWithOptions(q, 1, hiOpts)) != 0 {
+				t.Errorf("%s MinScore>score kept hit for %q -> %q", label, q, doc)
+			}
+		}
+	}
+
+	// 1. Mid-phrase prefix parenthetical acronyms & compound single-extra-letter acronyms.
+	acronymPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"Ассоциация туроператоров России", "Ассоциация туроператоров России (АТОР)", 0.90},
+		{"ассоциация туроператоров россии", "ассоциация туроператоров россии (атор)", 0.90},
+		{"Верховный суд (ВС) России", "Верховный суд России", 0.90},
+		{"верховный суд (вс) россии", "верховный суд россии", 0.90},
+		{"Центральный банк (ЦБ) России", "Центральный банк России", 0.90},
+		{"Московский нефтеперерабатывающий завод (МНПЗ)", "Московский нефтеперерабатывающий завод", 0.90},
+		{"Амурский газохимический комплекс (АГХК)", "Амурский газохимический комплекс", 0.90},
+		{"Центральный аэрогидродинамический институт (ЦАГИ)", "Центральный аэрогидродинамический институт", 0.90},
+		{"Уральский электромеханический завод (УЭМЗ)", "Уральский электромеханический завод", 0.90},
+		{"Федеральная служба охраны (ФСО)", "Федеральная служба охраны", 0.90},
+		{"Financial Times (FT) edition", "Financial Times edition", 0.90},
+		{"Государственное Собрание (Ил Тумэн)", "Государственное Собрание (Ил Тумен)", 0.98},
+		{"Государственное Собрание (ИЛ ТУМЭН)", "Государственное Собрание (ИЛ ТУМЕН)", 0.98},
+		{"ГОСУДАРСТВЕННОЕ СОБРАНИЕ (ИЛ ТУМЭН)", "ГОСУДАРСТВЕННОЕ СОБРАНИЕ (ИЛ ТУМЕН)", 0.98},
+		{"Государственное Собрание (ЛОНДОН)", "Государственное Собрание (LONDON)", 0.99},
+		{"Московский государственный университет имени М.В. Ломоносова", "Московский государственный университет имени Ломоносова", 0.95},
+		{"Московский государственный университет имени Ломоносова", "Московский государственный университет имени Ломаносова", 0.95},
+		{"Московский государственный университет имени Михаила Ломоносова", "Московский государственный университет имени Ломоносова", 0.90},
+		{"Московский государственный университет", "Московский государственный университет имени М.В. Ломоносова", 0.80},
+		{"Московский государственный университет", "Московский государственный университет им. Ломоносова", 0.84},
+	}
+	for _, tc := range acronymPos {
+		for _, mode := range []struct {
+			name    string
+			m       MatchOptions
+			idxOpts IndexOptions
+		}{
+			{"ent", ent, DefaultIndexOptions()},
+			{"prod", prod, ProductIndexOptions()},
+		} {
+			ab := Score(tc.a, tc.b, mode.m)
+			ba := Score(tc.b, tc.a, mode.m)
+			if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+				t.Errorf("%s symmetry %q <-> %q: %+v vs %+v", mode.name, tc.a, tc.b, ab, ba)
+			}
+			if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+				t.Errorf("%s acronym pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+					mode.name, tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+			}
+			assertParity(mode.name+" fwd", tc.a, tc.b, mode.idxOpts, nil, ab, true)
+			assertParity(mode.name+" rev", tc.b, tc.a, mode.idxOpts, nil, ab, true)
+		}
+	}
+
+	// Non-acronym parenthetical tokens (mid-phrase, wrong internal letter, trailing, repeated
+	// acronyms, and 32 distinct shared tokens before a trailing diff) remain penalized.
+	repAP := strings.Repeat("AP ", 32)
+	var shared32 strings.Builder
+	for i := 0; i < 32; i++ {
+		shared32.WriteString("tok")
+		shared32.WriteByte(byte('a' + i/26))
+		shared32.WriteByte(byte('a' + i%26))
+		shared32.WriteByte(' ')
+	}
+	for _, tc := range [][2]string{
+		{"Ассоциация туроператоров России (ИТЭР)", "Ассоциация туроператоров России"},
+		{"Ассоциация туроператоров России (АТЕР)", "Ассоциация туроператоров России"},
+		{"Ассоциация туроператоров России (АТПР)", "Ассоциация туроператоров России"},
+		{"Ассоциация туроператоров России (АТЕР)", "Ассоциация туроператоров России (АТОР)"},
+		{"ассоциация туроператоров россии (атер)", "ассоциация туроператоров россии (атор)"},
+		{"Ассоциация туроператоров России (АТАР)", "Ассоциация туроператоров России (АТОР)"},
+		{"ассоциация туроператоров россии (атар)", "ассоциация туроператоров россии (атор)"},
+		{"Московский государственный университет (МГУУ)", "Московский государственный университет"},
+		{"Верховный суд (СП) России", "Верховный суд России"},
+		{"Ассоциация туроператоров России (АТРМ)", "Ассоциация туроператоров России"},
+		{"Государственное Собрание", "Государственное Собрание (Ил Тумэн)"},
+		{"Financial Times (FT) (LC) edition", "Financial Times edition"},
+		{"Associated Press (" + repAP + "North)", "Associated Press (" + repAP + "South)"},
+		{"Associated Press (" + shared32.String() + "North)", "Associated Press (" + shared32.String() + "South)"},
+	} {
+		ab := Score(tc[0], tc[1], ent)
+		ba := Score(tc[1], tc[0], ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("paren neg symmetry %q <-> %q: %+v vs %+v", tc[0], tc[1], ab, ba)
+		}
+		if ab.Score >= 0.78 || ab.Breakdown.NumericPenalty < 0.21 {
+			t.Errorf("non-acronym paren must be penalized %q <-> %q: got %.4f (numP=%.2f)",
+				tc[0], tc[1], ab.Score, ab.Breakdown.NumericPenalty)
+		}
+		assertParity("paren neg fwd", tc[0], tc[1], DefaultIndexOptions(), nil, ab, true)
+	}
+
+	// 2. Short cross-script M<->N restricted to labial assimilation before 'P', plus pronounced "dh".
+	crossNeg := []struct {
+		a, b string
+		max  float64
+		req  bool
+	}{
+		{"Атом", "Atan", 0.75, true},
+		{"Bam", "Бан", 0.72, false},
+		{"АО «Тандер»", "HeadHunter", 0.76, false},
+	}
+	for _, tc := range crossNeg {
+		for _, mode := range []struct {
+			name    string
+			m       MatchOptions
+			idxOpts IndexOptions
+		}{
+			{"ent", ent, DefaultIndexOptions()},
+			{"prod", prod, ProductIndexOptions()},
+		} {
+			ab := Score(tc.a, tc.b, mode.m)
+			ba := Score(tc.b, tc.a, mode.m)
+			if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+				t.Errorf("%s cross neg symmetry %q <-> %q: %+v vs %+v", mode.name, tc.a, tc.b, ab, ba)
+			}
+			if ab.Score >= tc.max {
+				t.Errorf("%s cross neg %q <-> %q: got %.4f (want < %.2f), bd=%+v",
+					mode.name, tc.a, tc.b, ab.Score, tc.max, ab.Breakdown)
+			}
+			assertParity(mode.name+" cneg fwd", tc.a, tc.b, mode.idxOpts, nil, ab, tc.req)
+			assertParity(mode.name+" cneg rev", tc.b, tc.a, mode.idxOpts, nil, ab, tc.req)
+		}
+	}
+	if sr := Score("Атом", "Atan", ent); sr.Breakdown.ShortPenalty < 0.19 {
+		t.Errorf("Атом vs Atan ShortPenalty=%.2f, want >= 0.20", sr.Breakdown.ShortPenalty)
+	}
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+		req  bool
+	}{
+		{"HeadHunter", "Хэдхантер", 0.95, true},
+		{"Dhaka", "Дакка", 0.99, true},
+		{"Buddha", "Будда", 0.99, true},
+		{"Dharwad", "Дхарвад", 0.99, true},
+		{"Eindhoven", "Эйндховен", 0.99, true},
+		{"Goldhofer", "Гольдхофер", 0.99, true},
+		{"Gandhi", "Ганди", 0.80, true},
+		{"Gandhinagar", "Гандинагар", 0.88, true},
+		{"Simba", "Синба", 0.90, false}, // SIMPA vs SINPA shares no 3-gram in candidate retrieval
+		{"Samba", "Санба", 0.90, false},
+	} {
+		for _, mode := range []struct {
+			name    string
+			m       MatchOptions
+			idxOpts IndexOptions
+		}{
+			{"ent", ent, DefaultIndexOptions()},
+			{"prod", prod, ProductIndexOptions()},
+		} {
+			ab := Score(tc.a, tc.b, mode.m)
+			if ab.Score < tc.min {
+				t.Errorf("%s cross pos %q <-> %q: got %.4f (want >= %.2f)", mode.name, tc.a, tc.b, ab.Score, tc.min)
+			}
+			assertParity(mode.name+" cpos fwd", tc.a, tc.b, mode.idxOpts, nil, ab, tc.req)
+		}
+	}
+
+	// 3. Institutional role extra qualifiers (shared Russian public-institution nouns).
+	instNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		{"администрация Сочи", "администрация", 0.72},
+		{"Алтайский государственный технический университет", "Алтайский государственный университет", 0.75},
+		{"Апелляционный военный суд", "Апелляционный суд", 0.73},
+		{"Арбитражный суд республики", "Арбитражный суд Республики Дагестан", 0.73},
+		{"Аварийно-спасательная служба", "Аварийно-спасательная служба Ленобласти", 0.72},
+		{"Береговая охрана", "Береговая охрана США", 0.76},
+		{"береговая охрана", "береговая охрана сша", 0.76},
+		{"Университет", "Университет ИТМО", 0.72},
+		{"университет", "университет имени Ломоносова", 0.65},
+		{"Алтайский государственный университет", "Алтайский государственный технический университет им. Ползунова", 0.70},
+	}
+	for _, tc := range instNeg {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("inst symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score >= tc.max || ab.Breakdown.NumericPenalty < 0.11 {
+			t.Errorf("inst neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f)",
+				tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+		}
+		assertParity("inst fwd", tc.a, tc.b, DefaultIndexOptions(), nil, ab, true)
+		assertParity("inst rev", tc.b, tc.a, DefaultIndexOptions(), nil, ab, true)
+	}
+	// 4. Canonical Russian eponymous dedication matrix ("имени" / "им."):
+	// joined "М.В." vs spaced "М. В.", reversed "Ломоносова М.В.", full names, omitted vs conflicting initials,
+	// multi-person conjunctions, leading initial "И.", single-side specific vs generic bases, and numeric phrases.
+	const msuBase = "Московский государственный университет имени "
+	dedPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{msuBase + "М.В. Ломоносова", msuBase + "М. В. Ломоносова", 0.90},
+		{msuBase + "М.В. Ломоносова", msuBase + "Ломоносова М.В.", 0.90},
+		{msuBase + "М. В. Ломоносова", msuBase + "Ломоносова М. В.", 0.90},
+		{msuBase + "Михаила Васильевича Ломоносова", msuBase + "М.В. Ломоносова", 0.80},
+		{msuBase + "Михаила Васильевича Ломоносова", msuBase + "М. В. Ломоносова", 0.80},
+		{msuBase + "Михаила Васильевича Ломоносова", msuBase + "Ломоносова М.В.", 0.80},
+		{msuBase + "Михаила Васильевича Ломоносова", msuBase + "М. Ломоносова", 0.80},
+		{msuBase + "Михаила Васильевича Ломоносова", msuBase + "Ломоносова", 0.80},
+		{msuBase + "Михаила Ломоносова", msuBase + "М.В. Ломоносова", 0.80},
+		{msuBase + "Михаила Ломоносова", msuBase + "Ломоносова", 0.90},
+		{msuBase + "М. Ломоносова", msuBase + "М.В. Ломоносова", 0.80},
+		{msuBase + "М. Ломоносова", msuBase + "Ломоносова", 0.80},
+		{msuBase + "М.В. Ломоносова", msuBase + "Ломоносова", 0.90},
+		{msuBase + "И. В. Ломоносова", msuBase + "Ивана Васильевича Ломоносова", 0.80},
+		{"Детская музыкальная школа имени Михаила Ивановича Глинки", "Детская музыкальная школа имени Михаила И. Глинки", 0.90},
+		{"Детская музыкальная школа имени Михаила И. Глинки", "Детская музыкальная школа имени М. И. Глинки", 0.90},
+		{"Детская музыкальная школа им. Михаила И. Глинки", "Детская музыкальная школа им. М.И. Глинки", 0.90},
+		{"Детская музыкальная школа имени Михаила И. Глинки (ДМШ)", "Детская музыкальная школа имени Михаила Ивановича Глинки (ДМШ)", 0.90},
+		{msuBase + "Фёдора Достоевского", msuBase + "Федора Достоевского", 0.90},
+		{msuBase + "Ломоносова", msuBase + "Ломаносова", 0.95},
+		{"МГУ", "МГУ имени М.В. Ломоносова", 0.80},
+		{"РЭУ", "РЭУ им. Г.В. Плеханова", 0.80},
+		{"МГУ имени М.В. Ломоносова", "МГУ имени Ломоносова", 0.90},
+		{"РЭУ им. Г.В. Плеханова", "РЭУ им. Плеханова", 0.90},
+		{"РЭУ имени Г.В. Плеханова", "РЭУ имени Плеханова", 0.90},
+		{"Московский государственный университет", "Московский государственный университет имени М.В. Ломоносова", 0.80},
+		{"Московский государственный университет", "Московский государственный университет им. Ломоносова", 0.84},
+	}
+	for _, tc := range dedPos {
+		for _, cased := range [][2]string{{tc.a, tc.b}, {strings.ToLower(tc.a), strings.ToLower(tc.b)}} {
+			for _, mode := range []struct {
+				name    string
+				m       MatchOptions
+				idxOpts IndexOptions
+			}{
+				{"ent", ent, DefaultIndexOptions()},
+				{"prod", prod, ProductIndexOptions()},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s ded pos symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+					t.Errorf("%s ded pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+				}
+				// Exact parity when Raw is stripped on Prepared (for inputs without parentheses or dotted middle "И.").
+				needsRaw := strings.Contains(cased[0], "(") || strings.Contains(cased[1], "(") ||
+					strings.Contains(strings.ToLower(cased[0]), " и. ") || strings.Contains(strings.ToLower(cased[1]), " и. ")
+				if !needsRaw {
+					paNoRaw := Prepare(cased[0], mode.m)
+					pbNoRaw := Prepare(cased[1], mode.m)
+					paNoRaw.Raw = ""
+					if got := ScorePrepared(paNoRaw, pbNoRaw, mode.m); math.Abs(got.Score-ab.Score) > 1e-9 {
+						t.Errorf("%s ded pos no-Raw(a) mismatch %q <-> %q: %.6f vs %.6f", mode.name, cased[0], cased[1], got.Score, ab.Score)
+					}
+					pbNoRaw.Raw = ""
+					if got := ScorePrepared(paNoRaw, pbNoRaw, mode.m); math.Abs(got.Score-ab.Score) > 1e-9 {
+						t.Errorf("%s ded pos no-Raw(ab) mismatch %q <-> %q: %.6f vs %.6f", mode.name, cased[0], cased[1], got.Score, ab.Score)
+					}
+				}
+				assertParity(mode.name+" ded pos fwd", cased[0], cased[1], mode.idxOpts, nil, ab, true)
+				assertParity(mode.name+" ded pos rev", cased[1], cased[0], mode.idxOpts, nil, ab, true)
+			}
+		}
+	}
+
+	dedNeg := [][2]string{
+		{"Университет имени Ломоносова", "Университет имени Баумана"},
+		{msuBase + "Ломоносова", msuBase + "Баумана"},
+		{msuBase + "М.В. Ломоносова", msuBase + "Н.Э. Баумана"},
+		{msuBase + "М. В. Ломоносова", msuBase + "Н. Э. Ломоносова"},
+		{msuBase + "М.В. Ломоносова", msuBase + "Н.Э. Ломоносова"},
+		{msuBase + "М. В. Ломоносова", msuBase + "М. Э. Ломоносова"},
+		{msuBase + "В. Ломоносова", msuBase + "М. Ломоносова"},
+		{msuBase + "Петра Ломоносова", msuBase + "М. Ломоносова"},
+		{msuBase + "Михаила Ломоносова", msuBase + "Максима Ломоносова"},
+		{msuBase + "Ивана Ломоносова", msuBase + "Петра Ломоносова"},
+		{msuBase + "Александра Довженко", msuBase + "Александры Довженко"},
+		{msuBase + "Валентина Серова", msuBase + "Валентины Серова"},
+		{msuBase + "Ивана Васильевича Глинки", msuBase + "Ивана Васильевны Глинки"},
+		{"Детская музыкальная школа имени Михаила И. Глинки", "Детская музыкальная школа имени Михаила А. Глинки"},
+		{"Детская музыкальная школа имени Михаила И. Глинки", "Детская музыкальная школа имени Михаила Петровича Глинки"},
+		{msuBase + "Ломоносова", msuBase + "Ломоносова и Баумана"},
+		{msuBase + "Баумана", msuBase + "Ломоносова и Баумана"},
+		{"Московский государственный университет им. Ломоносова (МГУ)", "Московский государственный университет им. Баумана (МГУ)"},
+	}
+	for _, tc := range dedNeg {
+		for _, cased := range [][2]string{{tc[0], tc[1]}, {strings.ToLower(tc[0]), strings.ToLower(tc[1])}} {
+			for _, mode := range []struct {
+				name    string
+				m       MatchOptions
+				idxOpts IndexOptions
+			}{
+				{"ent", ent, DefaultIndexOptions()},
+				{"prod", prod, ProductIndexOptions()},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s ded neg symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if ab.Score >= 0.78 || ab.Breakdown.NumericPenalty < 0.24 {
+					t.Errorf("%s ded neg must be penalized %q <-> %q: got %.4f (numP=%.2f)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty)
+				}
+				if !strings.Contains(cased[0], "(") && !strings.Contains(cased[1], "(") {
+					paNoRaw := Prepare(cased[0], mode.m)
+					pbNoRaw := Prepare(cased[1], mode.m)
+					paNoRaw.Raw, pbNoRaw.Raw = "", ""
+					if got := ScorePrepared(paNoRaw, pbNoRaw, mode.m); math.Abs(got.Score-ab.Score) > 1e-9 {
+						t.Errorf("%s ded neg no-Raw mismatch %q <-> %q: %.6f vs %.6f", mode.name, cased[0], cased[1], got.Score, ab.Score)
+					}
+				}
+				assertParity(mode.name+" ded neg fwd", cased[0], cased[1], mode.idxOpts, nil, ab, true)
+				assertParity(mode.name+" ded neg rev", cased[1], cased[0], mode.idxOpts, nil, ab, true)
+			}
+		}
+	}
+	// Bare generic single-word nouns do NOT absorb a dedication; numeric anniversary phrases keep numeric penalty.
+	if sr := Score("завод", "завод имени Урицкого", ent); sr.Score >= 0.78 {
+		t.Errorf("bare generic noun завод vs завод имени Урицкого should stay < 0.78, got %.4f", sr.Score)
+	}
+	if sr := Score("Завод имени 50-летия Октября", "Завод имени 60-летия Октября", ent); sr.Score >= 0.65 || sr.Breakdown.NumericPenalty < 0.44 {
+		t.Errorf("numeric anniversary phrase lost numeric penalty: %.4f (numP=%.2f)", sr.Score, sr.Breakdown.NumericPenalty)
+	}
+	if sr := Score("Театр имени де Голля", "Театр имени Шарля Голля", ent); sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("nobiliary particle 'де' must fall through without spurious dedication conflict, got numP=%.2f", sr.Breakdown.NumericPenalty)
+	}
+
+	// Institutional nouns must NOT trigger a 0.42 conflicting-role penalty against distinctRoleTokens.
+	if sr := Score("Яндекс Такси", "Служба такси Яндекс", ent); sr.Breakdown.NumericPenalty != 0 {
+		t.Errorf("Яндекс Такси vs Служба такси Яндекс triggered NumericPenalty=%.2f, want 0", sr.Breakdown.NumericPenalty)
+	}
+	// Preserved positive agency/prefix/legal pairs.
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Министерство науки и высшего образования России", "Министерство науки и высшего образования", 0.90},
+		{"Ассоциация туроператоров РФ", "Ассоциация туроператоров", 0.90},
+		{"Альфа-Капитал", "УК «Альфа-Капитал»", 0.88},
+		{"Безопасный город", "АПК «Безопасный город»", 0.86},
+		{"ПАО Сбербанк", "Сбербанк", 0.99},
+	} {
+		if sr := Score(tc.a, tc.b, ent); sr.Score < tc.min {
+			t.Errorf("preserved pos %q <-> %q: got %.4f (want >= %.2f)", tc.a, tc.b, sr.Score, tc.min)
+		}
 	}
 }

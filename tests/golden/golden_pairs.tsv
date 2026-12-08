@@ -496,3 +496,15 @@ label	slice	query	target	note
 0	hard_negative	WABC	АО «ФПК»	cross_initial_w_vs_f_acronym
 0	hard_negative	valeriya	Вильярреал	cross_long_vowel_rich_cons_ending
 0	hard_negative	Ъ-Волга	Volga	cross_standalone_hard_sign_prefix
+1	multi_word_orgs	Ассоциация туроператоров России	Ассоциация туроператоров России (АТОР)	paren_compound_acronym
+1	multi_word_orgs	Верховный суд (ВС) России	Верховный суд России	paren_mid_phrase_prefix_acronym
+1	multi_word_orgs	Центральный банк (ЦБ) России	Центральный банк России	paren_mid_phrase_prefix_acronym
+1	cross_script	HeadHunter	Хэдхантер	cross_dh_pronounced_h
+0	hard_negative	Атом	Atan	cross_short_mn_non_labial_conflict
+0	hard_negative	АО «Тандер»	HeadHunter	cross_dh_pronounced_h_no_collapse
+0	hard_negative	администрация Сочи	администрация	inst_role_city_qualifier
+0	hard_negative	Алтайский государственный технический университет	Алтайский государственный университет	inst_role_university_profile_qualifier
+0	hard_negative	Апелляционный военный суд	Апелляционный суд	inst_role_court_type_qualifier
+0	hard_negative	Арбитражный суд республики	Арбитражный суд Республики Дагестан	inst_role_court_region_qualifier
+0	hard_negative	Аварийно-спасательная служба	Аварийно-спасательная служба Ленобласти	inst_role_service_region_qualifier
+0	hard_negative	Береговая охрана	Береговая охрана США	inst_role_guard_country_acronym
