@@ -451,7 +451,7 @@ jobs:
                   min_version=rufuzzy.__version__,
                   expected_abi=1,
                   expected_schema=1,
-                  expected_rules=10,
+                  expected_rules=11,
               )
               assert info["backend"] == "native"
               assert info["library_version"] == rufuzzy.__version__
@@ -578,7 +578,7 @@ jobs:
                   min_version=rufuzzy.__version__,
                   expected_abi=1,
                   expected_schema=1,
-                  expected_rules=10,
+                  expected_rules=11,
               )
               assert info["backend"] == "native"
               assert info["library_version"] == rufuzzy.__version__

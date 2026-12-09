@@ -110,8 +110,11 @@ type Prepared struct {
 	SecondRune   rune
 	PhonCons     string
 
-	prepared bool
-	prepOpts MatchOptions
+	prepared    bool
+	prepOpts    MatchOptions
+	parenParsed bool
+	parenBase   []string
+	parenGroups []parenTokenGroup
 }
 
 // Prepare precomputes all signals required by ScorePrepared for a single entity string.
@@ -162,6 +165,12 @@ func Prepare(s string, opts MatchOptions) Prepared {
 		p.ModTokens = extractModifiers(p.Tokens)
 		p.RoleTokens = extractRoles(p.Tokens)
 		p.HasPrepDlya = containsToken(p.Tokens, "для")
+		p.parenParsed = true
+		if strings.IndexByte(s, '(') >= 0 {
+			p.parenBase, p.parenGroups = splitParenGroups(s, opts.Normalize)
+		} else {
+			p.parenBase = p.Tokens
+		}
 	}
 	return p
 }
@@ -832,8 +841,8 @@ func preparedNumericAndRolePenalty(pa, pb Prepared, opts MatchOptions, crossPair
 			}
 		}
 		if !opts.Normalize.StripLegalSuffixes {
-			s2a := extractProductTwoLetterSeries(pa.Raw, ta, opts.Normalize)
-			s2b := extractProductTwoLetterSeries(pb.Raw, tb, opts.Normalize)
+			s2a := extractProductTwoLetterSeries(pa, ta, opts.Normalize)
+			s2b := extractProductTwoLetterSeries(pb, tb, opts.Normalize)
 			if len(s2a) > 0 && len(s2b) > 0 {
 				if !sameStringSet(s2a, s2b) {
 					pen = math.Max(pen, 0.38)
@@ -988,13 +997,13 @@ func isProductTwoLetterSeriesAt(toks []string, i int) bool {
 	return HasLatin(prev) && !HasCyrillic(prev) && len(prev) >= 2 && !isPureQuantityNumber(prev)
 }
 
-func extractProductTwoLetterSeries(raw string, toks []string, normOpts NormalizeOptions) []string {
+func extractProductTwoLetterSeries(p Prepared, toks []string, normOpts NormalizeOptions) []string {
 	if len(toks) < 2 {
 		return nil
 	}
 	checkToks := toks
-	if strings.IndexByte(raw, '(') >= 0 {
-		base, groups := splitParenGroups(raw, normOpts)
+	if preparedHasParen(p, normOpts) {
+		base, groups := preparedParenGroups(p, normOpts)
 		hasParenAcronym := false
 		for _, g := range groups {
 			for _, pt := range g.tokens {
@@ -1075,7 +1084,7 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 	if len(ta) < 2 || len(tb) < 2 {
 		return false
 	}
-	checkExtra := func(srcRaw string, src, dst []string, dstRoles []string) bool {
+	checkExtra := func(srcPrep Prepared, src, dst []string, dstRoles []string) bool {
 		var pBase []string
 		var pGroups []parenTokenGroup
 		parsedParen := false
@@ -1101,9 +1110,9 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 			if isAcronymOfTokens(t, dst) {
 				continue
 			}
-			if strings.IndexByte(srcRaw, '(') >= 0 {
+			if preparedHasParen(srcPrep, opts.Normalize) {
 				if !parsedParen {
-					pBase, pGroups = splitParenGroups(srcRaw, opts.Normalize)
+					pBase, pGroups = preparedParenGroups(srcPrep, opts.Normalize)
 					parsedParen = true
 				}
 				if len(pGroups) > 0 && isTokenAnyParenAcronym(t, pBase, dst, pGroups) {
@@ -1124,7 +1133,7 @@ func hasProductExtraLatinQualifier(pa, pb Prepared, opts MatchOptions) bool {
 		}
 		return false
 	}
-	return checkExtra(pa.Raw, ta, tb, pb.RoleTokens) || checkExtra(pb.Raw, tb, ta, pa.RoleTokens)
+	return checkExtra(pa, ta, tb, pb.RoleTokens) || checkExtra(pb, tb, ta, pa.RoleTokens)
 }
 
 func hasMediaRole(roles []string) bool {
@@ -1299,7 +1308,7 @@ var russianCompoundStemPrefixes = []string{
 	"энерго", "радио", "теле", "тепло", "гидро", "био", "хим", "машино",
 	"приборо", "станко", "металло", "вагоно", "сельхоз", "лесо", "горно",
 	"водо", "градо", "здраво", "микро", "нано", "кино", "фото", "метео",
-	"крипто", "кибер", "строй", "информ",
+	"крипто", "кибер", "строй", "информ", "само",
 }
 
 func isNonCompoundPrefixRest(pref, rest string) bool {
@@ -1315,6 +1324,10 @@ func isNonCompoundPrefixRest(pref, rest string) bool {
 		return strings.HasPrefix(rest, "ич") || strings.HasPrefix(rest, "ик")
 	case "информ":
 		return strings.HasPrefix(rest, "ац") || strings.HasPrefix(rest, "ир")
+	case "само":
+		return strings.HasPrefix(rest, "й") || strings.HasPrefix(rest, "стоят") ||
+			strings.HasPrefix(rest, "зван") || strings.HasPrefix(rest, "вольн") ||
+			strings.HasPrefix(rest, "родн")
 	}
 	return false
 }
@@ -1456,7 +1469,7 @@ func guardTokenEquivSim(a, b string, opts MatchOptions) (float64, bool) {
 // exact multiset matching first, followed by optional canonical role equivalents and bounded
 // greedy cross-script or high-similarity near-typo matching on any remaining tokens (<= maxResidualTokens
 // per side) with order-independent tie-breaking.
-func matchShorterTokensOneToOne(shorter, longer, relevantRoles []string, opts MatchOptions) ([]bool, bool) {
+func matchShorterTokensOneToOne(shorter, longer, relevantRoles []string, isInst bool, opts MatchOptions) ([]bool, bool) {
 	if len(shorter) == 0 || len(shorter) > len(longer) {
 		return nil, false
 	}
@@ -1504,18 +1517,25 @@ func matchShorterTokensOneToOne(shorter, longer, relevantRoles []string, opts Ma
 		return nil, false
 	}
 
-	// Pass 2: canonical role equivalents across inflections or RU<->EN (e.g. "канал" <-> "channel").
-	if len(relevantRoles) > 0 {
+	// Pass 2: canonical role equivalents across inflections or RU<->EN (e.g. "канал" <-> "channel",
+	// or institutional noun inflections "корпус" <-> "корпуса", "суд" <-> "суда").
+	if isInst || len(relevantRoles) > 0 {
+		canonOf := func(tok string) string {
+			if isInst {
+				return institutionalRoleTokens[tok]
+			}
+			return tokenCanonRole(tok, relevantRoles)
+		}
 		for i, st := range shorter {
 			if usedS[i] {
 				continue
 			}
-			rc := tokenCanonRole(st, relevantRoles)
+			rc := canonOf(st)
 			if rc == "" {
 				continue
 			}
 			for j, lt := range longer {
-				if !usedL[j] && tokenCanonRole(lt, relevantRoles) == rc {
+				if !usedL[j] && canonOf(lt) == rc {
 					usedS[i] = true
 					usedL[j] = true
 					matchedCount++
@@ -1611,13 +1631,24 @@ var institutionalRoleTokens = map[string]string{
 	"суд": "суд", "суда": "суд", "суды": "суд", "судов": "суд",
 	"служба": "служба", "службы": "служба", "служб": "служба",
 	"охрана": "охрана", "охраны": "охрана",
+	"силы": "силы", "сил": "силы", "силам": "силы", "силами": "силы", "силах": "силы",
+	"прокуратура": "прокуратура", "прокуратуры": "прокуратура", "прокуратуре": "прокуратура", "прокуратуру": "прокуратура", "прокуратурой": "прокуратура", "прокуратур": "прокуратура",
+	"генпрокуратура": "генпрокуратура", "генпрокуратуры": "генпрокуратура", "генпрокуратуре": "генпрокуратура", "генпрокуратуру": "генпрокуратура", "генпрокуратурой": "генпрокуратура",
+	"штаб": "штаб", "штаба": "штаб", "штабу": "штаб", "штабом": "штаб", "штабе": "штаб", "штабы": "штаб", "штабов": "штаб",
+	"генштаб": "генштаб", "генштаба": "генштаб", "генштабу": "генштаб", "генштабом": "генштаб", "генштабе": "генштаб", "генштабы": "генштаб", "генштабов": "генштаб",
+	"управление": "управление", "управления": "управление", "управлению": "управление", "управлением": "управление", "управлении": "управление", "управлений": "управление", "управлениях": "управление",
+	"гидрометцентр": "гидрометцентр", "гидрометцентра": "гидрометцентр", "гидрометцентру": "гидрометцентр", "гидрометцентром": "гидрометцентр", "гидрометцентре": "гидрометцентр",
+	"корпус": "корпус", "корпуса": "корпус", "корпусу": "корпус", "корпусом": "корпус", "корпусе": "корпус", "корпусы": "корпус", "корпусов": "корпус",
 }
 
-// shortCountryAcronyms lists 3-letter vowel-bearing country abbreviations so institutional
-// qualifier detection stays case-insensitive (e.g. "береговая охрана" != "береговая охрана сша").
-// Pure-consonant 3-letter acronyms (кнр, фрг, снг, мвд, мчс, фсб) are already covered by isPureConsonantToken.
+// shortCountryAcronyms lists 2-letter vowel-bearing country/union/region/ministry
+// abbreviations so institutional qualifier detection stays strictly case-insensitive and
+// independent of Prepared.Raw (e.g. "суд" != "суд ес", "генеральный штаб" != "генеральный штаб мо").
+// Pure-consonant 2-letter acronyms (рф, рб, рт, рк, вс, ск) are covered by isPureConsonantToken,
+// and all non-function, non-legal, non-acronym tokens with >= 3 runes (сша, оаэ, юар, юво, фсо,
+// мид, вмс, фрг, уфы, ...) are handled uniformly from the normalized token without reading Raw.
 var shortCountryAcronyms = map[string]struct{}{
-	"сша": {}, "оаэ": {}, "юар": {},
+	"ес": {}, "мо": {}, "ло": {}, "юо": {},
 }
 
 func extractInstitutionalRoles(toks []string) []string {
@@ -1688,13 +1719,13 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 	}
 	shorterToks, longerToks := ta, tb
 	shorterRoles := effA
-	longerRaw := pb.Raw
+	longerPrep := pb
 	if len(tb) < len(ta) {
 		shorterToks, longerToks = tb, ta
 		shorterRoles = effB
-		longerRaw = pa.Raw
+		longerPrep = pa
 	}
-	usedL, ok := matchShorterTokensOneToOne(shorterToks, longerToks, relevant, opts)
+	usedL, ok := matchShorterTokensOneToOne(shorterToks, longerToks, relevant, isInst, opts)
 	if !ok {
 		return roleQualNone
 	}
@@ -1707,8 +1738,8 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 	}
 	var parenBase []string
 	var parenGroups []parenTokenGroup
-	if strings.IndexByte(longerRaw, '(') >= 0 {
-		parenBase, parenGroups = splitParenGroups(longerRaw, opts.Normalize)
+	if preparedHasParen(longerPrep, opts.Normalize) {
+		parenBase, parenGroups = preparedParenGroups(longerPrep, opts.Normalize)
 	}
 	isMedia := !isInst && (hasMediaRole(shorterRoles) || hasMediaRole(effA) || hasMediaRole(effB))
 	for j, tok := range longerToks {
@@ -1737,7 +1768,7 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 		rlen := utf8.RuneCountInString(tok)
 		if isInst {
 			_, shortGeo := shortCountryAcronyms[tok]
-			if rlen >= 4 || (rlen == 3 && (isDistinctAcronymToken(tok, longerRaw) || shortGeo)) {
+			if rlen >= 3 || (rlen == 2 && (isPureConsonantToken(tok) || shortGeo)) {
 				return roleQualInst
 			}
 		} else if rlen >= 4 || (isMedia && rlen >= 2) {
@@ -1764,6 +1795,26 @@ func isLegalQualifierToken(tok string) bool {
 type parenTokenGroup struct {
 	prefixLen int
 	tokens    []string
+}
+
+func preparedHasParen(p Prepared, normOpts NormalizeOptions) bool {
+	if p.parenParsed && p.prepOpts.Normalize == normOpts {
+		return len(p.parenGroups) > 0
+	}
+	return strings.IndexByte(p.Raw, '(') >= 0
+}
+
+func preparedParenGroups(p Prepared, normOpts NormalizeOptions) ([]string, []parenTokenGroup) {
+	if p.parenParsed && p.prepOpts.Normalize == normOpts {
+		return p.parenBase, p.parenGroups
+	}
+	if strings.IndexByte(p.Raw, '(') < 0 {
+		if p.prepared && p.prepOpts.Normalize == normOpts {
+			return preparedTokens(p), nil
+		}
+		return splitParenGroups(p.Raw, normOpts)
+	}
+	return splitParenGroups(p.Raw, normOpts)
 }
 
 // splitParenGroups splits raw in a single depth-tracking pass into normalized tokens outside
@@ -1959,8 +2010,8 @@ func hasDedicationMarker(toks []string) bool {
 }
 
 func baseTokensForDedication(p Prepared, opts MatchOptions) []string {
-	if strings.IndexByte(p.Raw, '(') >= 0 {
-		out, _ := splitParenGroups(p.Raw, opts.Normalize)
+	if preparedHasParen(p, opts.Normalize) {
+		out, _ := preparedParenGroups(p, opts.Normalize)
 		return out
 	}
 	return preparedTokens(p)
@@ -2339,11 +2390,11 @@ func parenTokenEquiv(t, o string, oIsAcronym bool, opts MatchOptions) bool {
 // legal forms such as "(ПАО)" / "(GmbH)", and initialisms such as "Associated Press (AP)" or
 // "... (СРНЦ)".
 func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
-	if strings.IndexByte(pa.Raw, '(') < 0 && strings.IndexByte(pb.Raw, '(') < 0 {
+	if !preparedHasParen(pa, opts.Normalize) && !preparedHasParen(pb, opts.Normalize) {
 		return false
 	}
-	baseA, groupsA := splitParenGroups(pa.Raw, opts.Normalize)
-	baseB, groupsB := splitParenGroups(pb.Raw, opts.Normalize)
+	baseA, groupsA := preparedParenGroups(pa, opts.Normalize)
+	baseB, groupsB := preparedParenGroups(pb, opts.Normalize)
 	if len(groupsA) == 0 && len(groupsB) == 0 {
 		return false
 	}
@@ -2354,7 +2405,7 @@ func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
 	if len(baseB) < len(baseA) {
 		shorterBase, longerBase = baseB, baseA
 	}
-	if _, ok := matchShorterTokensOneToOne(shorterBase, longerBase, nil, opts); !ok {
+	if _, ok := matchShorterTokensOneToOne(shorterBase, longerBase, nil, false, opts); !ok {
 		return false
 	}
 	const maxParenScan = 1024
@@ -2659,8 +2710,8 @@ var crossIgnorableSubsetTokens = map[string]struct{}{
 func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOptions) []string {
 	var base []string
 	var groups []parenTokenGroup
-	if strings.IndexByte(p.Raw, '(') >= 0 {
-		base, groups = splitParenGroups(p.Raw, opts.Normalize)
+	if preparedHasParen(p, opts.Normalize) {
+		base, groups = preparedParenGroups(p, opts.Normalize)
 	} else {
 		base = preparedTokens(p)
 	}

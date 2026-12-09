@@ -1959,8 +1959,8 @@ func TestPhoneticRulesV9(t *testing.T) {
 }
 
 func TestPhoneticRulesV10(t *testing.T) {
-	if PhoneticRulesVersion != 10 {
-		t.Fatalf("expected PhoneticRulesVersion=10, got %d", PhoneticRulesVersion)
+	if PhoneticRulesVersion < 10 {
+		t.Fatalf("expected PhoneticRulesVersion>=10, got %d", PhoneticRulesVersion)
 	}
 	ent := DefaultMatchOptions()
 	prod := ProductMatchOptions()
@@ -2342,5 +2342,245 @@ func TestPhoneticRulesV10(t *testing.T) {
 		if sr := Score(tc.a, tc.b, ent); sr.Score < tc.min {
 			t.Errorf("preserved pos %q <-> %q: got %.4f (want >= %.2f)", tc.a, tc.b, sr.Score, tc.min)
 		}
+	}
+}
+
+func TestPhoneticRulesV11(t *testing.T) {
+	if PhoneticRulesVersion != 11 {
+		t.Fatalf("expected PhoneticRulesVersion=11, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	assertParity := func(label, q, doc string, idxOpts IndexOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		hits := idx.Search(q, 1)
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s Index.Search(%q -> %q): 0 hits, want score %.4f", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Abs(hits[0].Score-want.Score) > 1e-9 || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s Index.Search(%q -> %q): got %+v, want %+v", label, q, doc, hits[0], want)
+		}
+	}
+
+	assertNoRawParity := func(label, a, b string, m MatchOptions, want ScoreResult) {
+		t.Helper()
+		pa := Prepare(a, m)
+		pb := Prepare(b, m)
+		paEmpty := pa
+		paEmpty.Raw = ""
+		if got := ScorePrepared(paEmpty, pb, m); math.Abs(got.Score-want.Score) > 1e-9 || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(a) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		pbEmpty := pb
+		pbEmpty.Raw = ""
+		if got := ScorePrepared(pa, pbEmpty, m); math.Abs(got.Score-want.Score) > 1e-9 || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(b) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		if got := ScorePrepared(paEmpty, pbEmpty, m); math.Abs(got.Score-want.Score) > 1e-9 || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(ab) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+	}
+
+	// 1. Long Latin words (>= 6 runes) ending in consonant + "-is" pronounce final 's'
+	// (no silent French "-s" key "SALARI" / "PALARI").
+	for _, tc := range []struct {
+		a, b string
+		max  float64
+	}{
+		{`ГК "Солар"`, "Solaris", 0.79},
+		{"Солар", "Solaris", 0.79},
+		{"Полар", "Polaris", 0.79},
+	} {
+		for _, mode := range []struct {
+			name    string
+			m       MatchOptions
+			idxOpts IndexOptions
+		}{
+			{"ent", ent, DefaultIndexOptions()},
+			{"prod", prod, ProductIndexOptions()},
+		} {
+			ab := Score(tc.a, tc.b, mode.m)
+			ba := Score(tc.b, tc.a, mode.m)
+			if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+				t.Errorf("%s long-is neg symmetry %q <-> %q: %+v vs %+v", mode.name, tc.a, tc.b, ab, ba)
+			}
+			if ab.Score >= tc.max {
+				t.Errorf("%s long-is neg %q <-> %q: got %.4f (want < %.2f)", mode.name, tc.a, tc.b, ab.Score, tc.max)
+			}
+			assertNoRawParity(mode.name+" long-is neg", tc.a, tc.b, mode.m, ab)
+			assertParity(mode.name+" long-is neg fwd", tc.a, tc.b, mode.idxOpts, ab, false)
+			assertParity(mode.name+" long-is neg rev", tc.b, tc.a, mode.idxOpts, ab, false)
+		}
+	}
+
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Солярис", "Solaris", 0.99},
+		{"Поларис", "Polaris", 0.99},
+		{"Новартис", "Novartis", 0.99},
+		{"Генезис", "Genesis", 0.99},
+		{"Луи", "Louis", 0.99},
+		{"Пари", "Paris", 0.99},
+		{"Париж", "Paris", 0.90},
+		{"Дени", "Denis", 0.99},
+		{"Кале", "Calais", 0.99},
+		{"Дюбуа", "Dubois", 0.88},
+		{"Франсуа", "François", 0.90},
+		{"Ив Роше", "Yves Rocher", 0.82},
+	} {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("is pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("is pos %q <-> %q: got %.4f (want >= %.2f)", tc.a, tc.b, ab.Score, tc.min)
+		}
+		assertParity("is pos fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
+		assertParity("is pos rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
+	}
+	if sr := Score(`ГК "Солар"`, "Solar", ent); sr.Score < 0.99 {
+		t.Errorf("ГК Солар <-> Solar: got %.4f, want >= 0.99", sr.Score)
+	}
+
+	// 2. Compound combining stem "само-" in parenthetical initialisms (with non-compound guards).
+	samoPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"Всероссийская ассоциация развития местного самоуправления (ВАРМСУ)", "Всероссийская ассоциация развития местного самоуправления", 0.93},
+		{"Ассоциация саморегулируемых организаций (АСРО)", "Ассоциация саморегулируемых организаций", 0.93},
+		{"Ассоциация самостоятельных торговых сетей (АСТС)", "Ассоциация самостоятельных торговых сетей", 0.93},
+	}
+	for _, tc := range samoPos {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("samo pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+			t.Errorf("samo pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+				tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+		}
+		assertNoRawParity("samo pos", tc.a, tc.b, ent, ab)
+		assertNoRawParity("samo pos rev", tc.b, tc.a, ent, ba)
+		assertParity("samo pos fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
+		assertParity("samo pos rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
+	}
+	for _, tc := range [][2]string{
+		{"Всероссийская ассоциация развития местного самоуправления (ВАРМСА)", "Всероссийская ассоциация развития местного самоуправления"},
+		{"Ассоциация самостоятельных торговых сетей (АССТС)", "Ассоциация самостоятельных торговых сетей"},
+		{"Группа Самойловских компаний (ГСЙК)", "Группа Самойловских компаний"},
+	} {
+		ab := Score(tc[0], tc[1], ent)
+		ba := Score(tc[1], tc[0], ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("samo neg symmetry %q <-> %q: %+v vs %+v", tc[0], tc[1], ab, ba)
+		}
+		if ab.Score >= 0.78 || ab.Breakdown.NumericPenalty < 0.21 {
+			t.Errorf("samo neg %q <-> %q: got %.4f (numP=%.2f, want < 0.78 and numP>=0.22)",
+				tc[0], tc[1], ab.Score, ab.Breakdown.NumericPenalty)
+		}
+		assertNoRawParity("samo neg", tc[0], tc[1], ent, ab)
+		assertNoRawParity("samo neg rev", tc[1], tc[0], ent, ba)
+		assertParity("samo neg fwd", tc[0], tc[1], DefaultIndexOptions(), ab, true)
+		assertParity("samo neg rev", tc[1], tc[0], DefaultIndexOptions(), ab, true)
+	}
+
+	// 3. Expanded Russian institutional role nouns, canonical inflection matching, and 2-letter acronyms.
+	instNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		{"ВМС Корпуса стражей исламской революции", "Корпус стражей исламской революции", 0.78},
+		{"Верховный суд РФ", "Верховный суд", 0.76},
+		{"Военно-воздушные силы", "Военно-воздушные силы США", 0.78},
+		{"Воздушно-космические силы", "Воздушно-космические силы России", 0.76},
+		{"Вооруженные силы", "Вооруженные силы РФ", 0.78},
+		{"Вооруженные силы Йемена", "Вооруженные силы", 0.68},
+		{"Генеральная прокуратура Германии", "Генеральная прокуратура", 0.71},
+		{"Генеральная прокуратура РФ", "Генеральная прокуратура", 0.80},
+		{"Генеральная прокуратура Словакии", "Генеральная прокуратура", 0.70},
+		{"Генеральный штаб ВС РФ", "Генеральный штаб", 0.70},
+		{"Генпрокуратура ФРГ", "Генпрокуратура", 0.73},
+		{"Генштаб РФ", "Генштаб", 0.68},
+		{"Генштаб РФ", "Генштаб ВС РФ", 0.73},
+		{"Гидрометцентр России", "Гидрометцентр", 0.68},
+		{"Главное следственное управление СК России по Москве", "Главное следственное управление СК России", 0.75},
+		{"Суд ЕС", "Суд", 0.60},
+		{"Генеральный штаб МО", "Генеральный штаб", 0.78},
+		{"Прокуратура ЛО", "Прокуратура", 0.74},
+		{"Верховный суд ЮО", "Верховный суд", 0.76},
+		{"Военная прокуратура ЮВО", "Военная прокуратура", 0.77},
+		{"Главное управление ФСО", "Главное управление", 0.77},
+		{"суда РФ", "суд", 0.50},
+	}
+	for _, tc := range instNeg {
+		baseRes := Score(tc.a, tc.b, ent)
+		for _, cased := range [][2]string{
+			{tc.a, tc.b},
+			{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+			{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+		} {
+			ab := Score(cased[0], cased[1], ent)
+			ba := Score(cased[1], cased[0], ent)
+			if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+				t.Errorf("inst v11 symmetry %q <-> %q: %+v vs %+v", cased[0], cased[1], ab, ba)
+			}
+			if math.Abs(ab.Score-baseRes.Score) > 1e-9 || ab.Breakdown != baseRes.Breakdown {
+				t.Errorf("inst v11 case parity %q <-> %q: %+v vs %+v", cased[0], cased[1], ab, baseRes)
+			}
+			if ab.Score >= tc.max || ab.Breakdown.NumericPenalty < 0.11 {
+				t.Errorf("inst v11 neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f and numP>=0.12)",
+					cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+			}
+			assertNoRawParity("inst v11 neg", cased[0], cased[1], ent, ab)
+		}
+		assertParity("inst v11 fwd", tc.a, tc.b, DefaultIndexOptions(), baseRes, true)
+		assertParity("inst v11 rev", tc.b, tc.a, DefaultIndexOptions(), baseRes, true)
+	}
+	// Arbitrary unlisted 2-letter vowel-bearing token must also stay strictly case- and Raw-invariant.
+	arbUp := Score("Генеральный штаб АБ", "Генеральный штаб", ent)
+	arbLo := Score("генеральный штаб аб", "генеральный штаб", ent)
+	if math.Abs(arbUp.Score-arbLo.Score) > 1e-9 || arbUp.Breakdown != arbLo.Breakdown {
+		t.Errorf("inst v11 unlisted 2-letter case drift: up=%+v lo=%+v", arbUp, arbLo)
+	}
+	assertNoRawParity("inst v11 unlisted 2-letter", "Генеральный штаб АБ", "Генеральный штаб", ent, arbUp)
+	assertParity("inst v11 unlisted 2-letter fwd", "Генеральный штаб АБ", "Генеральный штаб", DefaultIndexOptions(), arbUp, true)
+	assertParity("inst v11 unlisted 2-letter lo fwd", "генеральный штаб аб", "генеральный штаб", DefaultIndexOptions(), arbLo, true)
+
+	// 4. Preserved true matches (parenthetical acronyms and full org titles).
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Военно-воздушные силы (ВВС)", "Военно-воздушные силы", 0.92},
+		{"Воздушно-космические силы (ВКС)", "Воздушно-космические силы", 0.92},
+		{"Вооруженные силы Украины (ВСУ)", "Вооруженные силы Украины", 0.92},
+		{"Восточный военный округ (ВВО)", "Восточный военный округ", 0.92},
+		{"Восточный экономический форум (ВЭФ)", "Восточный экономический форум", 0.92},
+		{"Генеральная прокуратура (ГП) РФ", "Генеральная прокуратура РФ", 0.94},
+		{"ВПП «Единая Россия»", "Единая Россия", 0.87},
+		{"Всемирная метеорологическая организация ООН", "Всемирная метеорологическая организация", 0.95},
+	} {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("preserved v11 symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+			t.Errorf("preserved v11 %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+				tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+		}
+		assertNoRawParity("preserved v11", tc.a, tc.b, ent, ab)
+		assertParity("preserved v11 fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
+		assertParity("preserved v11 rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
 	}
 }

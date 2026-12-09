@@ -94,7 +94,7 @@ jobs:
               meta_name = next(m for m in members if m.endswith(".dist-info/METADATA"))
               meta_text = zf.read(meta_name).decode("utf-8")
               assert 'src="assets/' not in meta_text and 'srcset="assets/' not in meta_text
-              assert "https://raw.githubusercontent.com/DimaKorshikov/rufuzzy/v0.5.4/assets/cover.jpg" in meta_text
+              assert "https://raw.githubusercontent.com/DimaKorshikov/rufuzzy/v0.5.5/assets/cover.jpg" in meta_text
               so_bytes = zf.read(so_members[0])
               for forbidden in (str(repo_root).encode(), str(unpacked).encode(), b"/home/", b"/Users/"):
                   assert forbidden not in so_bytes, f"Path leak {forbidden!r} inside wheel librufuzzy.so"
@@ -103,7 +103,7 @@ jobs:
           /tmp/rufuzzy-wheel-venv/bin/pip install /tmp/rufuzzy-dist/rufuzzy-*.whl
           (cd /tmp && /tmp/rufuzzy-wheel-venv/bin/python -c '
           import rufuzzy
-          info = rufuzzy.check_version(min_version="0.5.4", expected_abi=1, expected_rules=10)
+          info = rufuzzy.check_version(min_version="0.5.5", expected_abi=1, expected_rules=11)
           assert rufuzzy.RuFuzzy(profile="product").score("P-6000", "P6000").score == 1.0
           assert rufuzzy.RuFuzzy(profile="product").score("220V P-6000", "220V P6000").score == 1.0
           assert rufuzzy.RuFuzzy(profile="product").score("Bort BWS-900", "Bort BWS900").score == 1.0

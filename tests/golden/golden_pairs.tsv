@@ -508,3 +508,19 @@ label	slice	query	target	note
 0	hard_negative	Арбитражный суд республики	Арбитражный суд Республики Дагестан	inst_role_court_region_qualifier
 0	hard_negative	Аварийно-спасательная служба	Аварийно-спасательная служба Ленобласти	inst_role_service_region_qualifier
 0	hard_negative	Береговая охрана	Береговая охрана США	inst_role_guard_country_acronym
+1	multi_word_orgs	Всероссийская ассоциация развития местного самоуправления	Всероссийская ассоциация развития местного самоуправления (ВАРМСУ)	paren_compound_samo_acronym
+1	cross_script	Solaris	Солярис	cross_non_french_long_is_positive
+1	cross_script	Polaris	Поларис	cross_non_french_long_is_positive
+0	hard_negative	Солар	Solaris	cross_long_consonant_is_no_silent_s
+0	hard_negative	Полар	Polaris	cross_long_consonant_is_no_silent_s
+0	hard_negative	Верховный суд РФ	Верховный суд	inst_role_two_letter_country_acronym
+0	hard_negative	Военно-воздушные силы	Военно-воздушные силы США	inst_role_forces_country_acronym
+0	hard_negative	Воздушно-космические силы	Воздушно-космические силы России	inst_role_forces_country_qualifier
+0	hard_negative	Вооруженные силы	Вооруженные силы РФ	inst_role_forces_two_letter_country
+0	hard_negative	Генеральная прокуратура Германии	Генеральная прокуратура	inst_role_prosecutor_country_qualifier
+0	hard_negative	Генеральная прокуратура РФ	Генеральная прокуратура	inst_role_prosecutor_two_letter_country
+0	hard_negative	Генпрокуратура ФРГ	Генпрокуратура	inst_role_genprosecutor_country_acronym
+0	hard_negative	Генеральный штаб ВС РФ	Генеральный штаб	inst_role_staff_two_letter_acronyms
+0	hard_negative	Гидрометцентр России	Гидрометцентр	inst_role_hydromet_country_qualifier
+0	hard_negative	Главное следственное управление СК России по Москве	Главное следственное управление СК России	inst_role_directorate_city_qualifier
+0	hard_negative	ВМС Корпуса стражей исламской революции	Корпус стражей исламской революции	inst_role_corps_inflected_branch_acronym

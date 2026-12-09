@@ -924,8 +924,12 @@ func crossLatinToken(tok string) []string {
 			} else if i == 0 && i+2 < n && rs[i+1] == 'u' && (rs[i+2] == 'g' || rs[i+2] == 'r') {
 				// English initial palatalized su- (sugar -> шуга, sure -> шуа)
 				addOpts("S", "Z")
-			} else if i == n-1 && ((n >= 4 && rs[i-1] == 'e') || (n >= 5 && rs[i-1] == 'i')) {
-				// French silent final -s (Yves -> Ив, Louis -> Луи, Paris -> Пари)
+			} else if i == n-1 && ((n >= 4 && rs[i-1] == 'e') || (n >= 5 && rs[i-1] == 'i' && (isLatVowel(rs[i-2]) || n == 5))) {
+				// French silent final -s in "-es" (Yves -> Ив), vowel+"-is" (Louis -> Луи,
+				// Calais -> Кале, Dubois -> Дюбуа, François -> Франсуа), and 5-letter "-is"
+				// (Paris -> Пари, Denis -> Дени), while keeping final 's' pronounced in longer
+				// Latin/Greek/international "-is" after a consonant (Solaris, Polaris, Genesis,
+				// Novartis, Stellantis) so "Солар" != "Solaris" and "Полар" != "Polaris".
 				addOpts("S", "")
 			} else {
 				addOpts("S")
