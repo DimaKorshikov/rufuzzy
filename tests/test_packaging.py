@@ -357,6 +357,28 @@ class TestPackagingHelpers(unittest.TestCase):
         rc.validate_release_freshness(ver, good_data, good_svgs, good_readme, errs)
         self.assertEqual(errs, [])
 
+        # 0. Russian pluralization in header subtitle works for singular/few/many fp_at_080 and neg_n
+        for fp_val, neg_val, expected_frag in (
+            (1, 161, "1 ложное совпадение из 161 отрицательной пары"),
+            (2, 111, "2 ложных совпадения из 111 отрицательных пар"),
+            (5, 101, "5 ложных совпадений из 101 отрицательной пары"),
+            (11, 121, "11 ложных совпадений из 121 отрицательной пары"),
+            (21, 156, "21 ложное совпадение из 156 отрицательных пар"),
+        ):
+            d_pl = copy.deepcopy(good_data)
+            ru_pl = next(m for m in d_pl["quality"] if m["key"] == "rufuzzy_v01")
+            ru_pl["golden_pairwise"]["fp_at_080"] = fp_val
+            ru_pl["golden_pairwise"]["neg_n"] = neg_val
+            r_pl = re.sub(
+                r"\d+ ложн\S+ совпаден\S+ из \d+ отрицательн\S+ пар\S*",
+                expected_frag,
+                good_readme,
+                count=1,
+            )
+            e_pl: list[str] = []
+            rc.validate_release_freshness(ver, d_pl, good_svgs, r_pl, e_pl)
+            self.assertEqual(e_pl, [], f"failed for {expected_frag}: {e_pl}")
+
         # 1. Stale ONLY <img src> pointing to v0.4.3 while <source srcset> stays fresh
         stale_img_readme = good_readme.replace(
             '<img src="assets/benchmark-light.svg"',

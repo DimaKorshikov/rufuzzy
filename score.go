@@ -1639,6 +1639,8 @@ var institutionalRoleTokens = map[string]string{
 	"управление": "управление", "управления": "управление", "управлению": "управление", "управлением": "управление", "управлении": "управление", "управлений": "управление", "управлениях": "управление",
 	"гидрометцентр": "гидрометцентр", "гидрометцентра": "гидрометцентр", "гидрометцентру": "гидрометцентр", "гидрометцентром": "гидрометцентр", "гидрометцентре": "гидрометцентр",
 	"корпус": "корпус", "корпуса": "корпус", "корпусу": "корпус", "корпусом": "корпус", "корпусе": "корпус", "корпусы": "корпус", "корпусов": "корпус",
+	"инспекция": "инспекция", "инспекции": "инспекция", "инспекцию": "инспекция", "инспекцией": "инспекция", "инспекциею": "инспекция", "инспекций": "инспекция", "инспекциям": "инспекция", "инспекциями": "инспекция", "инспекциях": "инспекция",
+	"госавтоинспекция": "госавтоинспекция", "госавтоинспекции": "госавтоинспекция", "госавтоинспекцию": "госавтоинспекция", "госавтоинспекцией": "госавтоинспекция", "госавтоинспекциею": "госавтоинспекция", "госавтоинспекций": "госавтоинспекция", "госавтоинспекциям": "госавтоинспекция", "госавтоинспекциями": "госавтоинспекция", "госавтоинспекциях": "госавтоинспекция",
 }
 
 // shortCountryAcronyms lists 2-letter vowel-bearing country/union/region/ministry
@@ -1649,6 +1651,337 @@ var institutionalRoleTokens = map[string]string{
 // мид, вмс, фрг, уфы, ...) are handled uniformly from the normalized token without reading Raw.
 var shortCountryAcronyms = map[string]struct{}{
 	"ес": {}, "мо": {}, "ло": {}, "юо": {},
+}
+
+var optionalCityAppositives = map[string]struct{}{
+	"город": {}, "города": {}, "городу": {}, "городом": {}, "городе": {},
+}
+
+const (
+	ruSlotMascNom uint16 = 1 << iota
+	ruSlotFemNom
+	ruSlotNeutNom
+	ruSlotPlurNom
+	ruSlotMNGen
+	ruSlotMNDat
+	ruSlotMNInst
+	ruSlotMNPrep
+	ruSlotFemObl
+	ruSlotFemAcc
+	ruSlotPlurDat
+	ruSlotPlurGenPrep
+	ruSlotPlurInst
+	ruSlotAll uint16 = 0xFFFF
+)
+
+// compoundGeoAdjPrefixes lists bound left halves produced when hyphens split Russian compound
+// adjectives (e.g. "Ханты-Мансийского", "Ямало-Ненецкого", "Северо-Западного", "Южно-Сахалинского")
+// so chains of agreeing modifiers before a non-city head noun are not truncated at the hyphen split,
+// while standalone towns ending in "-ово/-ино" ("Иваново", "Кемерово") stay unaffected.
+var compoundGeoAdjPrefixes = map[string]struct{}{
+	"ханты": {}, "ямало": {}, "карачаево": {}, "кабардино": {},
+	"северо": {}, "южно": {}, "западно": {}, "восточно": {},
+	"центрально": {}, "средне": {}, "верхне": {}, "нижне": {},
+	"дальне": {}, "горно": {}, "усть": {}, "наро": {},
+	"санкт": {}, "ново": {}, "старо": {}, "красно": {},
+	"мало": {}, "больше": {},
+}
+
+var nonCityHeadNounMasks = buildNonCityHeadNounMasks()
+
+func buildNonCityHeadNounMasks() map[string]uint16 {
+	m := make(map[string]uint16, 384)
+	add := func(form string, mask uint16) {
+		m[form] |= mask
+	}
+	addMasc := func(stem string, nomPlurA bool) {
+		add(stem, ruSlotMascNom)
+		if nomPlurA {
+			add(stem+"а", ruSlotMNGen|ruSlotPlurNom)
+		} else {
+			add(stem+"а", ruSlotMNGen)
+			add(stem+"ы", ruSlotPlurNom)
+		}
+		add(stem+"у", ruSlotMNDat)
+		add(stem+"ом", ruSlotMNInst)
+		add(stem+"е", ruSlotMNPrep)
+		add(stem+"ов", ruSlotPlurGenPrep)
+		add(stem+"ам", ruSlotPlurDat)
+		add(stem+"ами", ruSlotPlurInst)
+		add(stem+"ах", ruSlotPlurGenPrep)
+	}
+	addFemA := func(stem, genSingEnd string) {
+		add(stem+"а", ruSlotFemNom)
+		add(stem+genSingEnd, ruSlotFemObl|ruSlotPlurNom)
+		add(stem+"е", ruSlotFemObl)
+		add(stem+"у", ruSlotFemAcc)
+		add(stem+"ой", ruSlotFemObl)
+		add(stem+"ою", ruSlotFemObl)
+		add(stem, ruSlotPlurGenPrep)
+		add(stem+"ам", ruSlotPlurDat)
+		add(stem+"ами", ruSlotPlurInst)
+		add(stem+"ах", ruSlotPlurGenPrep)
+	}
+	addFemIa := func(stem string) {
+		add(stem+"ия", ruSlotFemNom)
+		add(stem+"ии", ruSlotFemObl|ruSlotPlurNom)
+		add(stem+"ию", ruSlotFemAcc)
+		add(stem+"ией", ruSlotFemObl)
+		add(stem+"иею", ruSlotFemObl)
+		add(stem+"ий", ruSlotPlurGenPrep)
+		add(stem+"иям", ruSlotPlurDat)
+		add(stem+"иями", ruSlotPlurInst)
+		add(stem+"иях", ruSlotPlurGenPrep)
+	}
+	addNeutO := func(stem string) {
+		add(stem+"о", ruSlotNeutNom)
+		add(stem+"а", ruSlotMNGen|ruSlotPlurNom)
+		add(stem+"у", ruSlotMNDat)
+		add(stem+"ом", ruSlotMNInst)
+		add(stem+"е", ruSlotMNPrep)
+		add(stem, ruSlotPlurGenPrep)
+		add(stem+"ам", ruSlotPlurDat)
+		add(stem+"ами", ruSlotPlurInst)
+		add(stem+"ах", ruSlotPlurGenPrep)
+	}
+	addNeutIe := func(stem string) {
+		add(stem+"ие", ruSlotNeutNom)
+		add(stem+"ия", ruSlotMNGen|ruSlotPlurNom)
+		add(stem+"ию", ruSlotMNDat)
+		add(stem+"ием", ruSlotMNInst)
+		add(stem+"ии", ruSlotMNPrep)
+		add(stem+"ий", ruSlotPlurGenPrep)
+		add(stem+"иям", ruSlotPlurDat)
+		add(stem+"иями", ruSlotPlurInst)
+		add(stem+"иях", ruSlotPlurGenPrep)
+	}
+
+	// Territorial and administrative units.
+	add("область", ruSlotFemNom|ruSlotFemAcc)
+	add("области", ruSlotFemObl|ruSlotPlurNom)
+	add("областью", ruSlotFemObl)
+	add("областей", ruSlotPlurGenPrep)
+	add("областям", ruSlotPlurDat)
+	add("областями", ruSlotPlurInst)
+	add("областях", ruSlotPlurGenPrep)
+
+	add("край", ruSlotMascNom)
+	add("края", ruSlotMNGen|ruSlotPlurNom)
+	add("краю", ruSlotMNDat|ruSlotMNPrep)
+	add("краем", ruSlotMNInst)
+	add("крае", ruSlotMNPrep)
+	add("краев", ruSlotPlurGenPrep)
+	add("краёв", ruSlotPlurGenPrep)
+	add("краям", ruSlotPlurDat)
+	add("краями", ruSlotPlurInst)
+	add("краях", ruSlotPlurGenPrep)
+
+	addMasc("округ", true)
+	add("округу", ruSlotMNPrep)
+	addMasc("хутор", true)
+	for _, s := range []string{"район", "микрорайон", "регион", "муниципалитет", "союз"} {
+		addMasc(s, false)
+	}
+	for _, pair := range [][2]string{
+		{"республик", "и"}, {"стран", "ы"}, {"станиц", "ы"},
+	} {
+		addFemA(pair[0], pair[1])
+	}
+	for _, s := range []string{"федерац", "росс", "территор", "автоном"} {
+		addFemIa(s)
+	}
+	for _, stem := range []string{"поселк", "посёлк"} {
+		add(stem+"а", ruSlotMNGen)
+		add(stem+"у", ruSlotMNDat)
+		add(stem+"ом", ruSlotMNInst)
+		add(stem+"е", ruSlotMNPrep)
+		add(stem+"и", ruSlotPlurNom)
+		add(stem+"ов", ruSlotPlurGenPrep)
+		add(stem+"ам", ruSlotPlurDat)
+		add(stem+"ами", ruSlotPlurInst)
+		add(stem+"ах", ruSlotPlurGenPrep)
+	}
+	add("поселок", ruSlotMascNom)
+	add("посёлок", ruSlotMascNom)
+	addNeutO("сел")
+	add("сёла", ruSlotPlurNom)
+	add("сёл", ruSlotPlurGenPrep)
+	add("сёлам", ruSlotPlurDat)
+	add("сёлами", ruSlotPlurInst)
+	add("сёлах", ruSlotPlurGenPrep)
+	add("деревня", ruSlotFemNom)
+	add("деревни", ruSlotFemObl|ruSlotPlurNom)
+	add("деревне", ruSlotFemObl)
+	add("деревню", ruSlotFemAcc)
+	add("деревней", ruSlotFemObl)
+	add("деревнею", ruSlotFemObl)
+	add("деревень", ruSlotPlurGenPrep)
+	add("деревням", ruSlotPlurDat)
+	add("деревнями", ruSlotPlurInst)
+	add("деревнях", ruSlotPlurGenPrep)
+	addNeutO("государств")
+	addNeutIe("поселен")
+	addNeutIe("значен")
+	addNeutIe("подчинен")
+
+	// Plural forms of "город" and non-city institutional / thematic head nouns.
+	add("городов", ruSlotPlurGenPrep)
+	add("городам", ruSlotPlurDat)
+	add("городами", ruSlotPlurInst)
+	add("городах", ruSlotPlurGenPrep)
+	for _, s := range []string{"совет", "парламент", "комитет", "департамент", "отдел", "гарнизон", "труд"} {
+		addMasc(s, false)
+	}
+	for _, pair := range [][2]string{
+		{"дум", "ы"}, {"палат", "ы"}, {"управ", "ы"}, {"префектур", "ы"},
+	} {
+		addFemA(pair[0], pair[1])
+	}
+	for _, s := range []string{"мэр", "комисс"} {
+		addFemIa(s)
+	}
+	for _, s := range []string{"правительств", "министерств", "ведомств", "агентств", "дел"} {
+		addNeutO(s)
+	}
+	for _, s := range []string{"собран", "отделен", "движен"} {
+		addNeutIe(s)
+	}
+	for _, abbr := range []string{"сша", "оаэ", "юар", "нато", "оон"} {
+		add(abbr, ruSlotAll)
+	}
+	return m
+}
+
+// russianAdjSlotMask returns the bitmask of compatible Russian full-adjective morphological slots
+// for a normalized lowercase Cyrillic token (requiring a stem of at least 2 runes).
+func russianAdjSlotMask(tok string) uint16 {
+	rlen := utf8.RuneCountInString(tok)
+	if rlen < 4 {
+		return 0
+	}
+	if rlen >= 5 {
+		switch {
+		case strings.HasSuffix(tok, "ого"), strings.HasSuffix(tok, "его"):
+			return ruSlotMNGen
+		case strings.HasSuffix(tok, "ому"), strings.HasSuffix(tok, "ему"):
+			return ruSlotMNDat
+		case strings.HasSuffix(tok, "ыми"), strings.HasSuffix(tok, "ими"):
+			return ruSlotPlurInst
+		}
+	}
+	switch {
+	case strings.HasSuffix(tok, "ой"):
+		return ruSlotMascNom | ruSlotFemObl
+	case strings.HasSuffix(tok, "ей"), strings.HasSuffix(tok, "ою"), strings.HasSuffix(tok, "ею"):
+		return ruSlotFemObl
+	case strings.HasSuffix(tok, "ый"), strings.HasSuffix(tok, "ий"):
+		return ruSlotMascNom
+	case strings.HasSuffix(tok, "ая"), strings.HasSuffix(tok, "яя"):
+		return ruSlotFemNom
+	case strings.HasSuffix(tok, "ое"), strings.HasSuffix(tok, "ее"):
+		return ruSlotNeutNom
+	case strings.HasSuffix(tok, "ые"), strings.HasSuffix(tok, "ие"):
+		return ruSlotPlurNom
+	case strings.HasSuffix(tok, "ым"), strings.HasSuffix(tok, "им"):
+		return ruSlotMNInst | ruSlotPlurDat
+	case strings.HasSuffix(tok, "ом"), strings.HasSuffix(tok, "ем"):
+		return ruSlotMNPrep
+	case strings.HasSuffix(tok, "ую"), strings.HasSuffix(tok, "юю"):
+		return ruSlotFemAcc
+	case strings.HasSuffix(tok, "ых"), strings.HasSuffix(tok, "их"):
+		return ruSlotPlurGenPrep
+	}
+	return 0
+}
+
+// isOptionalCityAppositive reports whether an unmatched singular Russian city noun
+// ("город", "города", "городу", "городом", "городе") at longerToks[j] acts as an optional
+// appositive directly before a matched Cyrillic city name on the shorter side
+// (e.g. "по городу Москве" <-> "по Москве", "по городу Нижнему Новгороду" <-> "по Нижнему Новгороду",
+// "по городу Химки Московской области" <-> "по Химки Московской области"), while rejecting
+// repeated markers ("по городу городу Москве"), dangling prefixes ("по городу Санкт"),
+// unmatched/absent cities, and chains of agreeing adjectives modifying a non-city territorial,
+// institutional, or thematic head noun (e.g. "города Московской области",
+// "города Центрального федерального округа", "города Ханты-Мансийского автономного округа",
+// "города Российской Федерации", "города Московской городской прокуратуры").
+func isOptionalCityAppositive(longerToks []string, usedL []bool, j int) bool {
+	if _, ok := optionalCityAppositives[longerToks[j]]; !ok {
+		return false
+	}
+	if j > 0 {
+		if _, repeated := optionalCityAppositives[longerToks[j-1]]; repeated {
+			return false
+		}
+	}
+	if j+1 >= len(longerToks) || !usedL[j+1] {
+		return false
+	}
+	next := longerToks[j+1]
+	if !isPureCyrillicWord(next) || utf8.RuneCountInString(next) < 3 || isPureConsonantToken(next) {
+		return false
+	}
+	if _, fn := residualFunctionWords[next]; fn || isLegalQualifierToken(next) || isBareRoleToken(next) {
+		return false
+	}
+	if _, city := optionalCityAppositives[next]; city {
+		return false
+	}
+	if nonCityHeadNounMasks[next] != 0 {
+		return false
+	}
+	if _, bound := compoundGeoAdjPrefixes[next]; bound && (j+2 >= len(longerToks) || !usedL[j+2]) {
+		return false
+	}
+
+	const maxCityAdjChain = 8
+	mask := ruSlotAll
+	seenAdj := false
+	limit := j + 1 + maxCityAdjChain
+	if limit > len(longerToks) {
+		limit = len(longerToks)
+	}
+	for k := j + 1; k < limit; k++ {
+		tok := longerToks[k]
+		if !isPureCyrillicWord(tok) || utf8.RuneCountInString(tok) < 3 || isPureConsonantToken(tok) {
+			break
+		}
+		if _, fn := residualFunctionWords[tok]; fn || isLegalQualifierToken(tok) {
+			break
+		}
+		if _, city := optionalCityAppositives[tok]; city {
+			break
+		}
+		if nMask := nonCityHeadNounMasks[tok]; nMask != 0 {
+			if seenAdj && (mask&nMask) != 0 {
+				return false
+			}
+			break
+		}
+		if isBareRoleToken(tok) {
+			if seenAdj {
+				return false
+			}
+			break
+		}
+		if _, bound := compoundGeoAdjPrefixes[tok]; bound {
+			if k+1 < len(longerToks) {
+				if aNext := russianAdjSlotMask(longerToks[k+1]); aNext != 0 && (mask&aNext) != 0 {
+					continue
+				}
+			}
+			break
+		}
+		if aMask := russianAdjSlotMask(tok); aMask != 0 {
+			if seenAdj && (mask&aMask) == 0 {
+				break
+			}
+			mask &= aMask
+			seenAdj = true
+			continue
+		}
+		break
+	}
+	return true
 }
 
 func extractInstitutionalRoles(toks []string) []string {
@@ -1745,6 +2078,14 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 	for j, tok := range longerToks {
 		if usedL[j] {
 			continue
+		}
+		if isInst {
+			if _, city := optionalCityAppositives[tok]; city {
+				if isOptionalCityAppositive(longerToks, usedL, j) {
+					continue
+				}
+				return roleQualInst
+			}
 		}
 		if containsToken(shorterToks, tok) || containsToken(shorterRoles, tok) {
 			continue

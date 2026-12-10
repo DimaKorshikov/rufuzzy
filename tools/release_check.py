@@ -22,6 +22,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _ru_plural(n: int, one: str, few: str, many: str) -> str:
+    n_abs = abs(n)
+    mod10, mod100 = n_abs % 10, n_abs % 100
+    if mod10 == 1 and mod100 != 11:
+        return one
+    if 2 <= mod10 <= 4 and not (12 <= mod100 <= 14):
+        return few
+    return many
+
+
 def fmt_int(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
@@ -529,10 +539,12 @@ def validate_release_freshness(
         else:
             neg_n = gp["neg_n"]
             fp_n = gp["fp_at_080"]
+            fp_label = _ru_plural(fp_n, "ложное совпадение", "ложных совпадения", "ложных совпадений")
+            neg_label = "отрицательной пары" if (abs(neg_n) % 10 == 1 and abs(neg_n) % 100 != 11) else "отрицательных пар"
             expected_sub = (
                 f"v{version} · pip install rufuzzy (Linux/macOS/Windows, 0 зависимостей) · "
                 f"{idx_r5:.1f}% RU→EN R@5 в индексе ({brute_r5:.1f}% в полном переборе) на Wikidata · "
-                f"{fp_n} ложных совпадений из {neg_n} отрицательных пар · "
+                f"{fp_n} {fp_label} из {neg_n} {neg_label} · "
                 f"200k: {r_go['p50_ms']:.2f} мс Go / {r_py['p50_ms']:.2f} мс Python · "
                 f"WASM {wasm_blk['gzip_mib']:.2f} МБ gzip"
             )

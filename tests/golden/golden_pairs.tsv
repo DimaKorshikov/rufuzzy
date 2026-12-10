@@ -1,7 +1,7 @@
 # Открытый золотой набор пар для валидации и бенчмарков rufuzzy (MIT)
 # Прошёл построчную вычитку перед v0.4.0 (устранены огрехи кавычек, дубли и смешение юрформ)
 # Формат: label<TAB>slice<TAB>query<TAB>target<TAB>note
-# label: 1 = одна сущность (должно совпадать), 0 = разные сущности (hard negative)
+# label: 1 = одна сущность (должно совпадать), 0 = разные сущности либо недостаточно определённые названия без оснований для автоматического объединения (например, «Верховный суд РФ» vs «Верховный суд»)
 # slice: exact_typo_ru | phonetic_ru | cross_script | multi_word_orgs | sku_and_units | hard_negative
 label	slice	query	target	note
 # --- 1. exact_typo_ru: опечатки, перестановки, пропуски, удвоения, замены букв ---
@@ -524,3 +524,9 @@ label	slice	query	target	note
 0	hard_negative	Гидрометцентр России	Гидрометцентр	inst_role_hydromet_country_qualifier
 0	hard_negative	Главное следственное управление СК России по Москве	Главное следственное управление СК России	inst_role_directorate_city_qualifier
 0	hard_negative	ВМС Корпуса стражей исламской революции	Корпус стражей исламской революции	inst_role_corps_inflected_branch_acronym
+1	multi_word_orgs	Госавтоинспекции по Свердловской области	Госавтоинспекция Свердловской области	inst_role_inspection_case_and_prep
+0	hard_negative	Госавтоинспекции России	Госавтоинспекции	inst_role_traffic_inspection_country
+0	hard_negative	Госавтоинспекции края	Госавтоинспекции	inst_role_traffic_inspection_region
+0	hard_negative	Госавтоинспекция России	Госавтоинспекция МВД России	inst_role_traffic_inspection_ministry
+0	hard_negative	Инспекция ФНС	Инспекция	inst_role_inspection_agency_acronym
+0	hard_negative	Налоговая инспекция Москвы	Налоговая инспекция	inst_role_inspection_city_qualifier

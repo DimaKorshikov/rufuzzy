@@ -2584,3 +2584,256 @@ func TestPhoneticRulesV11(t *testing.T) {
 		assertParity("preserved v11 rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
 	}
 }
+
+func TestInspectionInstitutionalRoles(t *testing.T) {
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	assertParity := func(label, q, doc string, idxOpts IndexOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		hits := idx.Search(q, 1)
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s Index.Search(%q -> %q): 0 hits, want score %.4f", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Float64bits(hits[0].Score) != math.Float64bits(want.Score) || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s Index.Search(%q -> %q): got %+v, want %+v", label, q, doc, hits[0], want)
+		}
+	}
+
+	assertNoRawParity := func(label, a, b string, m MatchOptions, want ScoreResult) {
+		t.Helper()
+		pa := Prepare(a, m)
+		pb := Prepare(b, m)
+		paEmpty := pa
+		paEmpty.Raw = ""
+		if got := ScorePrepared(paEmpty, pb, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(a) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		pbEmpty := pb
+		pbEmpty.Raw = ""
+		if got := ScorePrepared(pa, pbEmpty, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(b) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		if got := ScorePrepared(paEmpty, pbEmpty, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(ab) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+	}
+
+	// 1. Institutional role nouns "инспекция" and "госавтоинспекция" keep distinct canonical keys
+	// and are recognized as bare role tokens across inflections.
+	if institutionalRoleTokens["инспекция"] == institutionalRoleTokens["госавтоинспекция"] {
+		t.Fatal("инспекция and госавтоинспекция must have distinct canonical role keys")
+	}
+	for _, tok := range []string{
+		"инспекция", "инспекции", "инспекцию", "инспекцией", "инспекциею", "инспекций", "инспекциям", "инспекциями", "инспекциях",
+		"госавтоинспекция", "госавтоинспекции", "госавтоинспекцию", "госавтоинспекцией", "госавтоинспекциею", "госавтоинспекций", "госавтоинспекциям", "госавтоинспекциями", "госавтоинспекциях",
+	} {
+		if !isBareRoleToken(tok) {
+			t.Errorf("isBareRoleToken(%q) = false, want true", tok)
+		}
+	}
+	if got := hasRoleOrgExtraQualifier(Prepare("Инспекция труда", ent), Prepare("Госавтоинспекция труда России", ent), ent); got != roleQualNone {
+		t.Errorf("distinct roles инспекция vs госавтоинспекция must not trigger shared-role qualifier, got %v", got)
+	}
+
+	// 2. Asymmetric qualifiers and non-city adjective chains after "город*" are penalized with
+	// exact NumericPenalty == 0.12 across profiles, case, argument order, stripped Raw, and Index.Search.
+	negCases := []struct {
+		a, b string
+		max  float64
+	}{
+		{"Госавтоинспекции России", "Госавтоинспекции", 0.72},
+		{"Госавтоинспекции края", "Госавтоинспекции", 0.72},
+		{"Госавтоинспекция России", "Госавтоинспекция МВД России", 0.78},
+		{"Госавтоинспекции России", "Госавтоинспекция", 0.72},
+		{"Госавтоинспекцией края", "Госавтоинспекция", 0.72},
+		{"Госавтоинспекция РФ", "Госавтоинспекция", 0.79},
+		{"Инспекция ФНС", "Инспекция", 0.67},
+		{"Инспекции ФНС", "Инспекция", 0.67},
+		{"Налоговая инспекция Москвы", "Налоговая инспекция", 0.70},
+		{"Жилищная инспекция", "Жилищная инспекция Татарстана", 0.62},
+		{"Администрация города", "Администрация", 0.72},
+		{"Госавтоинспекция города Москвы", "Госавтоинспекция", 0.65},
+		{"Администрация города Москвы", "Администрация города", 0.72},
+		{"Госавтоинспекция по городу", "Госавтоинспекция", 0.72},
+		{"Администрация города Санкт", "Администрация Санкт", 0.72},
+		{"Администрация города, области", "Администрация области", 0.75},
+		{"Администрация города и области", "Администрация области", 0.75},
+		{"Администрация города Московской области", "Администрация Московской области", 0.76},
+		{"Прокуратура города Свердловской области", "Прокуратура Свердловской области", 0.76},
+		{"Гидрометцентр города Красноярского края", "Гидрометцентр Красноярского края", 0.76},
+		{"Прокуратура города Московского района", "Прокуратура Московского района", 0.76},
+		{"Управление города Центрального федерального округа", "Управление Центрального федерального округа", 0.80},
+		{"Штаб города Южного военного округа", "Штаб Южного военного округа", 0.76},
+		{"Инспекция города Северного административного округа", "Инспекция Северного административного округа", 0.80},
+		{"Суд города Еврейской автономной области", "Суд Еврейской автономной области", 0.78},
+		{"Администрация города Ханты-Мансийского автономного округа", "Администрация Ханты-Мансийского автономного округа", 0.80},
+		{"Прокуратура города Ямало-Ненецкого автономного округа", "Прокуратура Ямало-Ненецкого автономного округа", 0.80},
+		{"Управление города Северо-Западного федерального округа", "Управление Северо-Западного федерального округа", 0.80},
+		{"Суд города Южно-Сахалинского городского округа", "Суд Южно-Сахалинского городского округа", 0.80},
+		{"Прокуратура города Российской Федерации", "Прокуратура Российской Федерации", 0.77},
+		{"Управление города Республики Татарстан", "Управление Республики Татарстан", 0.77},
+		{"Администрация города сельского поселения", "Администрация сельского поселения", 0.77},
+		{"Прокуратура города городского поселения", "Прокуратура городского поселения", 0.77},
+		{"Администрация города муниципального округа", "Администрация муниципального округа", 0.77},
+		{"Управление города Московской городской думы", "Управление Московской городской думы", 0.78},
+		{"Управление города Московской городской прокуратуры", "Управление Московской городской прокуратуры", 0.80},
+		{"Инспекция города Федеральной налоговой службы", "Инспекция Федеральной налоговой службы", 0.80},
+		{"Управление города внутренних дел", "Управление внутренних дел", 0.74},
+		{"Госавтоинспекция города дорожного движения", "Госавтоинспекция дорожного движения", 0.78},
+		{"Администрация города России", "Администрация России", 0.75},
+		{"Прокуратура города РФ", "Прокуратура РФ", 0.72},
+		{"Суд города США", "Суд США", 0.60},
+		{"Администрация городов России", "Администрация России", 0.75},
+		{"Прокуратура городов Москвы и Санкт-Петербурга", "Прокуратура Москвы и Санкт-Петербурга", 0.80},
+		{"Городской суд Москвы", "Суд Москвы", 0.68},
+		{"Госавтоинспекция по городу городу Москве", "Госавтоинспекция по Москве", 0.72},
+		{"Госавтоинспекция по городу городу Москве", "Госавтоинспекция по городу Москве", 0.79},
+	}
+	for _, mode := range []struct {
+		name    string
+		m       MatchOptions
+		idxOpts IndexOptions
+	}{
+		{"ent", ent, DefaultIndexOptions()},
+		{"prod", prod, ProductIndexOptions()},
+	} {
+		for _, tc := range negCases {
+			baseRes := Score(tc.a, tc.b, mode.m)
+			for _, cased := range [][2]string{
+				{tc.a, tc.b},
+				{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+				{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s inst inspection symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if math.Float64bits(ab.Score) != math.Float64bits(baseRes.Score) || ab.Breakdown != baseRes.Breakdown {
+					t.Errorf("%s inst inspection case parity %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, baseRes)
+				}
+				if ab.Score >= tc.max || ab.Breakdown.NumericPenalty != 0.12 {
+					t.Errorf("%s inst inspection neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f and numP==0.12)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+				}
+				assertNoRawParity(mode.name+" inst inspection neg", cased[0], cased[1], mode.m, ab)
+			}
+			assertParity(mode.name+" inst inspection fwd", tc.a, tc.b, mode.idxOpts, baseRes, true)
+			assertParity(mode.name+" inst inspection rev", tc.b, tc.a, mode.idxOpts, baseRes, true)
+		}
+	}
+
+	// 2b. Optional singular city appositive ("город/города/городу/городом/городе") before an
+	// already-matched Cyrillic city name (single-word, indeclinable, hyphenated, adjective+noun,
+	// instrumental/substantivized, or followed by a region qualifier) stays unpenalized across both
+	// profiles, case, argument order, stripped Raw, and Index.Search.
+	cityAppPos := []struct {
+		a, b string
+		min  float64
+	}{
+		{"Госавтоинспекция по городу Москве", "Госавтоинспекция по Москве", 0.90},
+		{"Государственная инспекция труда в городе Москве", "Государственная инспекция труда в Москве", 0.92},
+		{"Инспекция города Москвы", "Инспекция Москвы", 0.84},
+		{"Госавтоинспекция по городу Уфе", "Госавтоинспекция по Уфе", 0.89},
+		{"Администрация города Сочи", "Администрация Сочи", 0.85},
+		{"Университет города Иваново", "Университет Иваново", 0.85},
+		{"Гидрометцентр города Кемерово", "Гидрометцентр Кемерово", 0.85},
+		{"Охрана города Улан-Удэ", "Охрана Улан-Удэ", 0.82},
+		{"Госавтоинспекция по городу Санкт-Петербургу", "Госавтоинспекция по Санкт-Петербургу", 0.91},
+		{"Штаб по городу Ростову-на-Дону", "Штаб по Ростову-на-Дону", 0.87},
+		{"Управление по городу Комсомольску-на-Амуре", "Управление по Комсомольску-на-Амуре", 0.90},
+		{"Прокуратура по городу Йошкар-Оле", "Прокуратура по Йошкар-Оле", 0.88},
+		{"Управление по городу Нижнему Новгороду", "Управление по Нижнему Новгороду", 0.90},
+		{"Служба по городу Великому Новгороду", "Служба по Великому Новгороду", 0.89},
+		{"Служба по городу Старому Осколу", "Служба по Старому Осколу", 0.88},
+		{"Прокуратура по городу Набережным Челнам", "Прокуратура по Набережным Челнам", 0.90},
+		{"Прокуратура по городу Минеральным Водам", "Прокуратура по Минеральным Водам", 0.90},
+		{"Инспекция по городу Сергиеву Посаду", "Инспекция по Сергиеву Посаду", 0.89},
+		{"Инспекция по городу Новому Уренгою", "Инспекция по Новому Уренгою", 0.89},
+		{"Инспекция по городу Нижнему Тагилу", "Инспекция по Нижнему Тагилу", 0.89},
+		{"Суд города Южно-Сахалинска", "Суд Южно-Сахалинска", 0.85},
+		{"Администрация города Химки Московской области", "Администрация Химки Московской области", 0.90},
+		{"Госавтоинспекция по городу Дмитрову Московской области", "Госавтоинспекция по Дмитрову Московской области", 0.91},
+		{"Инспекция по городу Подольску Московской области", "Инспекция Подольска Московской области", 0.78},
+		{"Администрация города Раменское Московской области", "Администрация Раменское Московской области", 0.90},
+		{"Администрация города Долгопрудного Московской области", "Администрация Долгопрудного Московской области", 0.91},
+		{"Прокуратура города Новый Уренгой Ямало-Ненецкого автономного округа", "Прокуратура Новый Уренгой Ямало-Ненецкого автономного округа", 0.93},
+		{"Прокуратура города Москвы", "Прокуратура Москвы", 0.85},
+		{"Управление городом Москвой", "Управление Москвой", 0.83},
+		{"Управление городом Омском", "Управление Омском", 0.83},
+		{"Администрация города Муром", "Администрация Муром", 0.85},
+		{"Администрация города Грозного", "Администрация Грозного", 0.86},
+		{"Администрация города Новгорода и города Пскова", "Администрация Новгорода и Пскова", 0.80},
+	}
+	for _, mode := range []struct {
+		name    string
+		m       MatchOptions
+		idxOpts IndexOptions
+	}{
+		{"ent", ent, DefaultIndexOptions()},
+		{"prod", prod, ProductIndexOptions()},
+	} {
+		for _, tc := range cityAppPos {
+			baseRes := Score(tc.a, tc.b, mode.m)
+			for _, cased := range [][2]string{
+				{tc.a, tc.b},
+				{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+				{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s city appositive symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if math.Float64bits(ab.Score) != math.Float64bits(baseRes.Score) || ab.Breakdown != baseRes.Breakdown {
+					t.Errorf("%s city appositive case parity %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, baseRes)
+				}
+				if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+					t.Errorf("%s city appositive pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+				}
+				assertNoRawParity(mode.name+" city appositive pos", cased[0], cased[1], mode.m, ab)
+			}
+			assertParity(mode.name+" city appositive fwd", tc.a, tc.b, mode.idxOpts, baseRes, true)
+			assertParity(mode.name+" city appositive rev", tc.b, tc.a, mode.idxOpts, baseRes, true)
+		}
+	}
+
+	// 3. Preserved true matches (preposition/case variants, single-letter abbrev, parenthetical acronyms, regional organs).
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Госавтоинспекции по Свердловской области", "Госавтоинспекция Свердловской области", 0.90},
+		{"Госавтоинспекция по Свердловской области", "Госавтоинспекция Свердловской области", 0.95},
+		{"Госавтоинспекция по г. Москве", "Госавтоинспекция по Москве", 0.94},
+		{"Государственная инспекция безопасности дорожного движения (ГИБДД)", "Государственная инспекция безопасности дорожного движения", 0.94},
+		{"Главное управление разведки (ГУР) Минобороны Украины", "Главное управление разведки Минобороны Украины", 0.95},
+		{"ГСУ СК РФ по Красноярскому краю и Хакасии", "ГСУ СК России по Красноярскому краю и Хакасии", 0.90},
+		{"ГСУ СК России по Санкт-Петербургу", "ГСУ СК России по Петербургу", 0.90},
+		{"ГУ МВД РФ по Московской области", "ГУ МВД по Московской области", 0.94},
+		{"ГУ МВД России по Пермскому краю", "ГУ МВД по Пермскому краю", 0.88},
+		{"ГУ МВД России по г. Москве", "ГУ МВД России по Москве", 0.95},
+		{"ГУ МВД России по городу Москве", "ГУ МВД России по Москве", 0.87},
+		{"ГУ МЧС по Ленинградской области", "МЧС Ленинградской области", 0.88},
+		{"ГУ МЧС по Москве", "МЧС по Москве", 0.88},
+	} {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 || ab.Breakdown != ba.Breakdown {
+			t.Errorf("preserved inspection symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+			t.Errorf("preserved inspection %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+				tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+		}
+		assertNoRawParity("preserved inspection", tc.a, tc.b, ent, ab)
+		assertParity("preserved inspection fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
+		assertParity("preserved inspection rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
+	}
+}
