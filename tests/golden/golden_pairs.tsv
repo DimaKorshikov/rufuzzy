@@ -530,3 +530,18 @@ label	slice	query	target	note
 0	hard_negative	Госавтоинспекция России	Госавтоинспекция МВД России	inst_role_traffic_inspection_ministry
 0	hard_negative	Инспекция ФНС	Инспекция	inst_role_inspection_agency_acronym
 0	hard_negative	Налоговая инспекция Москвы	Налоговая инспекция	inst_role_inspection_city_qualifier
+1	multi_word_orgs	Дальневосточный федеральный университет (ДВФУ)	Дальневосточный федеральный университет	paren_compound_dalne_acronym
+1	multi_word_orgs	Департамент здравоохранения города Москвы	Департамент здравоохранения Москвы	inst_role_dept_city_appositive
+0	hard_negative	Интеррос	INTERFAX.RU	cross_final_x_ks_no_s_fallback
+0	hard_negative	ДМ Групп	DSM Group	cross_ignorable_wrapper_core_conflict
+0	hard_negative	КГЭУ	Kaiyi	cross_short_opposite_voicing_stop_cluster
+0	hard_negative	ГУ МЧС России по Сахалинской области	УМВД России по Сахалинской области	residual_agency_acronym_split_vs_joined
+0	hard_negative	ГУМЧС по Самарской области	ГУ МВД по Самарской области	residual_agency_acronym_joined_vs_split
+0	hard_negative	ГУФССП России по Самарской области	УФСБ России по Самарской области	residual_agency_acronym_exact_damerau
+0	hard_negative	Госдепартамент	Госдепартамент США	inst_role_state_dept_country
+0	hard_negative	Госдума РФ	Госдума	inst_role_duma_country
+0	hard_negative	Госсовет РТ	Госсовет	inst_role_council_region
+0	hard_negative	Департамент градостроительной политики Москвы	Департамент градостроительной политики	inst_role_dept_city_qualifier
+0	hard_negative	Законодательное собрание города	Законодательное собрание	inst_role_assembly_dangling_city
+0	hard_negative	Иркутская областная клиническая больница	областная клиническая больница	inst_role_hospital_region_qualifier
+0	hard_negative	Краевой Фонд развития промышленности	Фонд развития промышленности	inst_role_fund_region_qualifier

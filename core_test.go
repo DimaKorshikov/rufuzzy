@@ -1,6 +1,7 @@
 package rufuzzy
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -2346,8 +2347,8 @@ func TestPhoneticRulesV10(t *testing.T) {
 }
 
 func TestPhoneticRulesV11(t *testing.T) {
-	if PhoneticRulesVersion != 11 {
-		t.Fatalf("expected PhoneticRulesVersion=11, got %d", PhoneticRulesVersion)
+	if PhoneticRulesVersion < 11 {
+		t.Fatalf("expected PhoneticRulesVersion>=11, got %d", PhoneticRulesVersion)
 	}
 	ent := DefaultMatchOptions()
 	prod := ProductMatchOptions()
@@ -2835,5 +2836,630 @@ func TestInspectionInstitutionalRoles(t *testing.T) {
 		assertNoRawParity("preserved inspection", tc.a, tc.b, ent, ab)
 		assertParity("preserved inspection fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
 		assertParity("preserved inspection rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
+	}
+}
+
+func TestPhoneticRulesV12(t *testing.T) {
+	if PhoneticRulesVersion != 12 {
+		t.Fatalf("expected PhoneticRulesVersion=12, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+
+	assertParity := func(label, q, doc string, idxOpts IndexOptions, want ScoreResult, requireHit bool) {
+		t.Helper()
+		idx := BuildIndex([]string{doc}, idxOpts)
+		hits := idx.Search(q, 1)
+		if len(hits) == 0 {
+			if requireHit {
+				t.Errorf("%s Index.Search(%q -> %q): 0 hits, want score %.4f", label, q, doc, want.Score)
+			}
+			return
+		}
+		if len(hits) != 1 || math.Float64bits(hits[0].Score) != math.Float64bits(want.Score) || hits[0].Breakdown != want.Breakdown {
+			t.Errorf("%s Index.Search(%q -> %q): got %+v, want %+v", label, q, doc, hits[0], want)
+		}
+	}
+
+	assertNoRawParity := func(label, a, b string, m MatchOptions, want ScoreResult) {
+		t.Helper()
+		pa := Prepare(a, m)
+		pb := Prepare(b, m)
+		paEmpty := pa
+		paEmpty.Raw = ""
+		if got := ScorePrepared(paEmpty, pb, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(a) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		pbEmpty := pb
+		pbEmpty.Raw = ""
+		if got := ScorePrepared(pa, pbEmpty, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(b) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+		if got := ScorePrepared(paEmpty, pbEmpty, m); math.Float64bits(got.Score) != math.Float64bits(want.Score) || got.Breakdown != want.Breakdown {
+			t.Errorf("%s no-Raw(ab) %q <-> %q: got %+v, want %+v", label, a, b, got, want)
+		}
+	}
+
+	// 1. Word-final '-x' projects cleanly to KS without spurious 'S' fallback (rules v12).
+	if ks := CrossScriptKeys("INTERFAX.RU"); len(ks) != 1 || ks[0] != "INTIRFAKS" {
+		t.Fatalf("CrossScriptKeys(INTERFAX.RU) = %v, want [INTIRFAKS]", ks)
+	}
+	if ks := CrossScriptKeys("Bordeaux"); len(ks) == 0 || ks[0] != "PARTA" {
+		t.Fatalf("CrossScriptKeys(Bordeaux) = %v, want [PARTA]", ks)
+	}
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Интерфакс", "INTERFAX.RU", 0.99},
+		{"Яндекс", "Yandex", 0.99},
+		{"Электролюкс", "Electrolux", 0.99},
+		{"Финикс", "Phoenix", 0.90},
+		{"Макс", "Max", 0.99},
+		{"Бордо", "Bordeaux", 0.99},
+		{"Су-Фолс", "Sioux Falls", 0.74},
+	} {
+		if r := Score(tc.a, tc.b, ent); r.Score < tc.min {
+			t.Errorf("final-x positive %q <-> %q: got %.4f, want >= %.2f", tc.a, tc.b, r.Score, tc.min)
+		}
+	}
+
+	// 2. Cross-script false positives: word-final -x, shared-ignorable 1-vs-1 core conflict,
+	// and short non-final opposite-voicing stop clusters.
+	crossNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		{"Интеррос", "INTERFAX.RU", 0.77},
+		{"ЗАЭС", "RAEX", 0.55},
+		{"ДМ Групп", "DSM Group", 0.75},
+		{"ФК Спартак", "FC Zenit", 0.75},
+		{"Лос-Анджелес", "Los Alamos", 0.75},
+		{"КГЭУ", "Kaiyi", 0.68},
+		{"КГБ", "Kabi", 0.65},
+	}
+	for _, tc := range crossNeg {
+		for _, m := range []MatchOptions{ent, prod} {
+			ab := Score(tc.a, tc.b, m)
+			ba := Score(tc.b, tc.a, m)
+			if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+				t.Errorf("v12 cross neg symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+			}
+			if ab.Score >= tc.max {
+				t.Errorf("v12 cross neg %q <-> %q: got %.4f (want < %.2f, bd=%+v)", tc.a, tc.b, ab.Score, tc.max, ab.Breakdown)
+			}
+			assertNoRawParity("v12 cross neg", tc.a, tc.b, m, ab)
+		}
+		assertParity("v12 cross neg fwd", tc.a, tc.b, DefaultIndexOptions(), Score(tc.a, tc.b, ent), false)
+	}
+	if r := Score("КГЭУ", "Kaiyi", ent); r.Breakdown.ShortPenalty != 0.22 {
+		t.Errorf("КГЭУ <-> Kaiyi ShortPenalty = %.2f, want 0.22", r.Breakdown.ShortPenalty)
+	}
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"ДМ Групп", "DM Group", 0.99},
+		{"ДСМ Групп", "DSM Group", 0.99},
+		{"Ле-Ман", "Le Mans", 0.84},
+		{"Сан-Хосе", "San Jose", 0.90},
+		{"КГЭУ", "KGEU", 0.81},
+		{"КГБ", "KGB", 0.99},
+		{"ГК", "GK", 0.99},
+	} {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+			t.Errorf("v12 cross pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min {
+			t.Errorf("v12 cross pos %q <-> %q: got %.4f (want >= %.2f, bd=%+v)", tc.a, tc.b, ab.Score, tc.min, ab.Breakdown)
+		}
+		assertNoRawParity("v12 cross pos", tc.a, tc.b, ent, ab)
+	}
+	if hasNonFinalOppositeVoicingStopPair("lindt", true) || hasNonFinalOppositeVoicingStopPair("линдт", false) {
+		t.Error("word-final -dt/-дт must not trigger non-final opposite-voicing stop pair")
+	}
+	// Verify soft c/g, qu, digraphs (ch/ph/th), and short mixed-script tokens do not falsely trigger.
+	for _, tok := range []string{"cent", "cell", "gene", "gina", "quiz", "chat", "chip", "phil", "this", "clock"} {
+		if hasNonFinalOppositeVoicingStopPair(tok, true) {
+			t.Errorf("hasNonFinalOppositeVoicingStopPair(%q, true) = true, want false", tok)
+		}
+	}
+	if shortCrossStopVoicingConflict(Prepare("w1к", ent), Prepare("kgeu", ent)) {
+		t.Error("shortCrossStopVoicingConflict must ignore mixed-script tokens")
+	}
+
+	// 3. Compound/unspaced Russian agency acronym conflicts (case-insensitive, Raw-independent, symmetric).
+	agencyNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		{"ГУ МЧС России по Сахалинской области", "УМВД России по Сахалинской области", 0.65},
+		{"ГУМЧС по Самарской области", "ГУ МВД по Самарской области", 0.65},
+		{"ГУФССП России по Самарской области", "ГУ МВД России по Самарской области", 0.65},
+		{"ГУФССП России по Самарской области", "ГУ МЧС России по Самарской области", 0.65},
+		{"ГУФССП России по Самарской области", "УФСБ России по Самарской области", 0.66},
+		{"ГУФССП России по Челябинской области", "ГУ МВД России по Челябинской области", 0.65},
+		{"ГУФССП России по Самарской области", "УФСБ России по Самарской область", 0.66},
+		{"УФСБ России по Самарской области", "УФНС России по Самарской области", 0.68},
+	}
+	for _, mode := range []struct {
+		name    string
+		m       MatchOptions
+		idxOpts IndexOptions
+	}{
+		{"ent", ent, DefaultIndexOptions()},
+		{"prod", prod, ProductIndexOptions()},
+	} {
+		for _, tc := range agencyNeg {
+			baseRes := Score(tc.a, tc.b, mode.m)
+			for _, cased := range [][2]string{
+				{tc.a, tc.b},
+				{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+				{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s agency neg symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if math.Float64bits(ab.Score) != math.Float64bits(baseRes.Score) || ab.Breakdown != baseRes.Breakdown {
+					t.Errorf("%s agency neg case parity %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, baseRes)
+				}
+				if ab.Score >= tc.max || ab.Breakdown.NumericPenalty != 0.30 {
+					t.Errorf("%s agency neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f and numP==0.30)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+				}
+				assertNoRawParity(mode.name+" agency neg", cased[0], cased[1], mode.m, ab)
+			}
+			assertParity(mode.name+" agency neg fwd", tc.a, tc.b, mode.idxOpts, baseRes, true)
+			assertParity(mode.name+" agency neg rev", tc.b, tc.a, mode.idxOpts, baseRes, true)
+		}
+	}
+	// Preserved same-agency variants, ordinary ALL-CAPS 2-word phrases, and cross-script acronyms.
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"ГУМЧС по Самарской области", "ГУ МЧС по Самарской области", 0.93},
+		{"ГУ МВД по Самарской области", "УМВД по Самарской области", 0.88},
+		{"ГУФССП России по Самарской области", "УФССП России по Самарской области", 0.94},
+		{"ГУМЧС по Самарской области", "МЧС по Самарской области", 0.85},
+		{"УФСБ России по Самарской области", "ФСБ России по Самарской области", 0.90},
+		{"ГУ МЧС России по Рязанской области", "ГУ МЧС по Рязанской области", 0.90},
+		{"ГУ МЧС России", "ГУ MCHS России", 0.90},
+		// Mixed-script context with shared Latin token ("LIVE"): crossPair is false on the whole
+		// phrase, yet "МЧС" <-> "MCHS" remains a cross-script acronym pair and must NOT receive 0.30.
+		{"ГУ МЧС России по Самарской области LIVE", "ГУ MCHS России по Самарской область LIVE", 0.85},
+		{"ГУ МЧС России по Самарской области LIVE", "ГУ MCHS России по Самарской области LIVE", 0.88},
+	} {
+		for _, m := range []MatchOptions{ent, prod} {
+			ab := Score(tc.a, tc.b, m)
+			ba := Score(tc.b, tc.a, m)
+			if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+				t.Errorf("agency pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+			}
+			if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+				t.Errorf("agency pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+					tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+			}
+			assertNoRawParity("agency pos", tc.a, tc.b, m, ab)
+		}
+	}
+	// Ordinary ALL-CAPS Cyrillic words must never trigger acronym penalty in either uppercase
+	// or lowercase across profiles, symmetry, and stripped Prepared.Raw.
+	for _, tc := range [][2]string{
+		{"ЗАВОД СЕВЕР ВОСТОК", "ЗАВОД ЮГ ЗАПАД"},
+		{"ЗАВОД СЕВЕР", "ЗАВОД ЗАПАД"},
+		{"ЗАВОД СЕВЕР МОСКВА", "ЗАВОД ЗАПАД МОСКВЫ"},
+		{"ЦЕНТР ГОРОДСКОЙ КУЛЬТУРЫ ЗАЛ ПЕРВЫЙ", "ЦЕНТР ГОРОДСКОЙ КУЛЬТУРЫ ДОМ ПЕРВОЙ"},
+	} {
+		for _, m := range []MatchOptions{ent, prod} {
+			up := Score(tc[0], tc[1], m)
+			upRev := Score(tc[1], tc[0], m)
+			low := Score(strings.ToLower(tc[0]), strings.ToLower(tc[1]), m)
+			if math.Float64bits(up.Score) != math.Float64bits(upRev.Score) || up.Breakdown != upRev.Breakdown {
+				t.Errorf("all-caps ordinary symmetry %q <-> %q: %+v vs %+v", tc[0], tc[1], up, upRev)
+			}
+			if math.Float64bits(up.Score) != math.Float64bits(low.Score) || up.Breakdown != low.Breakdown {
+				t.Errorf("all-caps ordinary case parity %q <-> %q: upper=%+v vs lower=%+v", tc[0], tc[1], up, low)
+			}
+			if up.Breakdown.NumericPenalty != 0 {
+				t.Errorf("all-caps ordinary %q <-> %q must not trigger acronym penalty, got numP=%.2f", tc[0], tc[1], up.Breakdown.NumericPenalty)
+			}
+			assertNoRawParity("all-caps ordinary", tc[0], tc[1], m, up)
+		}
+	}
+
+	// 4. Compound stem "дальне-" for parenthetical acronyms (ДВФУ) with non-compound exclusion ("дальнейший").
+	dvfu := Score("Дальневосточный федеральный университет (ДВФУ)", "Дальневосточный федеральный университет", ent)
+	if dvfu.Score < 0.94 || dvfu.Breakdown.NumericPenalty != 0 {
+		t.Errorf("ДВФУ paren acronym: got %.4f (numP=%.2f, want >= 0.94 and numP=0)", dvfu.Score, dvfu.Breakdown.NumericPenalty)
+	}
+	assertNoRawParity("dvfu pos", "Дальневосточный федеральный университет (ДВФУ)", "Дальневосточный федеральный университет", ent, dvfu)
+	assertParity("dvfu fwd", "Дальневосточный федеральный университет (ДВФУ)", "Дальневосточный федеральный университет", DefaultIndexOptions(), dvfu, true)
+	for _, bad := range []string{"(ДВФС)", "(ДНФУ)"} {
+		r := Score("Дальневосточный федеральный университет "+bad, "Дальневосточный федеральный университет", ent)
+		if r.Score >= 0.75 || r.Breakdown.NumericPenalty != 0.22 {
+			t.Errorf("bad ДВФУ acronym %s: got %.4f (numP=%.2f, want < 0.75 and numP=0.22)", bad, r.Score, r.Breakdown.NumericPenalty)
+		}
+	}
+	if _, ok := compoundSecondStemInitial("дальнейший"); ok {
+		t.Error("non-compound word 'дальнейший' must not split on prefix 'дальне'")
+	}
+
+	// 5. Expanded institutional role nouns (12 new canonical roles with full paradigms).
+	instPairs := [][2]string{
+		{"департамент", "госдепартамент"},
+		{"дума", "госдума"},
+		{"совет", "госсовет"},
+	}
+	for _, pair := range instPairs {
+		if institutionalRoleTokens[pair[0]] == institutionalRoleTokens[pair[1]] {
+			t.Errorf("roles %q and %q must have distinct canonical keys", pair[0], pair[1])
+		}
+	}
+	for _, tok := range []string{
+		"департамент", "департамента", "госдепартамент", "дума", "думы", "госдума",
+		"совет", "совета", "госсовет", "собрание", "собрания", "гвардия", "гвардии",
+		"больница", "больницы", "коллегия", "коллегии", "фонд", "фонда", "институт", "института",
+	} {
+		if !isBareRoleToken(tok) {
+			t.Errorf("isBareRoleToken(%q) = false, want true", tok)
+		}
+	}
+	instNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		{"Госдепартамент", "Госдепартамент США", 0.74},
+		{"Госдума РФ", "Госдума", 0.70},
+		{"Госсовет РТ", "Госсовет", 0.70},
+		{"Госсовет Республики Крым", "Госсовет республики", 0.74},
+		{"Государственная Дума РФ", "Государственная Дума", 0.79},
+		{"Гражданской гвардии Испании", "Гражданской гвардии", 0.72},
+		{"Департамент градостроительной политики Москвы", "Департамент градостроительной политики", 0.78},
+		{"Департамент градостроительства Самары", "департамент градостроительства", 0.76},
+		{"Департамент здравоохранения Нью-Йорка", "департамент здравоохранения", 0.72},
+		{"Департамент транспорта города", "департамент транспорта", 0.72},
+		{"Законодательное собрание Камчатского края", "Законодательное собрание края", 0.70},
+		{"Законодательное собрание города", "Законодательное собрание", 0.74},
+		{"Институт солнечно-земной физики СО РАН", "Институт солнечно-земной физики", 0.77},
+		{"Иркутская областная детская клиническая больница", "детская областная клиническая больница", 0.74},
+		{"Иркутская областная клиническая больница", "областная клиническая больница", 0.72},
+		{"Квалификационная коллегия судей", "Высшая квалификационная коллегия судей", 0.75},
+		{"Краевой Фонд развития промышленности", "Фонд развития промышленности", 0.73},
+	}
+	for _, mode := range []struct {
+		name    string
+		m       MatchOptions
+		idxOpts IndexOptions
+	}{
+		{"ent", ent, DefaultIndexOptions()},
+		{"prod", prod, ProductIndexOptions()},
+	} {
+		for _, tc := range instNeg {
+			baseRes := Score(tc.a, tc.b, mode.m)
+			for _, cased := range [][2]string{
+				{tc.a, tc.b},
+				{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+				{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s v12 inst symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if math.Float64bits(ab.Score) != math.Float64bits(baseRes.Score) || ab.Breakdown != baseRes.Breakdown {
+					t.Errorf("%s v12 inst case parity %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, baseRes)
+				}
+				if ab.Score >= tc.max || ab.Breakdown.NumericPenalty != 0.12 {
+					t.Errorf("%s v12 inst neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f and numP==0.12)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+				}
+				assertNoRawParity(mode.name+" v12 inst neg", cased[0], cased[1], mode.m, ab)
+			}
+			assertParity(mode.name+" v12 inst fwd", tc.a, tc.b, mode.idxOpts, baseRes, true)
+			assertParity(mode.name+" v12 inst rev", tc.b, tc.a, mode.idxOpts, baseRes, true)
+		}
+	}
+	// Preserved true matches with new institutional roles (city appositive, paren acronyms, dedications).
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Департамент здравоохранения города Москвы", "Департамент здравоохранения Москвы", 0.90},
+		{"Департамент транспорта и развития дорожно-транспортной инфраструктуры города Москвы", "департамент транспорта и развития дорожно-транспортной инфраструктуры Москвы", 0.95},
+		{"Институт космических исследований (ИКИ) РАН", "Институт космических исследований РАН", 0.95},
+		{"Институт развития интернета (АНО «ИРИ»)", "Институт развития интернета", 0.93},
+		{"Институт содержания и методов обучения имени В. С. Леднева", "Институт содержания и методов обучения имени Леднева", 0.96},
+		{"Институт солнечно-земной физики (ИСЗФ)", "Институт солнечно-земной физики", 0.93},
+		{"Российский фонд прямых инвестиций (РФПИ)", "Российский фонд прямых инвестиций", 0.93},
+		{"Международный валютный фонд (МВФ)", "Международный валютный фонд", 0.93},
+	} {
+		ab := Score(tc.a, tc.b, ent)
+		ba := Score(tc.b, tc.a, ent)
+		if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+			t.Errorf("v12 inst pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+		}
+		if ab.Score < tc.min || ab.Breakdown.NumericPenalty != 0 {
+			t.Errorf("v12 inst pos %q <-> %q: got %.4f (numP=%.2f, want >= %.2f and numP=0)",
+				tc.a, tc.b, ab.Score, ab.Breakdown.NumericPenalty, tc.min)
+		}
+		assertNoRawParity("v12 inst pos", tc.a, tc.b, ent, ab)
+		assertParity("v12 inst pos fwd", tc.a, tc.b, DefaultIndexOptions(), ab, true)
+		assertParity("v12 inst pos rev", tc.b, tc.a, DefaultIndexOptions(), ab, true)
+	}
+
+	// 6. Unified canonical acronym classifier (vowel-bearing & consonant agencies, distance-1 KnownxKnown,
+	// extra unshared tokens in remA/remB, multi-acronym permutations, typos, homonyms, and O(N+M) diff).
+	unifiedNeg := []struct {
+		a, b string
+		max  float64
+	}{
+		// Astra Round 2 reproducers (vowel-bearing agencies)
+		{"УФАС России по Самарской области", "УМВД России по Самарской области", 0.65},
+		{"УФАС России", "УМВД России", 0.65},
+		{"Пресс-служба МЧС России", "Пресс-служба МИД России", 0.68},
+		{"ФАС России", "МВД России", 0.66},
+		// Additional vowel-bearing & prefixed agencies
+		{"УФСИН России по Московской области", "УФНС России по Московской области", 0.66},
+		{"ГУФСИН по Самарской области", "ГУФССП по Самарской области", 0.66},
+		{"УГИБДД по Самарской области", "УФАС по Самарской области", 0.65},
+		{"ГИБДД России по Самарской области", "МВД России по Самарской области", 0.65},
+		{"ОМВД России по Самарской области", "УФСБ России по Самарской области", 0.66},
+		{"ЗАГС Самарской области", "МФЦ Самарской области", 0.65},
+		{"Представительство ООН в России", "Представительство НАТО в России", 0.65},
+		{"Посольство США в Москве", "Посольство ОАЭ в Москве", 0.65},
+		// Known x Known at Damerau distance 1
+		{"ФАС России", "ФТС России", 0.70},
+		{"ФАС России", "ФМС России", 0.70},
+		{"ФСБ России", "ФСО России", 0.70},
+		{"ФСБ России", "ФСС России", 0.70},
+		{"ФНС России", "ФТС России", 0.70},
+		{"МВД России", "МИД России", 0.70},
+		{"УФАС по Самарской области", "УФТС по Самарской области", 0.70},
+		{"УФСБ по Самарской области", "УФСО по Самарской области", 0.70},
+		{"Модуль CPU Intel", "Модуль GPU Intel", 0.72},
+		// Extra unshared residual words alongside conflicting acronyms
+		{"ГУ МЧС России по Самарской области", "УФАС по Самарской области", 0.65},
+		{"ГУМЧС по г. Москве", "УМВД по городу Москве", 0.65},
+		// Multiple acronyms: partial conflict
+		{"МВД ФСБ России", "МВД ФСО России", 0.72},
+		{"ГУ МВД УФСБ России", "УМВД ФТС России", 0.72},
+		// One-sided Latin tag or acronym (crossPair==true) must NOT disable Cyrillic agency conflict
+		// nor let a stray Latin token/acronym absorb a conflicting Cyrillic agency.
+		{"УФАС России по Самарской области LIVE", "УФНС России по Самарской области", 0.72},
+		{"УФАС России по Самарской области TV", "УФНС России по Самарской области", 0.72},
+		{"УФАС России по Самарской области HD", "УФНС России по Самарской области", 0.72},
+		{"УФАС России по Самарской области BBC", "УФНС России по Самарской области", 0.72},
+		{"УФСБ России по Самарской области LIVE", "УФССП России по Самарской области", 0.72},
+		{"УФСБ России по Самарской области TV", "УФССП России по Самарской области", 0.72},
+		{"УФСБ России по Самарской области HD", "УФССП России по Самарской области", 0.72},
+		{"УФСБ России по Самарской области BBC", "УФССП России по Самарской области", 0.72},
+		{"ФНС России по Самарской области LIVE", "ФТС России по Самарской области", 0.72},
+		{"ФСБ России по Самарской области LIVE", "ФСС России по Самарской области", 0.72},
+		{"ФАС России по Самарской области FAS", "ФТС России по Самарской области", 0.72},
+		{"ФСБ России по Самарской области FPS", "ФСС России по Самарской области", 0.72},
+	}
+	for _, mode := range []struct {
+		name    string
+		m       MatchOptions
+		idxOpts IndexOptions
+	}{
+		{"ent", ent, DefaultIndexOptions()},
+		{"prod", prod, ProductIndexOptions()},
+	} {
+		for _, tc := range unifiedNeg {
+			baseRes := Score(tc.a, tc.b, mode.m)
+			for _, cased := range [][2]string{
+				{tc.a, tc.b},
+				{strings.ToLower(tc.a), strings.ToLower(tc.b)},
+				{strings.ToUpper(tc.a), strings.ToUpper(tc.b)},
+				{strings.ToLower(tc.a), strings.ToUpper(tc.b)},
+			} {
+				ab := Score(cased[0], cased[1], mode.m)
+				ba := Score(cased[1], cased[0], mode.m)
+				if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+					t.Errorf("%s unified neg symmetry %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, ba)
+				}
+				if math.Float64bits(ab.Score) != math.Float64bits(baseRes.Score) || ab.Breakdown != baseRes.Breakdown {
+					t.Errorf("%s unified neg case parity %q <-> %q: %+v vs %+v", mode.name, cased[0], cased[1], ab, baseRes)
+				}
+				if ab.Score >= tc.max || ab.Breakdown.NumericPenalty < 0.30 {
+					t.Errorf("%s unified neg %q <-> %q: got %.4f (numP=%.2f, want < %.2f and numP>=0.30)",
+						mode.name, cased[0], cased[1], ab.Score, ab.Breakdown.NumericPenalty, tc.max)
+				}
+				assertNoRawParity(mode.name+" unified neg", cased[0], cased[1], mode.m, ab)
+			}
+			assertParity(mode.name+" unified neg fwd", tc.a, tc.b, mode.idxOpts, baseRes, true)
+			assertParity(mode.name+" unified neg rev", tc.b, tc.a, mode.idxOpts, baseRes, true)
+		}
+	}
+
+	// Preserved same-agency variants (including vowel-bearing & ОМВД), permutations, and 1-char typos.
+	for _, tc := range []struct {
+		a, b string
+	}{
+		{"УФАС России по Самарской области", "ФАС России по Самарской области"},
+		{"У ФАС России по Самарской области", "УФАС России по Самарской области"},
+		{"УФСИН России по Самарской области", "ФСИН России по Самарской области"},
+		{"ГУФСИН России по Самарской области", "УФСИН России по Самарской области"},
+		{"УГИБДД России по Самарской области", "ГИБДД России по Самарской области"},
+		{"У ГИБДД России по Самарской области", "УГИБДД России по Самарской области"},
+		{"ОМВД России по Самарской области", "МВД России по Самарской области"},
+		{"ОМВД России по Самарской области", "УМВД России по Самарской области"},
+		{"О МВД России по Самарской области", "ОМВД России по Самарской области"},
+		{"ГСУ СК по Самарской области", "СУ СК по Самарской области"},
+		{"СК по Самарской области", "СКР по Самарской области"},
+		{"ЦБ России", "ЦБР России"},
+		{"МВД ФСБ России", "ФСБ МВД России"},
+		{"ГУ МВД УФСБ России", "УМВД ФСБ России"},
+		// 1-char typos & transpositions
+		{"УФСБ России по Самарской области", "УФСВ России по Самарской области"},
+		{"ФАС России", "ФАЗ России"},
+		{"МЧС России", "МЧЗ России"},
+		{"МЧС России", "МСЧ России"},
+		{"ГИБДД России", "ГБДД России"},
+		{"УГИБДД России", "УГБДД России"},
+		{"ФСИН России", "ФСИМ России"},
+		// Mixed-script acronyms & one-sided Latin tags with the SAME agency must remain unpenalized
+		{"ФАС России LIVE", "FAS России LIVE"},
+		{"НАТО Новости LIVE", "NATO Новости LIVE"},
+		{"УФАС России по Самарской области LIVE", "ФАС России по Самарской области"},
+		{"УФАС России по Самарской области TV", "ФАС России по Самарской области"},
+		{"УФАС России по Самарской области HD", "УФАС России по Самарской области"},
+		{"УФАС России по Самарской области LIVE", "УФАС России по Самарской области"},
+		{"МЧС России по Самарской области LIVE", "MCHS России по Самарской области"},
+		// Homonyms, legal/institution forms, and non-acronyms must remain unpenalized
+		{"лечение ран пациента", "лечение травм пациента"},
+		{"нервный тик глаза", "нервный срыв глаза"},
+		{"команда фас собаки", "команда голос собаки"},
+		{"МБОУ СОШ № 5", "МАОУ СОШ № 5"},
+		{"ГБУ Больница Москвы", "ГАУ Больница Москвы"},
+	} {
+		for _, m := range []MatchOptions{ent, prod} {
+			ab := Score(tc.a, tc.b, m)
+			ba := Score(tc.b, tc.a, m)
+			if math.Float64bits(ab.Score) != math.Float64bits(ba.Score) || ab.Breakdown != ba.Breakdown {
+				t.Errorf("unified pos symmetry %q <-> %q: %+v vs %+v", tc.a, tc.b, ab, ba)
+			}
+			if ab.Breakdown.NumericPenalty != 0 {
+				t.Errorf("unified pos %q <-> %q: got numP=%.2f (score=%.4f), want numP=0",
+					tc.a, tc.b, ab.Breakdown.NumericPenalty, ab.Score)
+			}
+			assertNoRawParity("unified pos", tc.a, tc.b, m, ab)
+		}
+	}
+
+	// Ensure existing 0.35 product/Latin residual penalty is never weakened to 0.30.
+	if pen := residualTokenConflictPenalty(Prepare("Кабель USB Type", prod), Prepare("Кабель HDMI Type", prod), prod, false); pen != 0.35 {
+		t.Errorf("Кабель USB Type <-> Кабель HDMI Type residual penalty = %.2f, want 0.35", pen)
+	}
+	// Cross-script acronym pair in mixed-script phrase must never trigger same-script acronym conflict.
+	if distinctAcronymSpanConflict([]string{"мчс"}, []string{"ibm"}) ||
+		acronymConflict(classifyAcronymToken("мчс"), classifyAcronymToken("mchs")) ||
+		acronymConflict(classifyAcronymToken("нато"), classifyAcronymToken("nato")) {
+		t.Error("cross-script acronym spans must never conflict")
+	}
+
+	// Ordinary Russian words, ordinary English words, legal/institution forms, units, and
+	// mixed-script tokens must always classify as acronymUnknown.
+	ordinaryTokens := strings.Fields(
+		"дом зал мир суд сад год лес сын ток сок код род вид ряд " +
+			"час шаг вес газ пар бар рак мак лак бак лук жук сон тон " +
+			"фон дон кол пол мел вол дол бор вор сор хор дар жар шар " +
+			"фар мат пат кат ват лат бит кит хит щит рот пот кот лот " +
+			"бот зот мод под ход мед дед лед бед кед суп дуб зуб куб " +
+			"луб чуб тип шип кип чип грип флаг блок срок урок парк " +
+			"банк фонд порт сорт торт борт форт корт мост пост рост " +
+			"лист тест жест текст центр пункт спорт фильм штурм груз " +
+			"вкус клуб хлеб град край счет план знак звук свет цвет " +
+			"совет отдел завод город север запад восток юг " +
+			"учет угол устав гусь губа гул умид остр откр омс уик ран тик гур гаи про " +
+			"гбу фгбу фгуп гуп муп мбоу маоу сош доу ооо оао пао гк тд нпо нии llc gmbh ltd plc кг гб " +
+			"the and for with from live news east west north south " +
+			"bank shop home house city world book room park port " +
+			"test text best next last first time unit area road " +
+			"land club team game work art arts arm arms end old " +
+			"new red blue black green gold good food sun day night " +
+			"omsk orsk brno dlya chto kto vse gde dva",
+	)
+	for _, tok := range ordinaryTokens {
+		if sp := classifyAcronymToken(tok); sp.kind != acronymUnknown {
+			t.Errorf("classifyAcronymToken(%q) = %+v, want acronymUnknown", tok, sp)
+		}
+	}
+	for _, mixed := range []string{"мчc", "фcб", "mвд", "гуmчс", "fсb", "hдmi"} {
+		if sp := classifyAcronymToken(mixed); sp.kind != acronymUnknown {
+			t.Errorf("mixed-script classifyAcronymToken(%q) = %+v, want acronymUnknown", mixed, sp)
+		}
+	}
+
+	// Differential & long-string test for linear residualTokenDiff (P2 #2).
+	naiveResidualDiff := func(ta, tb []string) ([]string, []string, bool, bool) {
+		var da, db []string
+		hasShared, sharedCyr := false, false
+		for _, t := range ta {
+			if containsToken(tb, t) {
+				hasShared = true
+				if HasCyrillic(t) {
+					sharedCyr = true
+				}
+				continue
+			}
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if !containsToken(da, t) {
+				da = append(da, t)
+			}
+		}
+		if !hasShared || len(da) == 0 {
+			return da, db, hasShared, sharedCyr
+		}
+		for _, t := range tb {
+			if containsToken(ta, t) {
+				continue
+			}
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if !containsToken(db, t) {
+				db = append(db, t)
+			}
+		}
+		if len(da) > maxResidualTokens {
+			da = da[:maxResidualTokens]
+		}
+		if len(db) > maxResidualTokens {
+			db = db[:maxResidualTokens]
+		}
+		return da, db, hasShared, sharedCyr
+	}
+	// Test exact fast/map switch boundary len(ta)+len(tb) == 31, 32, 33 plus larger slices.
+	for _, total := range []int{10, 31, 32, 33, 80, 200} {
+		prefixTotal := total - 6
+		half := prefixTotal / 2
+		ta := make([]string, 0, half+3)
+		tb := make([]string, 0, prefixTotal-half+3)
+		for i := 0; i < half; i++ {
+			ta = append(ta, fmt.Sprintf("alpha%d", i%40))
+		}
+		for i := 0; i < prefixTotal-half; i++ {
+			tb = append(tb, fmt.Sprintf("beta%d", i%40))
+		}
+		// Place shared Cyrillic token at the very end so truncation cannot hide it.
+		ta = append(ta, "по", "уфас", "общий")
+		tb = append(tb, "по", "умвд", "общий")
+		if len(ta)+len(tb) != total {
+			t.Fatalf("unexpected differential total %d != %d", len(ta)+len(tb), total)
+		}
+		var bA, bB [maxResidualTokens]string
+		gotA, gotB, gotS, gotC := residualTokenDiff(ta, tb, bA[:0], bB[:0])
+		wantA, wantB, wantS, wantC := naiveResidualDiff(ta, tb)
+		if gotS != wantS || gotC != wantC || strings.Join(gotA, ",") != strings.Join(wantA, ",") || strings.Join(gotB, ",") != strings.Join(wantB, ",") {
+			t.Errorf("residualTokenDiff(total=%d) mismatch:\ngot  (%v,%v) %v vs %v\nwant (%v,%v) %v vs %v",
+				total, gotS, gotC, gotA, gotB, wantS, wantC, wantA, wantB)
+		}
+	}
+	// Long-string integration checks (1000 & 10000 shared tokens + acronym at tail).
+	var longShared1k, longShared10k []string
+	for i := 0; i < 1000; i++ {
+		longShared1k = append(longShared1k, fmt.Sprintf("токен%d", i))
+	}
+	paLongNeg := Prepare(strings.Join(append(append([]string{}, longShared1k...), "УФАС"), " "), ent)
+	pbLongNeg := Prepare(strings.Join(append(append([]string{}, longShared1k...), "УМВД"), " "), ent)
+	if pen := residualTokenConflictPenalty(paLongNeg, pbLongNeg, ent, false); pen != 0.30 {
+		t.Errorf("1k-token residual acronym conflict = %.2f, want 0.30", pen)
+	}
+	for i := 0; i < 10000; i++ {
+		longShared10k = append(longShared10k, fmt.Sprintf("слово%d", i))
+	}
+	paLongPos := Prepare(strings.Join(append(append([]string{}, longShared10k...), "ГУМЧС"), " "), ent)
+	pbLongPos := Prepare(strings.Join(append(append([]string{}, longShared10k...), "МЧС"), " "), ent)
+	if pen := residualTokenConflictPenalty(paLongPos, pbLongPos, ent, false); pen != 0.0 {
+		t.Errorf("10k-token residual same-agency = %.2f, want 0.0", pen)
 	}
 }

@@ -949,11 +949,9 @@ func crossLatinToken(tok string) []string {
 			} else if isAcro {
 				// Visual/code acronym x -> H (WRX -> врх, CMX -> смх, ATX -> атх, MTX -> мтх, XL -> хл)
 				addOpts("KS", "H")
-			} else if i == n-1 && isLatVowel(rs[i-1]) {
-				// French/Romance word-final -x after a vowel (Chamonix, Croix, Max)
-				addOpts("KS", "S")
 			} else {
-				// Medial 'x' before vowels/consonants is pronounced KS (Axios, Lexus, Electrolux)
+				// Medial and word-final 'x' is pronounced KS (Axios, Lexus, Electrolux, Interfax,
+				// Yandex, Phoenix, Max); French silent -eaux/-oux are handled by cluster rules above.
 				addOpts("KS")
 			}
 		case 'h':

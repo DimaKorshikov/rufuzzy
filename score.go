@@ -1308,7 +1308,7 @@ var russianCompoundStemPrefixes = []string{
 	"энерго", "радио", "теле", "тепло", "гидро", "био", "хим", "машино",
 	"приборо", "станко", "металло", "вагоно", "сельхоз", "лесо", "горно",
 	"водо", "градо", "здраво", "микро", "нано", "кино", "фото", "метео",
-	"крипто", "кибер", "строй", "информ", "само",
+	"крипто", "кибер", "строй", "информ", "само", "дальне",
 }
 
 func isNonCompoundPrefixRest(pref, rest string) bool {
@@ -1328,6 +1328,8 @@ func isNonCompoundPrefixRest(pref, rest string) bool {
 		return strings.HasPrefix(rest, "й") || strings.HasPrefix(rest, "стоят") ||
 			strings.HasPrefix(rest, "зван") || strings.HasPrefix(rest, "вольн") ||
 			strings.HasPrefix(rest, "родн")
+	case "дальне":
+		return strings.HasPrefix(rest, "й")
 	}
 	return false
 }
@@ -1641,6 +1643,18 @@ var institutionalRoleTokens = map[string]string{
 	"корпус": "корпус", "корпуса": "корпус", "корпусу": "корпус", "корпусом": "корпус", "корпусе": "корпус", "корпусы": "корпус", "корпусов": "корпус",
 	"инспекция": "инспекция", "инспекции": "инспекция", "инспекцию": "инспекция", "инспекцией": "инспекция", "инспекциею": "инспекция", "инспекций": "инспекция", "инспекциям": "инспекция", "инспекциями": "инспекция", "инспекциях": "инспекция",
 	"госавтоинспекция": "госавтоинспекция", "госавтоинспекции": "госавтоинспекция", "госавтоинспекцию": "госавтоинспекция", "госавтоинспекцией": "госавтоинспекция", "госавтоинспекциею": "госавтоинспекция", "госавтоинспекций": "госавтоинспекция", "госавтоинспекциям": "госавтоинспекция", "госавтоинспекциями": "госавтоинспекция", "госавтоинспекциях": "госавтоинспекция",
+	"департамент": "департамент", "департамента": "департамент", "департаменту": "департамент", "департаментом": "департамент", "департаменте": "департамент", "департаменты": "департамент", "департаментов": "департамент", "департаментам": "департамент", "департаментами": "департамент", "департаментах": "департамент",
+	"госдепартамент": "госдепартамент", "госдепартамента": "госдепартамент", "госдепартаменту": "госдепартамент", "госдепартаментом": "госдепартамент", "госдепартаменте": "госдепартамент", "госдепартаменты": "госдепартамент", "госдепартаментов": "госдепартамент", "госдепартаментам": "госдепартамент", "госдепартаментами": "госдепартамент", "госдепартаментах": "госдепартамент",
+	"дума": "дума", "думы": "дума", "думе": "дума", "думу": "дума", "думой": "дума", "думою": "дума", "дум": "дума", "думам": "дума", "думами": "дума", "думах": "дума",
+	"госдума": "госдума", "госдумы": "госдума", "госдуме": "госдума", "госдуму": "госдума", "госдумой": "госдума", "госдумою": "госдума", "госдум": "госдума", "госдумам": "госдума", "госдумами": "госдума", "госдумах": "госдума",
+	"совет": "совет", "совета": "совет", "совету": "совет", "советом": "совет", "совете": "совет", "советы": "совет", "советов": "совет", "советам": "совет", "советами": "совет", "советах": "совет",
+	"госсовет": "госсовет", "госсовета": "госсовет", "госсовету": "госсовет", "госсоветом": "госсовет", "госсовете": "госсовет", "госсоветы": "госсовет", "госсоветов": "госсовет", "госсоветам": "госсовет", "госсоветами": "госсовет", "госсоветах": "госсовет",
+	"собрание": "собрание", "собрания": "собрание", "собранию": "собрание", "собранием": "собрание", "собрании": "собрание", "собраний": "собрание", "собраниям": "собрание", "собраниями": "собрание", "собраниях": "собрание",
+	"гвардия": "гвардия", "гвардии": "гвардия", "гвардию": "гвардия", "гвардией": "гвардия", "гвардиею": "гвардия", "гвардий": "гвардия", "гвардиям": "гвардия", "гвардиями": "гвардия", "гвардиях": "гвардия",
+	"больница": "больница", "больницы": "больница", "больнице": "больница", "больницу": "больница", "больницей": "больница", "больницею": "больница", "больниц": "больница", "больницам": "больница", "больницами": "больница", "больницах": "больница",
+	"коллегия": "коллегия", "коллегии": "коллегия", "коллегию": "коллегия", "коллегией": "коллегия", "коллегиею": "коллегия", "коллегий": "коллегия", "коллегиям": "коллегия", "коллегиями": "коллегия", "коллегиях": "коллегия",
+	"фонд": "фонд", "фонда": "фонд", "фонду": "фонд", "фондом": "фонд", "фонде": "фонд", "фонды": "фонд", "фондов": "фонд", "фондам": "фонд", "фондами": "фонд", "фондах": "фонд",
+	"институт": "институт", "института": "институт", "институту": "институт", "институтом": "институт", "институте": "институт", "институты": "институт", "институтов": "институт", "институтам": "институт", "институтами": "институт", "институтах": "институт",
 }
 
 // shortCountryAcronyms lists 2-letter vowel-bearing country/union/region/ministry
@@ -2983,34 +2997,390 @@ func isPureConsonantToken(tok string) bool {
 	return rc >= 2 && rc <= 5
 }
 
-func isAllCapsTokenInRaw(normTok, raw string) bool {
-	rc := utf8.RuneCountInString(normTok)
-	if rc < 2 || rc > 6 || raw == "" {
-		return false
+type acronymScript uint8
+
+const (
+	acronymScriptNone acronymScript = iota
+	acronymScriptCyrillic
+	acronymScriptLatin
+)
+
+type acronymKind uint8
+
+const (
+	acronymUnknown acronymKind = iota
+	acronymStructural
+	acronymKnown
+)
+
+type acronymSpan struct {
+	core   string
+	script acronymScript
+	kind   acronymKind
+}
+
+// knownCyrConsonantAcronyms lists verified official Cyrillic pure-consonant agency,
+// state-body, and sovereign acronyms whose distinct pairs should conflict even at
+// Damerau distance 1 (e.g. ФСБ != ФСО, ФСБ != ФСС, ФНС != ФТС, МВД != МИД, ФАС != ФМС).
+// Same-agency variants like СКР/ЦБР and typo-like forms remain acronymStructural so
+// СК <-> СКР, ЦБ <-> ЦБР, and 1-char typos (УФСБ <-> УФСВ, МЧС <-> МЧЗ) stay compatible.
+var knownCyrConsonantAcronyms = map[string]struct{}{
+	"мчс":  {},
+	"мвд":  {},
+	"фсб":  {},
+	"фссп": {},
+	"фнс":  {},
+	"фмс":  {},
+	"фтс":  {},
+	"фсс":  {},
+	"свр":  {},
+	"мфц":  {},
+	"пфр":  {},
+	"сфр":  {},
+	"вс":   {},
+	"ск":   {},
+	"цб":   {},
+	"рф":   {},
+	"снг":  {},
+	"рб":   {},
+	"рк":   {},
+	"рт":   {},
+}
+
+// knownCyrVowelAcronyms lists verified official Cyrillic vowel-bearing agency,
+// state-body, sovereign, and international-organization acronyms without private brands,
+// legal/institution types (ГБУ/ФГУП/МУП/МБОУ), or high-collision ordinary homonyms.
+var knownCyrVowelAcronyms = map[string]struct{}{
+	// Russian federal agencies & state bodies
+	"фас":   {},
+	"фсин":  {},
+	"гибдд": {},
+	"фсо":   {},
+	"мид":   {},
+	"фмба":  {},
+	"фомс":  {},
+	"цик":   {},
+	"загс":  {},
+	"сизо":  {},
+	"гру":   {},
+	"пво":   {},
+	// International organizations & sovereign acronyms
+	"оон":    {},
+	"нато":   {},
+	"обсе":   {},
+	"еспч":   {},
+	"еаэс":   {},
+	"шос":    {},
+	"асеан":  {},
+	"магатэ": {},
+	"юнеско": {},
+	"юнисеф": {},
+	"цру":    {},
+	"анб":    {},
+	"сша":    {},
+	"оаэ":    {},
+	"юар":    {},
+}
+
+// agencyPrefixedVowelCores lists vowel-bearing Russian federal agency cores that validly
+// take territorial prefixes "гу" or "у" (joined or spaced, e.g. УФАС, ГУФСИН, УГИБДД).
+// Explicitly excludes "мид" to avoid matching the personal name "Умид".
+var agencyPrefixedVowelCores = map[string]struct{}{
+	"фас":   {},
+	"фсин":  {},
+	"гибдд": {},
+	"фсо":   {},
+}
+
+// agencyOPrefixedCores lists licensed Russian agency cores that validly take the
+// territorial prefix "о" in joined form (ОМВД, ОФМС, ОГИБДД) without colliding with
+// ordinary Russian words starting with "о-" (e.g. "остр", "откр", "омс").
+var agencyOPrefixedCores = map[string]struct{}{
+	"мвд":   {},
+	"фмс":   {},
+	"гибдд": {},
+}
+
+// knownLatinAcronyms lists verified zero-homonym international-organization and
+// universal hardware/interface acronyms without private brand names.
+var knownLatinAcronyms = map[string]struct{}{
+	"nato":   {},
+	"nasa":   {},
+	"unesco": {},
+	"unicef": {},
+	"osce":   {},
+	"usb":    {},
+	"gpu":    {},
+	"cpu":    {},
+	"hdmi":   {},
+	"rgb":    {},
+}
+
+func isPureCyrConsonantTail(tok string) bool {
+	rc := 0
+	for _, r := range tok {
+		if r < 'а' || r > 'я' || isCyrVowel(r) || r == 'ь' || r == 'ъ' || r == 'й' {
+			return false
+		}
+		rc++
+		if rc > 5 {
+			return false
+		}
 	}
-	rawToks := strings.FieldsFunc(raw, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	for _, rt := range rawToks {
-		if utf8.RuneCountInString(rt) != rc {
-			continue
+	return rc >= 2
+}
+
+func isLatinConsonantSkeleton(tok string) bool {
+	rc := 0
+	for _, r := range tok {
+		if r < 'a' || r > 'z' || isLatVowel(r) {
+			return false
 		}
-		allUp := true
-		for _, r := range rt {
-			if !unicode.IsLetter(r) || !unicode.IsUpper(r) {
-				allUp = false
-				break
-			}
+		rc++
+		if rc > 5 {
+			return false
 		}
-		if allUp && strings.ReplaceAll(strings.ToLower(rt), "ё", "е") == normTok {
-			return true
-		}
+	}
+	return rc >= 2
+}
+
+func isExcludedFromAcronym(tok string) bool {
+	if tok == "" || isLegalQualifierToken(tok) {
+		return true
+	}
+	if _, fn := residualFunctionWords[tok]; fn {
+		return true
+	}
+	if _, u := canonicalMeasurementUnits[tok]; u {
+		return true
+	}
+	if _, m := modelModifiers[tok]; m {
+		return true
 	}
 	return false
 }
 
-func isDistinctAcronymToken(normTok, raw string) bool {
-	return isPureConsonantToken(normTok) || isAllCapsTokenInRaw(normTok, raw)
+// classifyAgencyPrefixedCore checks whether rest is a valid Russian agency core after
+// stripping a territorial prefix ("гу" or "у").
+func classifyAgencyPrefixedCore(rest string) (acronymSpan, bool) {
+	if isExcludedFromAcronym(rest) {
+		return acronymSpan{}, false
+	}
+	if _, ok := agencyPrefixedVowelCores[rest]; ok {
+		return acronymSpan{core: rest, script: acronymScriptCyrillic, kind: acronymKnown}, true
+	}
+	rc := utf8.RuneCountInString(rest)
+	if rc >= 3 && rc <= 4 && isPureCyrConsonantTail(rest) {
+		kind := acronymStructural
+		if _, ok := knownCyrConsonantAcronyms[rest]; ok {
+			kind = acronymKnown
+		}
+		return acronymSpan{core: rest, script: acronymScriptCyrillic, kind: kind}, true
+	}
+	return acronymSpan{}, false
+}
+
+// classifyAcronymToken classifies a single normalized token strictly from normalized text
+// (case-insensitive and independent of Prepared.Raw). Whole-token dictionaries are checked
+// before single-step territorial prefix stripping (no recursive stripping).
+func classifyAcronymToken(normTok string) acronymSpan {
+	if isExcludedFromAcronym(normTok) {
+		return acronymSpan{}
+	}
+	if _, ok := knownCyrConsonantAcronyms[normTok]; ok {
+		return acronymSpan{core: normTok, script: acronymScriptCyrillic, kind: acronymKnown}
+	}
+	if _, ok := knownCyrVowelAcronyms[normTok]; ok {
+		return acronymSpan{core: normTok, script: acronymScriptCyrillic, kind: acronymKnown}
+	}
+	if _, ok := knownLatinAcronyms[normTok]; ok {
+		return acronymSpan{core: normTok, script: acronymScriptLatin, kind: acronymKnown}
+	}
+	for _, pref := range []string{"гу", "у"} {
+		if strings.HasPrefix(normTok, pref) {
+			if sp, ok := classifyAgencyPrefixedCore(normTok[len(pref):]); ok {
+				return sp
+			}
+		}
+	}
+	if strings.HasPrefix(normTok, "о") {
+		rest := normTok[len("о"):]
+		if _, ok := agencyOPrefixedCores[rest]; ok {
+			return acronymSpan{core: rest, script: acronymScriptCyrillic, kind: acronymKnown}
+		}
+	}
+	if isPureCyrConsonantTail(normTok) {
+		return acronymSpan{core: normTok, script: acronymScriptCyrillic, kind: acronymStructural}
+	}
+	if isLatinConsonantSkeleton(normTok) {
+		return acronymSpan{core: normTok, script: acronymScriptLatin, kind: acronymStructural}
+	}
+	return acronymSpan{}
+}
+
+// extractAcronymSpans extracts canonical acronym spans from a normalized token slice.
+// fullSpan is true iff the entire token slice represents a single acronym span (1 token or
+// a spaced 2-token territorial agency span like ["гу", "мчс"] or ["у", "фас"]).
+func extractAcronymSpans(toks []string, buf []acronymSpan) (spans []acronymSpan, fullSpan bool) {
+	spans = buf[:0]
+	consumed := 0
+	for i := 0; i < len(toks); {
+		if i+1 < len(toks) && (toks[i] == "гу" || toks[i] == "у") {
+			if sp, ok := classifyAgencyPrefixedCore(toks[i+1]); ok {
+				spans = append(spans, sp)
+				consumed += 2
+				i += 2
+				continue
+			}
+		}
+		if sp := classifyAcronymToken(toks[i]); sp.kind != acronymUnknown {
+			spans = append(spans, sp)
+			consumed++
+		}
+		i++
+	}
+	return spans, len(spans) == 1 && consumed == len(toks)
+}
+
+// acronymConflict reports whether two canonical acronym spans name distinct same-script
+// agencies/acronyms. Preserves identical canonical cores (ГУМЧС <-> ГУ МЧС <-> МЧС,
+// УФАС <-> ФАС, УФСИН <-> ФСИН, УГИБДД <-> ГИБДД, ОМВД <-> УМВД <-> ГУ МВД <-> МВД),
+// cross-script pairs in mixed phrases (МЧС <-> MCHS, НАТО <-> NATO), and 1-char typos
+// (УФСБ <-> УФСВ, МЧС <-> МЧЗ, ФАС <-> ФАЗ, ГИБДД <-> ГБДД, СК <-> СКР, ЦБ <-> ЦБР).
+func acronymConflict(a, b acronymSpan) bool {
+	if a.kind == acronymUnknown || b.kind == acronymUnknown {
+		return false
+	}
+	if a.script == acronymScriptNone || a.script != b.script {
+		return false
+	}
+	if a.core == b.core {
+		return false
+	}
+	if a.kind == acronymKnown && b.kind == acronymKnown {
+		return true
+	}
+	return DamerauSimilarity(a.core, b.core) < 0.60
+}
+
+// distinctAcronymSpanConflict reports whether two normalized residual spans are each a
+// single canonical same-script acronym span and conflict with each other.
+func distinctAcronymSpanConflict(a, b []string) bool {
+	if len(a) == 0 || len(a) > 2 || len(b) == 0 || len(b) > 2 {
+		return false
+	}
+	var saBuf, sbBuf [2]acronymSpan
+	sa, fullA := extractAcronymSpans(a, saBuf[:0])
+	if !fullA {
+		return false
+	}
+	sb, fullB := extractAcronymSpans(b, sbBuf[:0])
+	if !fullB {
+		return false
+	}
+	return acronymConflict(sa[0], sb[0])
+}
+
+type acronymMatchPair struct {
+	i, j      int
+	exactCore bool
+	sim       float64
+	lo, hi    string
+	loKind    acronymKind
+	hiKind    acronymKind
+}
+
+// hasConflictingAcronymSpans extracts canonical acronym spans from residual slices remA and
+// remB, pairs compatible same-script spans 1-to-1 in a strictly symmetric order, and reports
+// whether any remaining unmatched same-script pair conflicts.
+func hasConflictingAcronymSpans(remA, remB []string) bool {
+	var saBuf, sbBuf [maxResidualTokens]acronymSpan
+	sa, _ := extractAcronymSpans(remA, saBuf[:0])
+	if len(sa) == 0 {
+		return false
+	}
+	sb, _ := extractAcronymSpans(remB, sbBuf[:0])
+	if len(sb) == 0 {
+		return false
+	}
+	if len(sa) == 1 && len(sb) == 1 {
+		return acronymConflict(sa[0], sb[0])
+	}
+	var candsStack [32]acronymMatchPair
+	cands := candsStack[:0]
+	for i, a := range sa {
+		for j, b := range sb {
+			if a.script != b.script || acronymConflict(a, b) {
+				continue
+			}
+			lo, hi := a.core, b.core
+			if hi < lo {
+				lo, hi = hi, lo
+			}
+			loK, hiK := a.kind, b.kind
+			if hiK < loK {
+				loK, hiK = hiK, loK
+			}
+			sim := 1.0
+			if a.core != b.core {
+				sim = DamerauSimilarity(a.core, b.core)
+			}
+			cands = append(cands, acronymMatchPair{
+				i:         i,
+				j:         j,
+				exactCore: a.core == b.core,
+				sim:       sim,
+				lo:        lo,
+				hi:        hi,
+				loKind:    loK,
+				hiKind:    hiK,
+			})
+		}
+	}
+	if len(cands) > 1 {
+		sort.Slice(cands, func(x, y int) bool {
+			if cands[x].exactCore != cands[y].exactCore {
+				return cands[x].exactCore
+			}
+			if cands[x].sim != cands[y].sim {
+				return cands[x].sim > cands[y].sim
+			}
+			if cands[x].lo != cands[y].lo {
+				return cands[x].lo < cands[y].lo
+			}
+			if cands[x].hi != cands[y].hi {
+				return cands[x].hi < cands[y].hi
+			}
+			if cands[x].loKind != cands[y].loKind {
+				return cands[x].loKind > cands[y].loKind
+			}
+			return cands[x].hiKind > cands[y].hiKind
+		})
+	}
+	var usedAStack, usedBStack [maxResidualTokens]bool
+	usedA := usedAStack[:len(sa)]
+	usedB := usedBStack[:len(sb)]
+	for _, p := range cands {
+		if usedA[p.i] || usedB[p.j] {
+			continue
+		}
+		usedA[p.i] = true
+		usedB[p.j] = true
+	}
+	for i, a := range sa {
+		if usedA[i] {
+			continue
+		}
+		for j, b := range sb {
+			if usedB[j] {
+				continue
+			}
+			if acronymConflict(a, b) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var crossIgnorableSubsetTokens = map[string]struct{}{
@@ -3310,6 +3680,9 @@ func crossMultiWordHasResidualConflict(pa, pb Prepared, opts MatchOptions) bool 
 	ta, tb := preparedTokens(pa), preparedTokens(pb)
 	eaAll := filterCrossSubstantiveTokens(pa, tb, opts)
 	ebAll := filterCrossSubstantiveTokens(pb, ta, opts)
+	if len(eaAll) == 1 && len(ebAll) == 1 && len(ta) >= 2 && len(tb) >= 2 {
+		return eaAll[0] != ebAll[0] && residualTokenCompat(eaAll[0], ebAll[0], opts) < 0.56
+	}
 	if len(eaAll) < 2 || len(ebAll) < 2 {
 		return false
 	}
@@ -3394,6 +3767,108 @@ func crossMultiWordHasResidualConflict(pa, pb Prepared, opts MatchOptions) bool 
 	return residualTokenCompat(strings.Join(remA, ""), strings.Join(remB, ""), opts) < 0.66
 }
 
+// residualTokenDiff extracts deduplicated non-shared, non-function residual tokens (capped at
+// maxResidualTokens per side) while preserving first-appearance order and reporting whether the
+// two token slices share at least one token (and whether any shared token contains Cyrillic).
+// Short inputs stay stack-allocated (zero heap allocations); long inputs switch to a single
+// bitflag map for expected O(len(ta)+len(tb)) runtime.
+func residualTokenDiff(ta, tb []string, diffABuf, diffBBuf []string) (diffA, diffB []string, hasShared, sharedHasCyr bool) {
+	diffA = diffABuf[:0]
+	diffB = diffBBuf[:0]
+	if len(ta)+len(tb) <= maxResidualTokens {
+		for _, t := range ta {
+			if containsToken(tb, t) {
+				hasShared = true
+				if HasCyrillic(t) {
+					sharedHasCyr = true
+				}
+				continue
+			}
+			if len(diffA) == maxResidualTokens {
+				continue
+			}
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if !containsToken(diffA, t) {
+				diffA = append(diffA, t)
+			}
+		}
+		if !hasShared || len(diffA) == 0 {
+			return diffA, diffB, hasShared, sharedHasCyr
+		}
+		for _, t := range tb {
+			if len(diffB) == maxResidualTokens {
+				break
+			}
+			if containsToken(ta, t) {
+				continue
+			}
+			if _, fn := residualFunctionWords[t]; fn {
+				continue
+			}
+			if !containsToken(diffB, t) {
+				diffB = append(diffB, t)
+			}
+		}
+		return diffA, diffB, hasShared, sharedHasCyr
+	}
+
+	const (
+		tokInA uint8 = 1 << iota
+		tokInB
+		tokEmitA
+		tokEmitB
+	)
+	flags := make(map[string]uint8, len(ta)+len(tb))
+	for _, t := range ta {
+		flags[t] |= tokInA
+	}
+	for _, t := range tb {
+		flags[t] |= tokInB
+	}
+	for _, t := range ta {
+		f := flags[t]
+		if f&tokInB != 0 {
+			hasShared = true
+			if HasCyrillic(t) {
+				sharedHasCyr = true
+			}
+			continue
+		}
+		if len(diffA) == maxResidualTokens {
+			continue
+		}
+		if _, fn := residualFunctionWords[t]; fn {
+			continue
+		}
+		if f&tokEmitA == 0 {
+			flags[t] = f | tokEmitA
+			diffA = append(diffA, t)
+		}
+	}
+	if !hasShared || len(diffA) == 0 {
+		return diffA, diffB, hasShared, sharedHasCyr
+	}
+	for _, t := range tb {
+		if len(diffB) == maxResidualTokens {
+			break
+		}
+		f := flags[t]
+		if f&tokInA != 0 {
+			continue
+		}
+		if _, fn := residualFunctionWords[t]; fn {
+			continue
+		}
+		if f&tokEmitB == 0 {
+			flags[t] = f | tokEmitB
+			diffB = append(diffB, t)
+		}
+	}
+	return diffA, diffB, hasShared, sharedHasCyr
+}
+
 // residualTokenConflictPenalty penalizes multi-word pairs (both same-script and mixed/cross-script)
 // that share a category/brand prefix while their remaining brand/model tokens are completely
 // unrelated (e.g. "Чехол для смартфона POCO" vs "Nike", "Главное управление МЧС России" vs
@@ -3406,48 +3881,10 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 	}
 	bothProductCat := hasProductCategoryRole(pa.RoleTokens) && hasProductCategoryRole(pb.RoleTokens)
 	bothHaveLat := pa.HasLat && pb.HasLat
-	var diffAStack, diffBStack [16]string
-	diffA := diffAStack[:0]
-	diffB := diffBStack[:0]
-	hasShared := false
-	sharedHasCyr := false
-	for _, t := range ta {
-		if containsToken(tb, t) {
-			hasShared = true
-			if HasCyrillic(t) {
-				sharedHasCyr = true
-			}
-			continue
-		}
-		if _, fn := residualFunctionWords[t]; fn {
-			continue
-		}
-		if !containsToken(diffA, t) {
-			diffA = append(diffA, t)
-		}
-	}
-	if !hasShared || len(diffA) == 0 {
+	var diffAStack, diffBStack [maxResidualTokens]string
+	diffA, diffB, hasShared, sharedHasCyr := residualTokenDiff(ta, tb, diffAStack[:0], diffBStack[:0])
+	if !hasShared || len(diffA) == 0 || len(diffB) == 0 {
 		return 0.0
-	}
-	for _, t := range tb {
-		if containsToken(ta, t) {
-			continue
-		}
-		if _, fn := residualFunctionWords[t]; fn {
-			continue
-		}
-		if !containsToken(diffB, t) {
-			diffB = append(diffB, t)
-		}
-	}
-	if len(diffB) == 0 {
-		return 0.0
-	}
-	if len(diffA) > maxResidualTokens {
-		diffA = diffA[:maxResidualTokens]
-	}
-	if len(diffB) > maxResidualTokens {
-		diffB = diffB[:maxResidualTokens]
 	}
 
 	appliesTo := func(remA, remB []string) bool {
@@ -3461,29 +3898,80 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 	}
 
 	if len(diffA) == 1 && len(diffB) == 1 {
-		if !crossPair && isDistinctAcronymToken(diffA[0], pa.Raw) && isDistinctAcronymToken(diffB[0], pb.Raw) &&
-			WeightedDamerau(diffA[0], diffB[0], opts.Weights) < 0.60 {
-			return 0.30
+		pen := 0.0
+		if distinctAcronymSpanConflict(diffA, diffB) {
+			pen = 0.30
 		}
-		if !appliesTo(diffA, diffB) {
-			return 0.0
+		if appliesTo(diffA, diffB) && residualTokenCompat(diffA[0], diffB[0], opts) < 0.48 {
+			if 0.35 > pen {
+				pen = 0.35
+			}
 		}
-		if residualTokenCompat(diffA[0], diffB[0], opts) < 0.48 {
-			return 0.35
+		return pen
+	}
+
+	if distinctAcronymSpanConflict(diffA, diffB) {
+		return 0.30
+	}
+
+	var acAStack, acBStack [maxResidualTokens]acronymSpan
+	acA := acAStack[:len(diffA)]
+	acB := acBStack[:len(diffB)]
+	hasAcA, hasAcB := false, false
+	for i, a := range diffA {
+		acA[i] = classifyAcronymToken(a)
+		if acA[i].kind != acronymUnknown {
+			hasAcA = true
 		}
+	}
+	for j, b := range diffB {
+		acB[j] = classifyAcronymToken(b)
+		if acB[j].kind != acronymUnknown {
+			hasAcB = true
+		}
+	}
+	checkAcronymAfterMatch := hasAcA && hasAcB
+	if !crossPair && !bothProductCat && !bothHaveLat && !checkAcronymAfterMatch {
 		return 0.0
 	}
 
-	if !crossPair && !bothProductCat && !bothHaveLat {
-		return 0.0
+	var acConflictAStack, acConflictBStack [maxResidualTokens]bool
+	acConflictA := acConflictAStack[:len(diffA)]
+	acConflictB := acConflictBStack[:len(diffB)]
+	if checkAcronymAfterMatch {
+		for i := range diffA {
+			if acA[i].kind == acronymUnknown {
+				continue
+			}
+			for j := range diffB {
+				if acronymConflict(acA[i], acB[j]) {
+					acConflictA[i] = true
+					acConflictB[j] = true
+				}
+			}
+		}
 	}
 
 	// Compute compatibility once per pair, keep pairs >= 0.55, and greedily match in
 	// descending similarity order with order-independent tie-breaking for strict symmetry.
+	// Never pair two distinct conflicting same-script acronyms via phonetic similarity
+	// (e.g. "ГУФССП" vs "УФСБ", "УФАС" vs "УМВД"), and never let a stray different-script
+	// token (e.g. "FAS", "FPS", "LIVE") absorb an acronym that conflicts with a same-script
+	// acronym on the opposite side, so the conflict remains visible to hasConflictingAcronymSpans.
 	var candsStack [32]residualPair
 	cands := candsStack[:0]
 	for i, a := range diffA {
+		aHasCyr, aHasLat := HasCyrillic(a), HasLatin(a)
 		for j, b := range diffB {
+			if acronymConflict(acA[i], acB[j]) {
+				continue
+			}
+			if acConflictA[i] || acConflictB[j] {
+				bHasCyr, bHasLat := HasCyrillic(b), HasLatin(b)
+				if aHasCyr != bHasCyr || aHasLat != bHasLat {
+					continue
+				}
+			}
 			if s := residualTokenCompat(a, b, opts); s >= 0.55 {
 				lo, hi := a, b
 				if hi < lo {
@@ -3532,18 +4020,16 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 	if len(remA) == 0 || len(remB) == 0 {
 		return 0.0
 	}
-	if len(remA) == 1 && len(remB) == 1 &&
-		isDistinctAcronymToken(remA[0], pa.Raw) && isDistinctAcronymToken(remB[0], pb.Raw) &&
-		WeightedDamerau(remA[0], remB[0], opts.Weights) < 0.60 {
-		return 0.30
+	pen := 0.0
+	if hasConflictingAcronymSpans(remA, remB) {
+		pen = 0.30
 	}
-	if !appliesTo(remA, remB) {
-		return 0.0
+	if appliesTo(remA, remB) && residualTokenCompat(strings.Join(remA, ""), strings.Join(remB, ""), opts) < 0.48 {
+		if 0.35 > pen {
+			pen = 0.35
+		}
 	}
-	if residualTokenCompat(strings.Join(remA, ""), strings.Join(remB, ""), opts) < 0.48 {
-		return 0.35
-	}
-	return 0.0
+	return pen
 }
 
 func hasAsymmetricProductCategory(pa, pb Prepared) bool {
@@ -4736,9 +5222,62 @@ func extractCyrStopFeatures(tok string) []stopFeature {
 	return out
 }
 
+func stopPlaceVoicing(r rune, isLat bool) (byte, bool, bool) {
+	if isLat {
+		switch r {
+		case 'b':
+			return 'P', true, true
+		case 'p':
+			return 'P', false, true
+		case 'd':
+			return 'T', true, true
+		case 't':
+			return 'T', false, true
+		case 'g':
+			return 'K', true, true
+		case 'k', 'c', 'q':
+			return 'K', false, true
+		}
+		return 0, false, false
+	}
+	switch r {
+	case 'б':
+		return 'P', true, true
+	case 'п':
+		return 'P', false, true
+	case 'д':
+		return 'T', true, true
+	case 'т':
+		return 'T', false, true
+	case 'г':
+		return 'K', true, true
+	case 'к':
+		return 'K', false, true
+	}
+	return 0, false, false
+}
+
+// hasNonFinalOppositeVoicingStopPair reports whether tok contains an adjacent non-final pair of
+// same-place hard stops with opposite voicing (e.g. Cyrillic "кг"/"гк"/"пб"/"тд" in "КГЭУ", "КГБ",
+// or Latin "kg"/"gk"/"pb"/"td" in "KGEU", "KGB") while excluding word-final clusters like "-dt".
+func hasNonFinalOppositeVoicingStopPair(tok string, isLat bool) bool {
+	rs := []rune(tok)
+	for i := 0; i+2 < len(rs); i++ {
+		c1, v1, ok1 := stopPlaceVoicing(rs[i], isLat)
+		if !ok1 {
+			continue
+		}
+		c2, v2, ok2 := stopPlaceVoicing(rs[i+1], isLat)
+		if ok2 && c1 == c2 && v1 != v2 {
+			return true
+		}
+	}
+	return false
+}
+
 // shortCrossStopVoicingConflict catches non-final hard-stop voicing reversals on very short
-// single-word EN<->RU pairs (<= 5 runes, e.g. "ECHL" vs "ИГИЛ" ch!=г, "CBOS" vs "КПСС" b!=п),
-// while allowing final devoicing ("Ford" <-> "Форт") and spelled Latin acronyms.
+// single-word EN<->RU pairs (<= 5 runes, e.g. "ECHL" vs "ИГИЛ" ch!=г, "CBOS" vs "КПСС" b!=п,
+// "КГЭУ" кг vs "Kaiyi" k), while allowing final devoicing ("Ford" <-> "Форт") and spelled Latin acronyms.
 func shortCrossStopVoicingConflict(pa, pb Prepared) bool {
 	if max(pa.RuneLen, pb.RuneLen) > 5 {
 		return false
@@ -4755,6 +5294,9 @@ func shortCrossStopVoicingConflict(pa, pb Prepared) bool {
 		if used, _ := spelledAcronymCompare(lat, rs, cyr); used {
 			return false
 		}
+	}
+	if hasNonFinalOppositeVoicingStopPair(lat, true) != hasNonFinalOppositeVoicingStopPair(cyr, false) {
+		return true
 	}
 	ls := extractLatStopFeatures(lat)
 	cs := extractCyrStopFeatures(cyr)
