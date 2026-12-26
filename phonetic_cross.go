@@ -313,7 +313,11 @@ func crossCyrillicToken(tok string) []string {
 		case 'а', 'о':
 			addOpts("A")
 		case 'я':
-			if i == 0 || (i > 0 && (isCyrVowel(rs[i-1]) || rs[i-1] == 'ь' || rs[i-1] == 'ъ')) || (i+1 < n && isCyrVowel(rs[i+1])) {
+			if i > 0 && (rs[i-1] == 'а' || rs[i-1] == 'о') && i < n-1 {
+				// Medial -ая-/-оя- ("маяк", "каяк", "рояль") keeps explicit palatal glide IA
+				// so "маяк" does not collapse into "MAK" via AA -> A deduplication.
+				addOpts("IA")
+			} else if i == 0 || (i > 0 && (isCyrVowel(rs[i-1]) || rs[i-1] == 'ь' || rs[i-1] == 'ъ')) || (i+1 < n && isCyrVowel(rs[i+1])) {
 				addOpts("IA", "A")
 			} else {
 				addOpts("A", "IA")
@@ -572,6 +576,14 @@ func crossLatinToken(tok string) []string {
 				addOpts("ZN", "SN")
 				i += 3
 				continue
+			case "ture":
+				// English word-final "-ture" ("Signature" -> Сигнейчер, "Outventure" -> Аутвенчур,
+				// "Future" -> Фьючер) vs literal/Germanic "-тур" ("Nature" -> Натура).
+				if i+4 == n && n >= 6 {
+					addOpts("TUR", "CUR")
+					i += 3
+					continue
+				}
 			}
 		}
 
@@ -709,7 +721,27 @@ func crossLatinToken(tok string) []string {
 				i++
 				continue
 			case "gn":
-				addOpts("N")
+				// Romance palatalized "gn" -> /ɲ/ (N) occurs in French/Italian endings (-gne, -gna,
+				// -gno, -gnac, -gnon, -gni except Latinate magni-/igni-/signi-), whereas English and
+				// international roots ("Magnum", "Magnolia", "Signal", "magnific") pronounce /gn/ (KN).
+				romanceGN := false
+				if i+3 == n && (rs[i+2] == 'e' || rs[i+2] == 'a' || rs[i+2] == 'o') {
+					romanceGN = true
+				} else if i+4 == n && ((rs[i+2] == 'a' && (rs[i+3] == 'c' || rs[i+3] == 'n')) || (rs[i+2] == 'o' && rs[i+3] == 'n')) {
+					romanceGN = true
+				} else if i+2 < n && rs[i+2] == 'i' {
+					latMagni := i >= 2 && rs[i-2] == 'm' && rs[i-1] == 'a'
+					latIgni := i == 1 && rs[0] == 'i'
+					latSigni := i >= 2 && rs[i-2] == 's' && rs[i-1] == 'i'
+					if !latMagni && !latIgni && !latSigni {
+						romanceGN = true
+					}
+				}
+				if romanceGN {
+					addOpts("N", "KN")
+				} else {
+					addOpts("KN")
+				}
 				i++
 				continue
 			case "ng":
@@ -879,8 +911,9 @@ func crossLatinToken(tok string) []string {
 				} else {
 					addOpts("S", "C")
 				}
-			} else if isAcro {
-				// Consonant-heavy Latin acronyms (LCD -> лсд, NFC -> нфс, CMS -> смс, CBD -> сбд, DCD -> дсд)
+			} else if isAcro && !(i == 1 && rs[0] == 's') {
+				// Consonant-heavy Latin acronyms (LCD -> лсд, NFC -> нфс, CMS -> смс, CBD -> сбд, DCD -> дсд, JSC),
+				// excluding initial "sc..." ("SCMP") where c -> S would merge with the leading S into "SMP".
 				addOpts("K", "S")
 			} else {
 				addOpts("K")

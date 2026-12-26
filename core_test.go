@@ -1,6 +1,7 @@
 package rufuzzy
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"strings"
@@ -2330,11 +2331,13 @@ func TestPhoneticRulesV10(t *testing.T) {
 		t.Errorf("Яндекс Такси vs Служба такси Яндекс triggered NumericPenalty=%.2f, want 0", sr.Breakdown.NumericPenalty)
 	}
 	// Preserved positive agency/prefix/legal pairs.
+	// Note: "Министерство ..." + sovereign/regional qualifier moved to institutionalRoleTokens
+	// in v0.5.8 (rules v13, aligned with суд/прокуратура/госдума/департамент/госавтоинспекция)
+	// and is verified in TestPhoneticRulesV13.
 	for _, tc := range []struct {
 		a, b string
 		min  float64
 	}{
-		{"Министерство науки и высшего образования России", "Министерство науки и высшего образования", 0.90},
 		{"Ассоциация туроператоров РФ", "Ассоциация туроператоров", 0.90},
 		{"Альфа-Капитал", "УК «Альфа-Капитал»", 0.88},
 		{"Безопасный город", "АПК «Безопасный город»", 0.86},
@@ -2840,8 +2843,8 @@ func TestInspectionInstitutionalRoles(t *testing.T) {
 }
 
 func TestPhoneticRulesV12(t *testing.T) {
-	if PhoneticRulesVersion != 12 {
-		t.Fatalf("expected PhoneticRulesVersion=12, got %d", PhoneticRulesVersion)
+	if PhoneticRulesVersion < 12 {
+		t.Fatalf("expected PhoneticRulesVersion>=12, got %d", PhoneticRulesVersion)
 	}
 	ent := DefaultMatchOptions()
 	prod := ProductMatchOptions()
@@ -3461,5 +3464,319 @@ func TestPhoneticRulesV12(t *testing.T) {
 	pbLongPos := Prepare(strings.Join(append(append([]string{}, longShared10k...), "МЧС"), " "), ent)
 	if pen := residualTokenConflictPenalty(paLongPos, pbLongPos, ent, false); pen != 0.0 {
 		t.Errorf("10k-token residual same-agency = %.2f, want 0.0", pen)
+	}
+}
+
+func TestPhoneticRulesV13(t *testing.T) {
+	if PhoneticRulesVersion < 13 {
+		t.Fatalf("expected PhoneticRulesVersion>=13, got %d", PhoneticRulesVersion)
+	}
+	ent := DefaultMatchOptions()
+	prod := ProductMatchOptions()
+	entIdx := DefaultIndexOptions()
+	prodIdx := DefaultIndexOptions()
+	prodIdx.Match = prod
+
+	assertSymAndIndex := func(label, a, b string, opts MatchOptions, idxOpts IndexOptions, checkMin, checkMax float64) {
+		t.Helper()
+		ab := Score(a, b, opts)
+		ba := Score(b, a, opts)
+		if math.Abs(ab.Score-ba.Score) > 1e-9 {
+			t.Errorf("%s symmetry %q <-> %q: %.6f vs %.6f", label, a, b, ab.Score, ba.Score)
+		}
+		if checkMin > 0 && ab.Score < checkMin {
+			t.Errorf("%s %q <-> %q = %.4f, want >= %.2f (bd=%+v)", label, a, b, ab.Score, checkMin, ab.Breakdown)
+		}
+		if checkMax > 0 && ab.Score >= checkMax {
+			t.Errorf("%s %q <-> %q = %.4f, want < %.2f (bd=%+v)", label, a, b, ab.Score, checkMax, ab.Breakdown)
+		}
+		// Prepared.Raw = "" parity after Prepare (verifies cached paren/direction metadata).
+		pa := Prepare(a, opts)
+		pb := Prepare(b, opts)
+		pa.Raw = ""
+		pb.Raw = ""
+		noRaw := ScorePrepared(pa, pb, opts)
+		if math.Abs(noRaw.Score-ab.Score) > 1e-9 {
+			t.Errorf("%s Prepared.Raw=\"\" drift %q <-> %q: %.6f vs %.6f", label, a, b, noRaw.Score, ab.Score)
+		}
+		// Index.Search and prepareDocFromArena exact parity with Score and MatchTopK in both directions.
+		idxB := BuildIndex([]string{b}, idxOpts)
+		pqA := Prepare(a, opts)
+		docB := idxB.prepareDocFromArena(0, pqA, opts)
+		if arenaFwd := ScorePrepared(pqA, docB, opts); math.Abs(arenaFwd.Score-ab.Score) > 1e-9 {
+			t.Errorf("%s prepareDocFromArena fwd parity %q -> %q: %.6f vs %.6f", label, a, b, arenaFwd.Score, ab.Score)
+		}
+		hitsFwd := idxB.Search(a, 1)
+		if checkMin > 0 && len(hitsFwd) == 0 {
+			t.Errorf("%s Index fwd candidate miss for positive pair %q -> %q", label, a, b)
+		}
+		if len(hitsFwd) > 0 && math.Abs(hitsFwd[0].Score-ab.Score) > 1e-9 {
+			t.Errorf("%s Index fwd parity %q -> %q: %.6f vs %.6f", label, a, b, hitsFwd[0].Score, ab.Score)
+		}
+		idxA := BuildIndex([]string{a}, idxOpts)
+		pqB := Prepare(b, opts)
+		docA := idxA.prepareDocFromArena(0, pqB, opts)
+		if arenaRev := ScorePrepared(pqB, docA, opts); math.Abs(arenaRev.Score-ba.Score) > 1e-9 {
+			t.Errorf("%s prepareDocFromArena rev parity %q -> %q: %.6f vs %.6f", label, b, a, arenaRev.Score, ba.Score)
+		}
+		hitsRev := idxA.Search(b, 1)
+		if checkMin > 0 && len(hitsRev) == 0 {
+			t.Errorf("%s Index rev candidate miss for positive pair %q -> %q", label, b, a)
+		}
+		if len(hitsRev) > 0 && math.Abs(hitsRev[0].Score-ba.Score) > 1e-9 {
+			t.Errorf("%s Index rev parity %q -> %q: %.6f vs %.6f", label, b, a, hitsRev[0].Score, ba.Score)
+		}
+		if mt := MatchTopK(a, []string{b}, 1, opts); len(mt) == 0 || math.Abs(mt[0].Score-ab.Score) > 1e-9 {
+			t.Errorf("%s MatchTopK fwd parity %q -> %q: %+v vs %.6f", label, a, b, mt, ab.Score)
+		}
+		if mt := MatchTopK(b, []string{a}, 1, opts); len(mt) == 0 || math.Abs(mt[0].Score-ba.Score) > 1e-9 {
+			t.Errorf("%s MatchTopK rev parity %q -> %q: %+v vs %.6f", label, b, a, mt, ba.Score)
+		}
+	}
+
+	// 1. Recovered true positives: parenthetical acronym no longer conflicts with РФ,
+	// composite "(СК России)", regional "по <region>" + "России", English -ture, non-romance gn.
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Министерство иностранных дел России (МИД)", "Министерство иностранных дел РФ", 0.84},
+		{"Следственный комитет России (СК России)", "Следственный комитет России", 0.90},
+		{"Следственный комитет по Самарской области", "Следственный комитет России по Самарской области", 0.90},
+		{"ГУ МЧС России по Республике Крым", "МЧС России по Республике Крым", 0.90},
+		{"МЧС по Республике Крым", "ГУ МЧС России по Республике Крым", 0.82},
+		{"Outventure", "Аутвенчур", 0.93},
+		{"Signature", "Сигнейчер", 0.85},
+		{"Magnum", "Магнум", 0.95},
+		{"Magnolia", "Магнолия", 0.95},
+		{"Signal", "Сигнал", 0.95},
+		{"Design", "Дизайн", 0.80},
+		{"Bologna", "Болонья", 0.95},
+		{"Champagne", "Шампань", 0.95},
+		{"Cognac", "Коньяк", 0.95},
+		{"Perpignan", "Перпиньян", 0.95},
+		{"Вфл вольфсбург", "Вольфсбург", 0.84},
+		{"г. Москва", "Москва", 0.85},
+		{"Газпромбанк", "банк Газпромбанк", 0.84},
+		{"ФК «Локомотив»", "Локомотив", 0.85},
+		{"Авиалесоохрана", "ФГБУ «Авиалесоохрана»", 0.85},
+		{"Шехре-Корд", "Shahr-e Kord", 0.88},
+		{"Пули-Хумри", "Pul-e Khomri", 0.88},
+	} {
+		assertSymAndIndex("v13 ent pos", tc.a, tc.b, ent, entIdx, tc.min, 0)
+	}
+
+	// 2. Closed entity false positives (cross-script, inflected org suffixes, institutional roles,
+	// single-word postposed qualifiers, mixed-script single-letter series).
+	for _, tc := range []struct {
+		a, b string
+		max  float64
+	}{
+		{"О'кей", "Okko", 0.78},
+		{"МAGA", "Маяк", 0.78},
+		{"МОНИИАГ", "magnific.com", 0.78},
+		{"КРЭТ", "Hürriyet", 0.78},
+		{"Shein", "Дзен", 0.78},
+		{"УК или ТСЖ", "Geely", 0.78},
+		{"ММВЗ", "MWS AI", 0.78},
+		{"ССМП", "SCMP", 0.78},
+		{"МУП «Экспресс»", "AliExpress", 0.78},
+		{"СберСтрахования жизни", "СберСтрахования", 0.78},
+		{"Санкт-Петербургский госуниверситет", "Санкт-Петербургский горный университет", 0.78},
+		{"Московский", "Московский суд", 0.78},
+		{"Московский", "Московский НПЗ", 0.78},
+		{"Р-школа", "школа", 0.78},
+		{"Город N", "Город", 0.78},
+		{"Министерство иностранных дел Венгрии", "Министерство иностранных дел", 0.78},
+		{"Министерство обороны США", "Министерство обороны", 0.78},
+		{"Министерство финансов РФ", "Министерство финансов", 0.79},
+		{"Минобороны", "Минобороны РФ", 0.78},
+		{"Минспорт", "Минспорт РД", 0.78},
+		{"Минстрой РТ", "Минстрой", 0.78},
+		{"МВД по Республике Коми", "МВД по республике", 0.78},
+		{"МЧС Республики Алтай", "МЧС республики", 0.78},
+		{"Международная федерация", "Международная федерация хоккея", 0.78},
+		{"Международная федерация хоккея на траве", "Международная федерация хоккея", 0.78},
+		{"Общественная палата России", "Общественная палата", 0.78},
+		{"Палата представителей США", "Палата представителей", 0.78},
+		{"Петербургский международный форум", "Петербургский международный экономический форум", 0.78},
+		{"Правительство", "Правительство РФ", 0.78},
+		{"Следственный комитет Армении", "Следственный комитет", 0.78},
+		{"Нефтеперерабатывающий завод", "Тюменский нефтеперерабатывающий завод", 0.78},
+		// Non-matching parenthetical acronyms still trigger full conflict/qualifier penalties.
+		{"Управление по области (МВД)", "Управление по области (МЧС)", 0.75},
+		{"Следственный комитет России (ФСБ России)", "Следственный комитет России", 0.75},
+		{"Комитет РФ по делам молодежи", "Комитет по делам молодежи", 0.85},
+	} {
+		assertSymAndIndex("v13 ent neg", tc.a, tc.b, ent, entIdx, 0, tc.max)
+	}
+
+	// 3. Product-profile guards: prepositional head-category fix, bidirectional polarity
+	// ("без X" vs "с X", Latin specs, explicit "не поставляется"/"не входит", reordered identical specs),
+	// and symmetric unidirectional pivot inversion ("A → B" vs "B → A", "USB-C ↔ USB-A", reverse "←",
+	// bidirectional "↔" exclusion), without penalizing underspecified ("unknown") pairs or multi-output hubs.
+	for _, tc := range []struct {
+		a, b string
+		min  float64
+	}{
+		{"Bosch GSR 18V-55", "Bosch GSR 18V-55 без аккумулятора", 0.70},
+		{"переходник DisplayPort → HDMI", "переходник с DisplayPort на HDMI", 0.88},
+		{"переходник DisplayPort → HDMI", "переходник DisplayPort HDMI", 0.95},
+		{"переходник USB-C → HDMI + VGA", "переходник USB-C → VGA + HDMI", 0.90},
+		{"кабель USB-C → HDMI", "кабель с USB Type C на HDMI", 0.65},
+		{"переходник с HDMI на VGA ↔ DVI", "переходник с VGA на HDMI ↔ DVI", 0.85},
+		{"витамин C 1000 мг", "витамин C 1000 мг без сахара", 0.72},
+		{"Куртка с натуральным мехом без натуральной кожи", "Куртка без натуральной кожи с натуральным мехом", 0.90},
+		{"Куртка с утепленной подкладкой без утепленного капюшона", "Куртка без утепленного капюшона с утепленной подкладкой", 0.90},
+	} {
+		assertSymAndIndex("v13 prod pos", tc.a, tc.b, prod, prodIdx, tc.min, 0)
+	}
+	for _, tc := range []struct {
+		a, b string
+		max  float64
+	}{
+		{"Bosch GSR 18V-55 без АКБ и ЗУ", "Bosch GSR 18V-55 с АКБ и ЗУ", 0.65},
+		{"Bosch GSR 18V-55 без зарядного, с аккумулятором", "Bosch GSR 18V-55 с зарядным, без аккумулятора", 0.65},
+		{"Bosch GSR 18V-55 с аккумулятором", "Bosch GSR 18V-55 с аккумулятором не поставляется", 0.65},
+		{"Bosch GSR 18V-55 с аккумулятором", "Bosch GSR 18V-55 аккумулятор не входит в комплект", 0.65},
+		{"ноутбук с Windows 11", "ноутбук без Windows 11", 0.65},
+		{"ноутбук с Bluetooth", "ноутбук без Bluetooth", 0.65},
+		{"кофе без сахара с молоком", "кофе с сахаром без молока", 0.65},
+		{"молоко без лактозы", "молоко с лактозой", 0.65},
+		{"куртка без капюшона с карманами", "куртка с капюшоном без карманов", 0.65},
+		{"переходник DisplayPort → HDMI", "переходник HDMI → DisplayPort", 0.60},
+		{"переходник DisplayPort -> HDMI", "переходник HDMI -> DisplayPort", 0.60},
+		{"переходник HDMI → VGA", "переходник HDMI ← VGA", 0.70},
+		{"переходник с DisplayPort на HDMI", "переходник с HDMI на DisplayPort", 0.60},
+		{"переходник с DisplayPort на HDMI", "переходник HDMI → DisplayPort", 0.60},
+		{"кабель USB-C → HDMI", "кабель HDMI → USB-C", 0.60},
+		{"кабель USB-C → HDMI", "кабель с HDMI на USB Type C", 0.55},
+		{"кабель USB-C → USB-A", "кабель USB-A → USB-C", 0.70},
+		{"кабель USB-С → USB-А", "кабель USB-А → USB-С", 0.70},
+		{"кабель USB-С → USB-А черный", "кабель USB-А → USB-С черный", 0.70},
+		{"кабель Type-С → HDMI длина 1 м", "кабель HDMI → Type-С длина 1 м", 0.70},
+		{"переходник с USB-С на USB-А", "переходник с USB-А на USB-С", 0.70},
+		{"переходник с USB-С черный на USB-А белый", "переходник с USB-А белый на USB-С черный", 0.70},
+		{"кабель Type C → Type A", "кабель Type A → Type C", 0.70},
+		{"кабель Type-C → HDMI", "кабель HDMI → Type-C", 0.70},
+		{"кабель Type-C → HDMI", "кабель HDMI → USB Type C", 0.70},
+		{"кабель Тип С → Тип А", "кабель USB-A → USB-C", 0.70},
+		{"Cable Type C → HDMI", "Cable HDMI → Type C", 0.70},
+		{"переходник с USB-C на USB-A", "переходник с USB-A на USB-C", 0.70},
+		{"Кабель с USB Type C на USB Type A", "Кабель с USB Type A на USB Type C", 0.70},
+		{"переходник с 3.5 мм на 6.3 мм", "переходник с 6.3 мм на 3.5 мм", 0.70},
+		{"адаптер с 220V на 12V", "адаптер с 12V на 220V", 0.70},
+		{"преобразователь с 220 В на 12 В для автомобиля", "преобразователь с 12 В на 220 В для автомобиля", 0.70},
+		{"Bosch GSR 18V-55 с АКБ 18 В на 2 Ач", "Bosch GSR 18V-55 без АКБ 18 В на 2 Ач", 0.65},
+		{"Bosch GSR 18V-55 с АКБ 18 В на 2 скорости", "Bosch GSR 18V-55 без АКБ 18 В на 2 скорости", 0.65},
+		{"Bosch GSR 18V-55 с АКБ 18 В на подставке", "Bosch GSR 18V-55 без АКБ 18 В на подставке", 0.65},
+		{"Bosch GSR 18V-55 с АКБ 18 В на платформе LXT", "Bosch GSR 18V-55 без АКБ 18 В на платформе LXT", 0.65},
+		{"Bosch GSR 18V-55 с АКБ на 2 Ач", "Bosch GSR 18V-55 без АКБ на 2 Ач", 0.65},
+		{"Bosch GSR 18V-55 с аккумулятором на 4 Ач", "Bosch GSR 18V-55 без аккумулятора на 4 Ач", 0.65},
+		{"Bosch GSR 18V-55 с АКБ и ЗУ на 18 В", "Bosch GSR 18V-55 без АКБ и ЗУ на 18 В", 0.65},
+		{"Bosch GSR 18V-55 с АКБ на 2 Ач в комплекте", "Bosch GSR 18V-55 без АКБ на 2 Ач в комплекте", 0.65},
+		{"Bosch GSR 18V-55 с АКБ на 2,5 Ач", "Bosch GSR 18V-55 без АКБ на 2,5 Ач", 0.65},
+		{"Bosch GSR 18V-55 с АКБ на 2Ah", "Bosch GSR 18V-55 без АКБ на 2Ah", 0.65},
+		{"Bosch GSR 18V-55 с двигателем на 500 Вт", "Bosch GSR 18V-55 без двигателя на 500 Вт", 0.65},
+		{"Цифровой переходник для телевизора с HDMI на порт USB", "Цифровой переходник для телевизора с порта USB на HDMI с двумя портами USB", 0.65},
+		{"поезд из Омска в Томск", "поезд из Томска в Омск", 0.68},
+		{"перевод с английского на русский", "перевод с русского на английский", 0.65},
+	} {
+		assertSymAndIndex("v13 prod neg", tc.a, tc.b, prod, prodIdx, 0, tc.max)
+	}
+
+	// 4. Regression for symmetric threshold filtering + .rfz persistence (both directions of P0.1
+	// + positive multi-output hub), P1.8/P1.9 directional/quantity invariants, and bounded memory (P1.3).
+	p0a := "Цифровой переходник для телевизора с HDMI на порт USB"
+	p0b := "Цифровой переходник для телевизора с порта USB на HDMI с двумя портами USB"
+	prodMin80 := prodIdx
+	prodMin80.Match.MinScore = 0.80
+	idxP0B := BuildIndex([]string{p0b}, prodMin80)
+	idxP0A := BuildIndex([]string{p0a}, prodMin80)
+	if len(idxP0B.Search(p0a, 1)) != 0 || len(idxP0A.Search(p0b, 1)) != 0 {
+		t.Errorf("P0.1 MinScore=0.80 asymmetric or leaked hit for direction inversion pair")
+	}
+	for _, tc := range []struct {
+		name  string
+		idx   *Index
+		query string
+		want  int
+	}{
+		{"p0_a_to_b", idxP0B, p0a, 0},
+		{"p0_b_to_a", idxP0A, p0b, 0},
+		{"hub_pos", BuildIndex([]string{"переходник USB-C → VGA + HDMI"}, prodMin80), "переходник USB-C → HDMI + VGA", 1},
+		{"typec_inv", BuildIndex([]string{"кабель Type A → Type C"}, prodMin80), "кабель Type C → Type A", 0},
+		{"cyr_usb_c_inv", BuildIndex([]string{"кабель USB-А → USB-С черный"}, prodMin80), "кабель USB-С → USB-А черный", 0},
+		{"volt_ru_inv", BuildIndex([]string{"преобразователь с 12 В на 220 В для автомобиля"}, prodMin80), "преобразователь с 220 В на 12 В для автомобиля", 0},
+	} {
+		var rfzBuf bytes.Buffer
+		if _, err := tc.idx.WriteTo(&rfzBuf); err != nil {
+			t.Fatalf("WriteTo %s: %v", tc.name, err)
+		}
+		loaded, err := LoadIndexMemory(rfzBuf.Bytes())
+		if err != nil {
+			t.Fatalf("LoadIndexMemory %s: %v", tc.name, err)
+		}
+		if got := len(loaded.Search(tc.query, 1)); got != tc.want {
+			t.Errorf("%s loaded .rfz hits=%d, want %d", tc.name, got, tc.want)
+		}
+	}
+	// Verify non-inverted directional forms & non-pivots (P1.8) and quantity vs direction classifier (P1.9).
+	for _, nonInv := range [][2]string{
+		{"USB-C → HDMI", "HDMI ← Тип С"},
+		{"USB-C → HDMI", "с USB Type C на HDMI"},
+		{"USB-C → HDMI + VGA", "USB-C → VGA + HDMI"},
+		{"USB-C ↔ HDMI", "HDMI ↔ USB-C"},
+		{"USB-C → HDMI → VGA", "VGA → HDMI → USB-C"},
+		{"переходник с USB с кабелем на HDMI", "переходник с USB с кабелем на HDMI"},
+	} {
+		pa, pb := Prepare(nonInv[0], prod), Prepare(nonInv[1], prod)
+		if hasProductDirectionInversion(pa, pb, prod.Normalize) || hasProductDirectionInversion(pb, pa, prod.Normalize) {
+			t.Errorf("unexpected direction inversion for %q <-> %q", nonInv[0], nonInv[1])
+		}
+	}
+	for _, noPivot := range []string{
+		"USB-C ↔ HDMI",
+		"USB-C → HDMI → VGA",
+		"Bosch GSR 18V-55 с АКБ на 2 Ач",
+		"Bosch GSR 18V-55 с АКБ на 18В",
+		"Bosch GSR 18V-55 с мотором на 500Вт",
+		"Bosch GSR 18V-55 с АКБ на 2.5Ah",
+		"гарантия с сервисом на 12 мес",
+		"палатка с тамбуром на 5 персон",
+		"термос с колбой на 2 литра",
+	} {
+		if dp := preparedDirPivot(Prepare(noPivot, prod), prod.Normalize); dp.valid {
+			t.Errorf("expected no directional pivot for %q, got %+v", noPivot, dp)
+		}
+	}
+	for _, yesPivot := range []string{
+		"переходник с USB на HDMI",
+		"кабель с HDMI на USB Type C",
+		"адаптер с USB на RJ45",
+		"кабель с DP на HDMI2",
+		"адаптер с FullHD на 4K",
+		"перевод с английского на русский",
+		"роутер с 4G на 5G",
+		"док-станция с АКБ на 2 Ач с DisplayPort на HDMI",
+	} {
+		if dp := preparedDirPivot(Prepare(yesPivot, prod), prod.Normalize); !dp.valid {
+			t.Errorf("expected valid directional pivot for %q", yesPivot)
+		}
+	}
+	// Documented English silent-g baseline ("Design" >= 0.80, short 4-letter "Sign" symmetric & bounded).
+	if signAB, signBA := Score("Sign", "Сайн", ent), Score("Сайн", "Sign", ent); math.Abs(signAB.Score-signBA.Score) > 1e-9 || signAB.Score < 0.55 {
+		t.Errorf("Sign <-> Сайн unexpected score: %.4f / %.4f", signAB.Score, signBA.Score)
+	}
+	// Long Cyrillic token (> 32 runes) must not trigger O(n^2) Damerau matrix allocation.
+	longA := "товар без " + strings.Repeat("абвг", 2000) + "я"
+	longB := "товар с " + strings.Repeat("абвг", 2000) + "ю"
+	if hasProductPrepPolarityConflict(Prepare(longA, prod), Prepare(longB, prod)) {
+		t.Errorf("unexpected fuzzy polarity conflict on >32-rune distinct tokens")
+	}
+	longSameA := "товар без " + strings.Repeat("абвг", 500)
+	longSameB := "товар с " + strings.Repeat("абвг", 500)
+	if !hasProductPrepPolarityConflict(Prepare(longSameA, prod), Prepare(longSameB, prod)) {
+		t.Errorf("expected exact polarity conflict on identical long tokens")
 	}
 }

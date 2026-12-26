@@ -545,3 +545,30 @@ label	slice	query	target	note
 0	hard_negative	Законодательное собрание города	Законодательное собрание	inst_role_assembly_dangling_city
 0	hard_negative	Иркутская областная клиническая больница	областная клиническая больница	inst_role_hospital_region_qualifier
 0	hard_negative	Краевой Фонд развития промышленности	Фонд развития промышленности	inst_role_fund_region_qualifier
+1	multi_word_orgs	Министерство иностранных дел России (МИД)	Министерство иностранных дел РФ	paren_acronym_no_residual_conflict
+1	multi_word_orgs	Следственный комитет России (СК России)	Следственный комитет России	paren_composite_acronym_with_repeated_base
+1	multi_word_orgs	Следственный комитет по Самарской области	Следственный комитет России по Самарской области	inst_role_regional_po_russia_equiv
+1	cross_script	Outventure	Аутвенчур	cross_english_final_ture_cur
+1	cross_script	Magnum	Магнум	cross_non_romance_gn_kn
+0	hard_negative	О'кей	Okko	cross_short_cyr_yot_vs_lat_back_vowel
+0	hard_negative	МAGA	Маяк	cross_medial_aya_no_collapse
+0	hard_negative	МОНИИАГ	magnific.com	cross_non_romance_gn_kn_neg
+0	hard_negative	КРЭТ	Hürriyet	cross_initial_k_vs_h
+0	hard_negative	Shein	Дзен	cross_short_sh_vs_dz
+0	hard_negative	УК или ТСЖ	Geely	cross_dropped_conjunction_unrelated_core
+0	hard_negative	ММВЗ	MWS AI	cross_consonant_acronym_vs_multiword
+0	hard_negative	ССМП	SCMP	cross_acronym_initial_sc_no_s_merge
+0	hard_negative	МУП «Экспресс»	AliExpress	cross_long_leading_cons_prefix_gap
+0	hard_negative	СберСтрахования жизни	СберСтрахования	org_role_suffix_inflected_case
+0	hard_negative	Санкт-Петербургский госуниверситет	Санкт-Петербургский горный университет	inst_role_gos_university_conflict
+0	hard_negative	Московский	Московский суд	single_word_postposed_inst_role
+0	hard_negative	Московский	Московский НПЗ	single_word_postposed_consonant_acronym
+0	hard_negative	Р-школа	школа	single_word_cyrillic_letter_prefix
+0	hard_negative	Город N	Город	mixed_script_asymmetric_series_letter
+0	hard_negative	Министерство обороны США	Министерство обороны	inst_role_ministry_country_qualifier
+0	hard_negative	МВД по Республике Коми	МВД по республике	inst_role_republic_region_qualifier
+0	hard_negative	Международная федерация хоккея на траве	Международная федерация хоккея	inst_role_federation_extra_qualifier
+0	hard_negative	Минобороны РФ	Минобороны	inst_role_abbrev_ministry_country
+0	hard_negative	Общественная палата России	Общественная палата	inst_role_chamber_country_qualifier
+0	hard_negative	Петербургский международный форум	Петербургский международный экономический форум	inst_role_forum_extra_qualifier
+0	hard_negative	Правительство РФ	Правительство	inst_role_government_country

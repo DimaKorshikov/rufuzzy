@@ -4,7 +4,7 @@
 
 В папке собраны два формата проверяемых примеров:
 
-1. **Локальные примеры (`01..10`)** на чистом Go (`stdlib`, 0 зависимостей), Python (`ctypes`), bash для потокового CLI и JavaScript/HTML для браузерного WebAssembly — работают полностью офлайн и автоматически проверяются в CI (`make test-examples`).
+1. **Локальные примеры (`01..11`)** на чистом Go (`stdlib`, 0 зависимостей), Python (`ctypes`), bash для потокового CLI и JavaScript/HTML для браузерного WebAssembly — работают полностью офлайн и автоматически проверяются в CI (`make test-examples`).
 2. **Jupyter-тетрадки ([`notebooks/`](notebooks/README.md))** для Google Colab и локального Jupyter — интерактивное сравнение `rufuzzy` с `RapidFuzz`, разбор индексного поиска на 200 тыс. записей и двухслойная связка `rulemma + rufuzzy` в Python.
 
 ---
@@ -19,7 +19,7 @@
 
 ---
 
-## Локальные примеры (`01..10`, без сети)
+## Локальные примеры (`01..11`, без сети)
 
 Запуск любого Go-, Python-, CLI- или WebAssembly-примера из корня репозитория:
 
@@ -28,6 +28,7 @@ go run ./examples/01_phonetic_ru_and_cross_script
 go run ./examples/09_registry_hot_reload
 bash examples/07_cli_tsv_matching/pipeline.sh
 make build-capi && PYTHONPATH=python python3 examples/08_python_ctypes_bindings/demo.py
+make build-capi && PYTHONPATH=python python3 examples/11_sku_kit_and_direction_gate/main.py
 make build-wasm && node examples/10_browser_wasm/demo_node.mjs
 ```
 
@@ -43,3 +44,4 @@ make build-wasm && node examples/10_browser_wasm/demo_node.mjs
 | [`08_python_ctypes_bindings`](08_python_ctypes_bindings/) | Python | Локальный `RuFuzzy` / `RuFuzzyIndex` через C-ABI (`ctypes`, `.rfz`, `search_batch`, проверка версий, профилей и компактных артикулов) |
 | [`09_registry_hot_reload`](09_registry_hot_reload/) | Go | Многоиндексный потокобезопасный `Registry`, атомарное обновление индекса `.rfz`, `SearchBatch` с `context.WithTimeout`, отпечатки `Fingerprint()` и статистика лимитов |
 | [`10_browser_wasm`](10_browser_wasm/) | JS / HTML / WASM | Сборка `cmd/rufuzzy-wasm`, тонкая обёртка `wasm/rufuzzy.js` (0 зависимостей), браузерное демо и Node.js-скрипт с бинарным `.rfz` |
+| [`11_sku_kit_and_direction_gate`](11_sku_kit_and_direction_gate/) | Python | Двухступенчатая проверка товарных позиций: поиск модели через `RuFuzzyIndex` (`ключ → список SKU`) и трёхисходная проверка комплектности и направленности (`MERGE / REJECT / ABSTAIN`) без транзитивных склеек через `unknown` |

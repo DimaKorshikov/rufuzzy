@@ -154,8 +154,8 @@ func hasAnyGuardHint(tokens []string) bool {
 		if _, ok := canonicalMeasurementUnits[t]; ok {
 			return true
 		}
-		for _, role := range orgRoleSuffixes {
-			if len(t) > len(role)+2 && strings.HasSuffix(t, role) {
+		for _, entry := range orgRoleSuffixes {
+			if len(t) > len(entry.suffix)+2 && strings.HasSuffix(t, entry.suffix) {
 				return true
 			}
 		}

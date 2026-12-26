@@ -74,6 +74,31 @@ class TestPublicExamples(unittest.TestCase):
         self.assertIn("Nike P-6000", proc.stdout)
         self.assertIn("Байтовый индекс .rfz", proc.stdout)
 
+    def test_sku_kit_and_direction_example_runs(self) -> None:
+        script = EXAMPLES_DIR / "11_sku_kit_and_direction_gate" / "main.py"
+        self.assertTrue(script.is_file(), f"Missing {script}")
+        proc = subprocess.run(
+            [sys.executable, str(script)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"SKU kit/direction example failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+        self.assertIn("[OK]", proc.stdout)
+        self.assertIn("[CORE]", proc.stdout)
+        self.assertIn("Запрос Q2:", proc.stdout)
+        q2_block = proc.stdout.split("Запрос Q2:", 1)[1].split("Запрос Q3:", 1)[0]
+        self.assertIn("[ABSTAIN] SKU-BOX", q2_block)
+        self.assertIn("[REJECT ] SKU-KIT", q2_block)
+        self.assertIn("[ABSTAIN] SKU-UNK", q2_block)
+        self.assertIn("[MERGE  ] SKU-DP-HDMI", proc.stdout)
+        self.assertIn("[ABSTAIN] SKU-DIR-UNK", proc.stdout)
+
     def test_jupyter_notebooks_valid(self) -> None:
         nb_dir = EXAMPLES_DIR / "notebooks"
         notebooks = sorted(nb_dir.glob("[0-9][0-9]_*.ipynb"))

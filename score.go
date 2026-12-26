@@ -115,6 +115,8 @@ type Prepared struct {
 	parenParsed bool
 	parenBase   []string
 	parenGroups []parenTokenGroup
+	dirParsed   bool
+	dirPivot    dirPivotSpec
 }
 
 // Prepare precomputes all signals required by ScorePrepared for a single entity string.
@@ -170,6 +172,10 @@ func Prepare(s string, opts MatchOptions) Prepared {
 			p.parenBase, p.parenGroups = splitParenGroups(s, opts.Normalize)
 		} else {
 			p.parenBase = p.Tokens
+		}
+		if !opts.Normalize.StripLegalSuffixes {
+			p.dirParsed = true
+			p.dirPivot = extractDirPivot(s, p.Tokens, opts.Normalize)
 		}
 	}
 	return p
@@ -330,10 +336,26 @@ var enCategoryEquivalents = map[string]string{
 	"chat": "чат", "chats": "чат",
 }
 
-// orgRoleSuffixes are Russian compound-organization division suffixes matched at the end
-// of fused names (e.g. "Сбербанк", "АльфаСтрахование", "Роснефть", "Росатом", "Аэрофлот").
-var orgRoleSuffixes = []string{
-	"банк", "страхование", "нефть", "такси", "еда", "маркет", "экспресс", "атом", "флот", "сити", "река",
+// orgRoleSuffixEntry maps an inflected Russian compound-organization division suffix
+// at the end of fused names (e.g. "Сбербанк"/"Сбербанка", "СберСтрахование"/"СберСтрахования",
+// "Роснефть"/"Роснефти", "Росатом"/"Росатома", "Аэрофлот"/"Аэрофлота") to its canonical role.
+type orgRoleSuffixEntry struct {
+	suffix string
+	canon  string
+}
+
+var orgRoleSuffixes = []orgRoleSuffixEntry{
+	{"страхование", "страхование"}, {"страхования", "страхование"}, {"страхованию", "страхование"},
+	{"страхованием", "страхование"}, {"страховании", "страхование"},
+	{"банк", "банк"}, {"банка", "банк"}, {"банку", "банк"}, {"банком", "банк"},
+	{"банке", "банк"}, {"банки", "банк"}, {"банков", "банк"},
+	{"нефть", "нефть"}, {"нефти", "нефть"}, {"нефтью", "нефть"},
+	{"флот", "флот"}, {"флота", "флот"}, {"флоту", "флот"}, {"флотом", "флот"}, {"флоте", "флот"},
+	{"атом", "атом"}, {"атома", "атом"}, {"атому", "атом"}, {"атомом", "атом"}, {"атоме", "атом"},
+	{"маркет", "маркет"}, {"маркета", "маркет"}, {"маркету", "маркет"}, {"маркетом", "маркет"}, {"маркете", "маркет"},
+	{"экспресс", "экспресс"}, {"экспресса", "экспресс"}, {"экспрессу", "экспресс"}, {"экспрессом", "экспресс"}, {"экспрессе", "экспресс"},
+	{"река", "река"}, {"реки", "река"}, {"реке", "река"}, {"реку", "река"}, {"рекой", "река"},
+	{"такси", "такси"}, {"еда", "еда"}, {"сити", "сити"},
 }
 
 // canonicalMeasurementUnits maps SI/IT measurement unit tokens (Cyrillic and Latin)
@@ -387,6 +409,10 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		if opts.EnableCrossScript && len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
 			bd.CrossScript = 1.0
 		}
+		if opts.GuardNumbers && !opts.Normalize.StripLegalSuffixes && hasProductDirectionInversion(pa, pb, opts.Normalize) {
+			bd.NumericPenalty = 0.35
+			return ScoreResult{Score: 0.65, Breakdown: bd}
+		}
 		return ScoreResult{Score: 1.0, Breakdown: bd}
 	}
 
@@ -420,6 +446,14 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 			}
 			if rPen := residualTokenConflictPenalty(pa, pb, opts, true); rPen > pen {
 				pen = rPen
+			}
+			if !opts.Normalize.StripLegalSuffixes {
+				if hasProductPrepPolarityConflict(pa, pb) {
+					pen = math.Max(pen, 0.38)
+				}
+				if hasProductDirectionInversion(pa, pb, opts.Normalize) {
+					pen = math.Max(pen, 0.35)
+				}
 			}
 			if pen > 0 {
 				bd.NumericPenalty = pen
@@ -502,6 +536,8 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 	var dedA, dedB dedicationSpec
 	roleQual := roleQualNone
 	hasParenQual := false
+	hasPrepPolarity := false
+	hasDirInversion := false
 	if opts.GuardNumbers {
 		dedA, dedB, dedRel = evaluateDedications(pa, pb, opts)
 		switch dedRel {
@@ -527,14 +563,21 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 			}
 		}
 		hasParenQual = hasAsymmetricParenQualifier(pa, pb, opts)
+		if !opts.Normalize.StripLegalSuffixes {
+			hasPrepPolarity = hasProductPrepPolarityConflict(pa, pb)
+			hasDirInversion = hasProductDirectionInversion(pa, pb, opts.Normalize)
+		}
 	}
 
 	surface := math.Max(bd.Edit, bd.TokenSort)
-	if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
+	if hasDirInversion {
+		surface = bd.Edit
+	} else if len(pa.Tokens) != len(pb.Tokens) && bd.TokenSet > surface {
 		suppressTokenSet := opts.GuardNumbers && (preparedConflictingRole(pa, pb) ||
 			hasAsymmetricProductCategory(pa, pb) ||
 			roleQual != roleQualNone ||
 			hasParenQual ||
+			hasPrepPolarity ||
 			dedRel == dedRelConflict ||
 			hasProductExtraLatinQualifier(pa, pb, opts))
 		if !suppressTokenSet {
@@ -568,6 +611,12 @@ func ScorePrepared(pa, pb Prepared, opts MatchOptions) ScoreResult {
 		}
 		if hasParenQual {
 			pen = math.Max(pen, 0.22)
+		}
+		if hasPrepPolarity {
+			pen = math.Max(pen, 0.38)
+		}
+		if hasDirInversion {
+			pen = math.Max(pen, 0.35)
 		}
 		if dedRel == dedRelConflict {
 			pen = math.Max(pen, 0.25)
@@ -835,9 +884,24 @@ func preparedNumericAndRolePenalty(pa, pb Prepared, opts MatchOptions, crossPair
 			if !sameStringSet(sa, sb) {
 				pen = math.Max(pen, 0.38)
 			}
-		} else if !crossPair && (len(sa) > 0) != (len(sb) > 0) {
-			if !isJoinedSeriesTokenMatch(ta, tb) {
-				pen = math.Max(pen, 0.25)
+		} else if (len(sa) > 0) != (len(sb) > 0) {
+			if !crossPair {
+				if !isJoinedSeriesTokenMatch(ta, tb) {
+					pen = math.Max(pen, 0.25)
+				}
+			} else if len(ta) != len(tb) {
+				// Penalize mixed-script single-letter series additions ("Город N" vs "Город")
+				// only when the series-bearing side mixes Cyrillic and Latin itself (never
+				// pure-Latin toponyms with hyphenated ezafe/conjunctions like "Shahr-e Kord"
+				// <-> "Шехре-Корд" or "Pul-e Khomri" <-> "Пули-Хумри"), and the other side
+				// has no single-letter token at all ("Samsung Galaxy A" <-> "Самсунг Галакси А").
+				seriesPrep, otherToks := pa, tb
+				if len(sb) > 0 {
+					seriesPrep, otherToks = pb, ta
+				}
+				if seriesPrep.HasCyr && seriesPrep.HasLat && !hasAnySingleLetterToken(otherToks) && !isJoinedSeriesTokenMatch(ta, tb) {
+					pen = math.Max(pen, 0.25)
+				}
 			}
 		}
 		if !opts.Normalize.StripLegalSuffixes {
@@ -1655,6 +1719,48 @@ var institutionalRoleTokens = map[string]string{
 	"коллегия": "коллегия", "коллегии": "коллегия", "коллегию": "коллегия", "коллегией": "коллегия", "коллегиею": "коллегия", "коллегий": "коллегия", "коллегиям": "коллегия", "коллегиями": "коллегия", "коллегиях": "коллегия",
 	"фонд": "фонд", "фонда": "фонд", "фонду": "фонд", "фондом": "фонд", "фонде": "фонд", "фонды": "фонд", "фондов": "фонд", "фондам": "фонд", "фондами": "фонд", "фондах": "фонд",
 	"институт": "институт", "института": "институт", "институту": "институт", "институтом": "институт", "институте": "институт", "институты": "институт", "институтов": "институт", "институтам": "институт", "институтами": "институт", "институтах": "институт",
+	"госуниверситет": "университет", "госуниверситета": "университет", "госуниверситету": "университет", "госуниверситетом": "университет", "госуниверситете": "университет", "госуниверситеты": "университет", "госуниверситетов": "университет",
+	"министерство": "министерство", "министерства": "министерство", "министерству": "министерство", "министерством": "министерство", "министерстве": "министерство", "министерств": "министерство", "министерствам": "министерство", "министерствами": "министерство", "министерствах": "министерство",
+	"федерация": "федерация", "федерации": "федерация", "федерацию": "федерация", "федерацией": "федерация", "федерациею": "федерация", "федераций": "федерация", "федерациям": "федерация", "федерациями": "федерация", "федерациях": "федерация",
+	"палата": "палата", "палаты": "палата", "палате": "палата", "палату": "палата", "палатой": "палата", "палатою": "палата", "палат": "палата", "палатам": "палата", "палатами": "палата", "палатах": "палата",
+	"правительство": "правительство", "правительства": "правительство", "правительству": "правительство", "правительством": "правительство", "правительстве": "правительство", "правительств": "правительство", "правительствам": "правительство", "правительствами": "правительство", "правительствах": "правительство",
+	"форум": "форум", "форума": "форум", "форуму": "форум", "форумом": "форум", "форуме": "форум", "форумы": "форум", "форумов": "форум", "форумам": "форум", "форумами": "форум", "форумах": "форум",
+	"завод": "завод", "завода": "завод", "заводу": "завод", "заводом": "завод", "заводе": "завод", "заводы": "завод", "заводов": "завод", "заводам": "завод", "заводами": "завод", "заводах": "завод",
+	"комитет": "комитет", "комитета": "комитет", "комитету": "комитет", "комитетом": "комитет", "комитете": "комитет", "комитеты": "комитет", "комитетов": "комитет", "комитетам": "комитет", "комитетами": "комитет", "комитетах": "комитет",
+	"республика": "республика", "республики": "республика", "республике": "республика", "республику": "республика", "республикой": "республика", "республикою": "республика", "республик": "республика", "республикам": "республика", "республиками": "республика", "республиках": "республика",
+	"комиссия": "комиссия", "комиссии": "комиссия", "комиссию": "комиссия", "комиссией": "комиссия", "комиссиею": "комиссия", "комиссий": "комиссия", "комиссиям": "комиссия", "комиссиями": "комиссия", "комиссиях": "комиссия",
+	"агентство": "агентство", "агентства": "агентство", "агентству": "агентство", "агентством": "агентство", "агентстве": "агентство", "агентств": "агентство", "агентствам": "агентство", "агентствами": "агентство", "агентствах": "агентство",
+	"бюро": "бюро",
+	// Standard Russian abbreviated ministry names (treated uniformly with Госдума/Госсовет/Генштаб).
+	"минобороны": "минобороны", "минкультуры": "минкультуры", "минпросвещения": "минпросвещения",
+	"минэкологии": "минэкологии", "минэкономики": "минэкономики", "минцифры": "минцифры",
+	"минприроды": "минприроды", "минобрнауки": "минобрнауки", "минвостокразвития": "минвостокразвития",
+	"минпромторг": "минпромторг", "минпромторга": "минпромторг", "минпромторгу": "минпромторг", "минпромторгом": "минпромторг", "минпромторге": "минпромторг",
+	"минсельхоз": "минсельхоз", "минсельхоза": "минсельхоз", "минсельхозу": "минсельхоз", "минсельхозом": "минсельхоз", "минсельхозе": "минсельхоз",
+	"минспорт": "минспорт", "минспорта": "минспорт", "минспорту": "минспорт", "минспортом": "минспорт", "минспорте": "минспорт",
+	"минстрой": "минстрой", "минстроя": "минстрой", "минстрою": "минстрой", "минстроем": "минстрой", "минстрое": "минстрой",
+	"минтруд": "минтруд", "минтруда": "минтруд", "минтруду": "минтруд", "минтрудом": "минтруд", "минтруде": "минтруд",
+	"минэнерго": "минэнерго", "минфин": "минфин", "минфина": "минфин", "минфину": "минфин", "минфином": "минфин", "минфине": "минфин",
+	"минздрав": "минздрав", "минздрава": "минздрав", "минздраву": "минздрав", "минздравом": "минздрав", "минздраве": "минздрав",
+	"минюст": "минюст", "минюста": "минюст", "минюсту": "минюст", "минюстом": "минюст", "минюсте": "минюст",
+	"минтранс": "минтранс", "минтранса": "минтранс", "минтрансу": "минтранс", "минтрансом": "минтранс", "минтрансе": "минтранс",
+}
+
+var gosExpansionAdjectives = map[string]struct{}{
+	"государственный": {}, "государственная": {}, "государственное": {}, "государственного": {},
+	"государственной": {}, "государственному": {}, "государственным": {}, "государственную": {},
+	"государственном": {}, "государственные": {}, "государственных": {}, "государственными": {},
+}
+
+func hasGosCompoundRole(toks []string) bool {
+	for _, t := range toks {
+		if strings.HasPrefix(t, "гос") && len(t) > len("гос")+3 {
+			if _, ok := institutionalRoleTokens[t]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // shortCountryAcronyms lists 2-letter vowel-bearing country/union/region/ministry
@@ -2053,15 +2159,22 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 			relevant = append(relevant, effB...)
 		} else {
 			// Recognize shared Russian institutional nouns ("администрация", "университет",
-			// "суд", "служба", "охрана") strictly when BOTH sides share a canonical noun.
+			// "суд", "служба", "охрана", "министерство", ...) strictly when BOTH sides share
+			// a canonical noun; also guard bare 1-word vs 2-word additions where the extra token
+			// is an institutional role ("Московский" != "Московский суд"), non-legal 3..4 consonant
+			// acronym ("Московский" != "Московский НПЗ"), or single-letter Cyrillic brand prefix
+			// ("Р-школа" != "школа", preserving "г. Москва" <-> "Москва").
 			ia := extractInstitutionalRoles(ta)
 			ib := extractInstitutionalRoles(tb)
-			if len(ia) == 0 || len(ib) == 0 || !hasCommonString(ia, ib) {
+			if len(ia) > 0 && len(ib) > 0 && hasCommonString(ia, ib) {
+				effA, effB = ia, ib
+				relevant = nil
+				isInst = true
+			} else if isSingleWordSpecificAddition(ta, tb) {
+				return roleQualInst
+			} else {
 				return roleQualNone
 			}
-			effA, effB = ia, ib
-			relevant = nil
-			isInst = true
 		}
 	}
 	shorterToks, longerToks := ta, tb
@@ -2089,6 +2202,17 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 		parenBase, parenGroups = preparedParenGroups(longerPrep, opts.Normalize)
 	}
 	isMedia := !isInst && (hasMediaRole(shorterRoles) || hasMediaRole(effA) || hasMediaRole(effB))
+	shorterHasGosRole := isInst && hasGosCompoundRole(shorterToks)
+	_, shorterHasLocalizedPo := hasTerritorialPoQualifier(shorterToks)
+	if !isInst {
+		shorterHasLocalizedPo = false
+	}
+	longerPoIdx := -1
+	if shorterHasLocalizedPo {
+		if idx, ok := hasTerritorialPoQualifier(longerToks); ok {
+			longerPoIdx = idx
+		}
+	}
 	for j, tok := range longerToks {
 		if usedL[j] {
 			continue
@@ -2100,12 +2224,29 @@ func hasRoleOrgExtraQualifierTokens(ta, tb []string, pa, pb Prepared, opts Match
 				}
 				return roleQualInst
 			}
+			if shorterHasGosRole {
+				if _, gosAdj := gosExpansionAdjectives[tok]; gosAdj {
+					continue
+				}
+			}
+			// Preserve regional branch equivalence when both sides already carry "по <region>"
+			// and the longer side only inserts the optional federal qualifier "России"/"РФ"
+			// before "по" (e.g. "Следственный комитет по Самарской области" <-> "... России по Самарской области",
+			// "МЧС по Республике Крым" <-> "ГУ МЧС России по Республике Крым").
+			if shorterHasLocalizedPo && longerPoIdx > j && (tok == "россии" || tok == "рф") {
+				continue
+			}
 		}
 		if containsToken(shorterToks, tok) || containsToken(shorterRoles, tok) {
 			continue
 		}
 		if isInst {
 			if rc, ok := institutionalRoleTokens[tok]; ok && containsToken(shorterRoles, rc) {
+				continue
+			}
+			// Do not penalize a bare bank/org container prefix before a 1-word institution name
+			// used as a brand ("Банк Форум" <-> "Форум").
+			if len(shorterToks) == 1 && tok == "банк" {
 				continue
 			}
 		} else if rc := tokenCanonRole(tok, relevant); rc != "" && containsToken(shorterRoles, rc) {
@@ -2258,12 +2399,64 @@ func isParenTokenAcronym(tok string, baseSrc, baseOther []string, prefixLen int)
 	if prefixLen >= 2 && prefixLen < len(baseSrc) && isAcronymOfTokens(tok, baseSrc[:prefixLen]) {
 		return true
 	}
+	// Allow trailing parenthetical acronyms that abbreviate the leading institutional words
+	// before a trailing country/jurisdiction word, e.g. "Министерство иностранных дел России (МИД)"
+	// where "мид" abbreviates ["министерство", "иностранных", "дел"] right before "россии".
+	if prefixLen >= 3 && prefixLen <= len(baseSrc) && utf8.RuneCountInString(tok) >= 2 {
+		tail := baseSrc[prefixLen-1]
+		if tail == "россии" || tail == "рф" || tail == "ссср" || tail == "сша" || tail == "украины" || tail == "беларуси" || tail == "казахстана" {
+			if isAcronymOfTokens(tok, baseSrc[:prefixLen-1]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isParenGroupAcronymToken(tok string, g parenTokenGroup, baseSrc, baseOther []string) bool {
+	if isParenTokenAcronym(tok, baseSrc, baseOther, g.prefixLen) {
+		return true
+	}
+	if len(g.tokens) < 2 {
+		return false
+	}
+	// Support composite parenthetical acronyms that repeat a trailing qualifier from the base
+	// phrase, e.g. "Следственный комитет России (СК России)" where "россии" is already present
+	// in baseSrc and "ск" is the initialism of the remaining base words ["следственный", "комитет"].
+	filterShared := func(base []string) []string {
+		var out []string
+		dropped := false
+		for _, bt := range base {
+			if bt != tok && containsToken(g.tokens, bt) && (containsToken(baseOther, bt) || containsToken(baseSrc, bt)) {
+				dropped = true
+				continue
+			}
+			out = append(out, bt)
+		}
+		if !dropped || len(out) < 2 {
+			return nil
+		}
+		return out
+	}
+	if f := filterShared(baseSrc); len(f) >= 2 && isAcronymOfTokens(tok, f) {
+		return true
+	}
+	if g.prefixLen >= 2 && g.prefixLen < len(baseSrc) {
+		if f := filterShared(baseSrc[:g.prefixLen]); len(f) >= 2 && isAcronymOfTokens(tok, f) {
+			return true
+		}
+	}
+	if len(baseOther) >= 2 {
+		if f := filterShared(baseOther); len(f) >= 2 && isAcronymOfTokens(tok, f) {
+			return true
+		}
+	}
 	return false
 }
 
 func isTokenAnyParenAcronym(tok string, baseSrc, baseOther []string, groups []parenTokenGroup) bool {
 	for _, g := range groups {
-		if containsToken(g.tokens, tok) && isParenTokenAcronym(tok, baseSrc, baseOther, g.prefixLen) {
+		if containsToken(g.tokens, tok) && isParenGroupAcronymToken(tok, g, baseSrc, baseOther) {
 			return true
 		}
 	}
@@ -2826,7 +3019,7 @@ func hasAsymmetricParenQualifier(pa, pb Prepared, opts MatchOptions) bool {
 				if _, fn := residualFunctionWords[t]; fn {
 					continue
 				}
-				if isParenTokenAcronym(t, baseSrc, baseOther, g.prefixLen) || isLegalQualifierToken(t) {
+				if isParenGroupAcronymToken(t, g, baseSrc, baseOther) || isLegalQualifierToken(t) {
 					continue
 				}
 				// Skip exact shared tokens before consuming the fuzzy residual budget so long
@@ -3441,7 +3634,7 @@ func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOpti
 			if _, ign := crossIgnorableSubsetTokens[t]; ign {
 				continue
 			}
-			if isParenTokenAcronym(t, base, otherToks, g.prefixLen) || isLegalQualifierToken(t) {
+			if isParenGroupAcronymToken(t, g, base, otherToks) || isLegalQualifierToken(t) {
 				continue
 			}
 			out = append(out, t)
@@ -3451,19 +3644,21 @@ func filterCrossSubstantiveTokens(p Prepared, otherToks []string, opts MatchOpti
 }
 
 func isOrgSuffixContainedIn(tok string, otherToks []string) bool {
-	isRole := false
-	for _, r := range orgRoleSuffixes {
-		if tok == r {
-			isRole = true
+	canon := ""
+	for _, e := range orgRoleSuffixes {
+		if tok == e.suffix {
+			canon = e.canon
 			break
 		}
 	}
-	if !isRole {
+	if canon == "" {
 		return false
 	}
 	for _, o := range otherToks {
-		if len(o) > len(tok)+2 && strings.HasSuffix(o, tok) {
-			return true
+		for _, e := range orgRoleSuffixes {
+			if e.canon == canon && len(o) > len(e.suffix)+2 && strings.HasSuffix(o, e.suffix) {
+				return true
+			}
 		}
 	}
 	return false
@@ -3513,11 +3708,23 @@ func crossSubsetCompress(pa, pb Prepared, score float64, opts MatchOptions) floa
 	if containsToken(ta, "ъ") != containsToken(tb, "ъ") {
 		return 0.70 + 0.25*(score-0.70)
 	}
-	if maxJoinedCrossSim(pa.CrossKeys, pb.CrossKeys) >= 0.85 {
-		return score
-	}
 	eaAll := filterCrossSubstantiveTokens(pa, tb, opts)
 	ebAll := filterCrossSubstantiveTokens(pb, ta, opts)
+	// Guard cases where a dropped function word carried the cross-script similarity
+	// (e.g. "УК или ТСЖ" -> "ук" vs "Geely" where joined "UKILI" ~= "KILI") while the
+	// only substantive tokens left are unrelated. Check before maxJoinedCrossSim bypass.
+	if len(eaAll) == 1 && len(ebAll) == 1 && (len(eaAll) < len(ta) || len(ebAll) < len(tb)) {
+		if residualTokenCompat(eaAll[0], ebAll[0], opts) < 0.50 {
+			return 0.68 + 0.25*(score-0.68)
+		}
+	}
+	// Do not bypass subset compression via maxJoinedCrossSim when one side is a single
+	// consonant-only acronym ("ММВЗ") and the other is a multi-word name ("MWS AI").
+	singleAcroVsMulti := (len(ta) == 1 && len(tb) >= 2 && isPureConsonantToken(ta[0])) ||
+		(len(tb) == 1 && len(ta) >= 2 && isPureConsonantToken(tb[0]))
+	if !singleAcroVsMulti && maxJoinedCrossSim(pa.CrossKeys, pb.CrossKeys) >= 0.85 {
+		return score
+	}
 	if len(eaAll) == 0 || len(ebAll) == 0 || len(eaAll) == len(ebAll) {
 		return score
 	}
@@ -3886,6 +4093,37 @@ func residualTokenConflictPenalty(pa, pb Prepared, opts MatchOptions, crossPair 
 	if !hasShared || len(diffA) == 0 || len(diffB) == 0 {
 		return 0.0
 	}
+	// Strip verified parenthetical acronyms of the base phrase from residual diffs so
+	// "(МИД)" in "Министерство иностранных дел России (МИД)" never conflicts with "РФ"
+	// in "Министерство иностранных дел РФ", while non-matching parenthetical acronyms
+	// ("Управление (МВД)" vs "Управление (МЧС)") still trigger full conflict penalties.
+	if preparedHasParen(pa, opts.Normalize) {
+		baseA, groupsA := preparedParenGroups(pa, opts.Normalize)
+		baseB, _ := preparedParenGroups(pb, opts.Normalize)
+		filtered := diffA[:0]
+		for _, tok := range diffA {
+			if isTokenAnyParenAcronym(tok, baseA, baseB, groupsA) {
+				continue
+			}
+			filtered = append(filtered, tok)
+		}
+		diffA = filtered
+	}
+	if preparedHasParen(pb, opts.Normalize) {
+		baseB, groupsB := preparedParenGroups(pb, opts.Normalize)
+		baseA, _ := preparedParenGroups(pa, opts.Normalize)
+		filtered := diffB[:0]
+		for _, tok := range diffB {
+			if isTokenAnyParenAcronym(tok, baseB, baseA, groupsB) {
+				continue
+			}
+			filtered = append(filtered, tok)
+		}
+		diffB = filtered
+	}
+	if len(diffA) == 0 || len(diffB) == 0 {
+		return 0.0
+	}
 
 	appliesTo := func(remA, remB []string) bool {
 		if bothProductCat {
@@ -4185,14 +4423,24 @@ func sharesHeadBeforeDlya(dlyaToks, otherToks []string) bool {
 
 func extractRoles(toks []string) []string {
 	var out []string
-	for _, t := range toks {
+	for i, t := range toks {
 		if canon, ok := distinctRoleTokens[t]; ok {
+			// A product category noun governed by "без"/"с"/"со" ("шуруповерт без аккумулятора",
+			// "дрель с зарядкой") describes kit completeness rather than the head product category.
+			if i > 0 {
+				if _, isProdCat := productCategoryTokens[canon]; isProdCat {
+					prev := toks[i-1]
+					if prev == "без" || prev == "с" || prev == "со" {
+						continue
+					}
+				}
+			}
 			out = append(out, canon)
 			continue
 		}
-		for _, role := range orgRoleSuffixes {
-			if len(t) > len(role)+2 && strings.HasSuffix(t, role) {
-				out = append(out, role)
+		for _, entry := range orgRoleSuffixes {
+			if len(t) > len(entry.suffix)+2 && strings.HasSuffix(t, entry.suffix) {
+				out = append(out, entry.canon)
 				break
 			}
 		}
@@ -4427,9 +4675,14 @@ func suffixActsAsNextPrefix(toks []string, hyphenBefore []bool, sufIdx int, pref
 }
 
 func tokenizeAndCompactModelCodes(s string, opts NormalizeOptions) []string {
+	toks, _ := tokenizeAndCompactModelCodesWithHyphen(s, opts)
+	return toks
+}
+
+func tokenizeAndCompactModelCodesWithHyphen(s string, opts NormalizeOptions) ([]string, []bool) {
 	rawTokens, rawHyphen := tokenizeWithHyphen(s, opts)
 	expTokens, expHyphen := expandAttachedQuantityTokensWithHyphen(rawTokens, rawHyphen)
-	return compactModelCodeTokensWithHyphen(expTokens, expHyphen)
+	return compactModelCodeTokensKeepHyphen(expTokens, expHyphen)
 }
 
 // compactModelCodeTokens merges adjacent short alphabetic SKU prefixes (1–3 letters, plus
@@ -4440,15 +4693,32 @@ func tokenizeAndCompactModelCodes(s string, opts NormalizeOptions) []string {
 // measurement quantities ("16 мб 23", "m 5 kg", "GSB 18 V", "DWE 560 K 220V"), adjacent model codes
 // ("F 16 S 24" / "F 16 S-24V" -> "f16", "s24v"), or longer brand/model words ("iPhone 14").
 func compactModelCodeTokens(toks []string) []string {
-	return compactModelCodeTokensWithHyphen(toks, nil)
+	out, _ := compactModelCodeTokensKeepHyphen(toks, nil)
+	return out
 }
 
 func compactModelCodeTokensWithHyphen(toks []string, hyphenBefore []bool) []string {
+	out, _ := compactModelCodeTokensKeepHyphen(toks, hyphenBefore)
+	return out
+}
+
+func compactModelCodeTokensKeepHyphen(toks []string, hyphenBefore []bool) ([]string, []bool) {
 	if len(toks) < 2 {
-		return toks
+		return toks, hyphenBefore
 	}
 	out := make([]string, 0, len(toks))
+	var outH []bool
+	if len(hyphenBefore) == len(toks) {
+		outH = make([]bool, 0, len(toks))
+	}
+	push := func(tok string, hb bool) {
+		out = append(out, tok)
+		if outH != nil {
+			outH = append(outH, hb)
+		}
+	}
 	for i := 0; i < len(toks); i++ {
+		hb := i < len(hyphenBefore) && hyphenBefore[i]
 		if i+1 < len(toks) {
 			okPrefix, prefixIsCyr, requireMultiDigit := isModelCodePrefix(toks[i])
 			// Allow direct-hyphen-bound 2-letter Latin SKU prefixes ("AS-2000", "AS-2000W", "IS-250") even
@@ -4483,11 +4753,11 @@ func compactModelCodeTokensWithHyphen(toks []string, hyphenBefore []bool) []stri
 					// unless that letter starts a following model code ("F 16 S 24" / "F 16 S-24V").
 					if i+2 < len(toks) && isAllASCIIDigits(toks[i+1]) && isModelCodeTrailingSuffix(toks[i+2], prefixIsCyr) &&
 						!suffixActsAsNextPrefix(toks, hyphenBefore, i+2, prefixIsCyr) {
-						out = append(out, merged+toks[i+2])
+						push(merged+toks[i+2], hb)
 						i += 2
 						continue
 					}
-					out = append(out, merged)
+					push(merged, hb)
 					i++
 					continue
 				}
@@ -4497,14 +4767,14 @@ func compactModelCodeTokensWithHyphen(toks []string, hyphenBefore []bool) []stri
 			if okAlnum, prefixIsCyr := isAlnumModelPrefixDigits(toks[i]); okAlnum &&
 				isModelCodeTrailingSuffix(toks[i+1], prefixIsCyr) &&
 				!suffixActsAsNextPrefix(toks, hyphenBefore, i+1, prefixIsCyr) {
-				out = append(out, toks[i]+toks[i+1])
+				push(toks[i]+toks[i+1], hb)
 				i++
 				continue
 			}
 		}
-		out = append(out, toks[i])
+		push(toks[i], hb)
 	}
-	return out
+	return out, outH
 }
 
 func isUnitToken(tok string) bool {
@@ -5396,7 +5666,40 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 				(pb.HasLat && !pb.HasCyr && pa.HasCyr && !pa.HasLat && silentEvsIa(pb.Norm, pa.Norm)) {
 				pen = math.Max(pen, 0.16)
 			}
+			// Guard short Latin initial "sh" (voiceless fricative) against Cyrillic initial "дз"
+			// (voiced affricate, e.g. "Shein" != "Дзен").
+			shVsDz := (strings.HasPrefix(pa.Norm, "sh") && strings.HasPrefix(pb.Norm, "дз")) ||
+				(strings.HasPrefix(pb.Norm, "sh") && strings.HasPrefix(pa.Norm, "дз"))
+			if shVsDz {
+				pen = math.Max(pen, 0.22)
+			}
+			// Guard short Cyrillic words ending in vowel+"й" ("О'кей") against short Latin words
+			// ending in a plain back vowel "-a/-o/-u" ("Okko") when both share only a 1-consonant skeleton.
+			cyrYotVsLatVowel := func(cyr, lat string) bool {
+				if !(strings.HasSuffix(cyr, "ай") || strings.HasSuffix(cyr, "ей") ||
+					strings.HasSuffix(cyr, "ой") || strings.HasSuffix(cyr, "эй")) {
+					return false
+				}
+				if len(lat) < 3 {
+					return false
+				}
+				last := lat[len(lat)-1]
+				if last != 'a' && last != 'o' && last != 'u' {
+					return false
+				}
+				return len(stripCrossKeyVowels(pa.CrossKeys[0])) <= 1 && len(stripCrossKeyVowels(pb.CrossKeys[0])) <= 1
+			}
+			if len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 &&
+				((pa.HasCyr && !pa.HasLat && pb.HasLat && !pb.HasCyr && cyrYotVsLatVowel(pa.Norm, pb.Norm)) ||
+					(pb.HasCyr && !pb.HasLat && pa.HasLat && !pa.HasCyr && cyrYotVsLatVowel(pb.Norm, pa.Norm))) {
+				pen = math.Max(pen, 0.22)
+			}
 		}
+	}
+	// Initial Latin 'h' is transcribed in Russian as 'х', 'г', or silent, never voiceless 'к'
+	// (e.g. "КРЭТ" != "Hürriyet").
+	if (pa.FirstRune == 'к' && pb.FirstRune == 'h') || (pb.FirstRune == 'к' && pa.FirstRune == 'h') {
+		pen = math.Max(pen, 0.22)
 	}
 	if len(pa.CrossKeys) > 0 && len(pb.CrossKeys) > 0 {
 		checkedInitial := false
@@ -5495,6 +5798,9 @@ func preparedCrossShortEntityPenalty(pa, pb Prepared) float64 {
 					pen = math.Max(pen, 0.15)
 				} else if bestMaxCons == 5 && bestConsSim < 0.81 {
 					pen = math.Max(pen, 0.12)
+				} else if bestMaxCons >= 6 && hasCrossLeadingConsPrefixGap(pa.CrossKeys, pb.CrossKeys) {
+					// Guard long glued brand prefixes sharing a trailing stem ("Экспресс" KSPRS vs "AliExpress" LKSPRS).
+					pen = math.Max(pen, 0.15)
 				}
 			} else if checkedShortLong && bestShortLongMin == 3 && bestShortLongMax == 4 && bestShortLongSim <= 0.75 {
 				// Vowel-rich long words with diverging 3-vs-4 consonant skeleton and different
@@ -5667,6 +5973,831 @@ func extractPhoneticConsonants(rs []rune) string {
 		}
 	}
 	return b.String()
+}
+
+func hasAnySingleLetterToken(toks []string) bool {
+	for _, t := range toks {
+		if utf8.RuneCountInString(t) == 1 {
+			r, _ := utf8.DecodeRuneInString(t)
+			if unicode.IsLetter(r) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isSingleWordSpecificAddition guards bare 1-word vs 2-word same-script pairs where the
+// added token changes entity identity: an institutional noun ("Московский" != "Московский суд"),
+// a non-legal 3..4-letter consonant-only Cyrillic acronym ("Московский" != "Московский НПЗ"),
+// or a single-letter Cyrillic brand prefix ("Р-школа" != "школа"), while preserving legal forms
+// ("ФГБУ"), abbreviations ("г. Москва" <-> "Москва"), articles, and club prefixes ("ФК"/"ХК").
+func isSingleWordSpecificAddition(ta, tb []string) bool {
+	shorter, longer := ta, tb
+	if len(tb) < len(ta) {
+		shorter, longer = tb, ta
+	}
+	if len(shorter) != 1 || len(longer) != 2 {
+		return false
+	}
+	s := shorter[0]
+	var extra string
+	postposed := false
+	switch {
+	case longer[0] == s && longer[1] != s:
+		extra = longer[1]
+		postposed = true
+	case longer[1] == s && longer[0] != s:
+		extra = longer[0]
+	default:
+		return false
+	}
+	if _, fn := residualFunctionWords[extra]; fn || isLegalQualifierToken(extra) {
+		return false
+	}
+	rlen := utf8.RuneCountInString(extra)
+	if isPureCyrillicWord(extra) && rlen == 1 && extra != "г" {
+		return true
+	}
+	if !postposed {
+		// Preserve preposed prefixes/country designations ("Вфл вольфсбург" <-> "Вольфсбург",
+		// "Республика Сингапур" <-> "Сингапур") while blocking postposed entity additions
+		// ("Московский" != "Московский суд", "Московский" != "Московский НПЗ").
+		return false
+	}
+	if _, isInst := institutionalRoleTokens[extra]; isInst {
+		return true
+	}
+	if isPureCyrillicWord(extra) && rlen >= 3 && rlen <= 4 && isPureConsonantToken(extra) {
+		return true
+	}
+	return false
+}
+
+// hasCrossLeadingConsPrefixGap reports whether every cross-script key pair of two long
+// single words has >= 5 consonants each, starts with a different consonant, and the longer
+// consonant skeleton strictly ends with the shorter one (e.g. "Экспресс" KSPRS vs
+// "AliExpress" LKSPRS).
+func hasCrossLeadingConsPrefixGap(ka, kb []string) bool {
+	checked := false
+	for _, a := range ka {
+		if a == "" || !isASCIIString(a) {
+			continue
+		}
+		ca := stripCrossKeyVowels(a)
+		if len(ca) < 5 {
+			continue
+		}
+		for _, b := range kb {
+			if b == "" || !isASCIIString(b) {
+				continue
+			}
+			cb := stripCrossKeyVowels(b)
+			if len(cb) < 5 {
+				continue
+			}
+			checked = true
+			shortC, longC := ca, cb
+			if len(cb) < len(ca) {
+				shortC, longC = cb, ca
+			}
+			if len(longC) <= len(shortC) || longC[0] == shortC[0] || !strings.HasSuffix(longC, shortC) {
+				return false
+			}
+		}
+	}
+	return checked
+}
+
+const (
+	maxPrepPolarityGroups = 8
+	maxPrepFuzzyRunes     = 32
+	maxDirSideTokens      = 12
+)
+
+var territorialPoMarkers = map[string]struct{}{
+	"области": {}, "краю": {}, "республике": {}, "округу": {}, "району": {},
+	"городу": {}, "г": {}, "москве": {}, "санкт": {}, "петербургу": {},
+	"севастополю": {}, "крыму": {}, "татарстану": {}, "башкортостану": {},
+	"дагестану": {}, "чечне": {}, "мо": {}, "ло": {}, "хмао": {}, "янао": {},
+}
+
+func hasTerritorialPoQualifier(toks []string) (int, bool) {
+	for i, t := range toks {
+		if t != "по" {
+			continue
+		}
+		end := min(len(toks), i+4)
+		for j := i + 1; j < end; j++ {
+			if _, ok := territorialPoMarkers[toks[j]]; ok {
+				return i, true
+			}
+		}
+	}
+	return -1, false
+}
+
+var prepNegationVerbs = map[string]struct{}{
+	"поставляется": {}, "поставляются": {},
+	"входит": {}, "входят": {},
+	"идет": {}, "идут": {},
+	"комплектуется": {}, "комплектуются": {},
+	"прилагается": {}, "прилагаются": {},
+	"включен": {}, "включена": {}, "включено": {}, "включены": {},
+}
+
+var prepGenericHeadNouns = map[string]struct{}{
+	"устройство": {}, "устройства": {}, "устройству": {}, "устройством": {}, "устройстве": {},
+	"блок": {}, "блока": {}, "блоку": {}, "блоком": {}, "блоке": {},
+	"элемент": {}, "элемента": {}, "элементу": {}, "элементом": {}, "элементе": {},
+	"модуль": {}, "модуля": {}, "модулю": {}, "модулем": {}, "модуле": {},
+	"система": {}, "системы": {}, "системе": {}, "систему": {}, "системой": {},
+	"комплект": {}, "комплекта": {}, "комплекту": {}, "комплектом": {}, "комплекте": {},
+}
+
+type prepComponent struct {
+	w1 string
+	w2 string
+}
+
+func isValidPrepWord(w string) bool {
+	if w == "" || w == "не" || w == "нет" || isPureQuantityNumber(w) {
+		return false
+	}
+	if _, fn := residualFunctionWords[w]; fn {
+		return false
+	}
+	return utf8.RuneCountInString(w) >= 2
+}
+
+func canJoinPrepPair(w1, w2 string) bool {
+	if w2 == "" || w2 == "не" || w2 == "нет" {
+		return false
+	}
+	if _, fn := residualFunctionWords[w2]; fn {
+		return false
+	}
+	if isPureCyrillicWord(w1) && isPureCyrillicWord(w2) && utf8.RuneCountInString(w2) >= 2 {
+		return true
+	}
+	if HasLatin(w1) && (HasLatin(w2) || isPureQuantityNumber(w2) || tokenHasDigit(w2)) {
+		return true
+	}
+	return false
+}
+
+func appendPrepComponent(dst []prepComponent, c prepComponent) []prepComponent {
+	if len(dst) >= maxPrepPolarityGroups {
+		return dst
+	}
+	for _, ex := range dst {
+		if ex == c {
+			return dst
+		}
+	}
+	return append(dst, c)
+}
+
+func isUnitWithSameDimInSlice(toks []string, targetUnit string) bool {
+	if targetUnit == "" {
+		return false
+	}
+	targetCanon, ok := canonicalMeasurementUnits[targetUnit]
+	if !ok {
+		return false
+	}
+	for k := 0; k < len(toks); k++ {
+		if !tokenHasDigit(toks[k]) {
+			continue
+		}
+		cur := toks[k]
+		if k+1 < len(toks) && isPureQuantityNumber(cur) && tokenHasDigit(toks[k+1]) {
+			k++
+			cur = toks[k]
+		}
+		u := strings.TrimLeft(cur, "0123456789./")
+		if !isPureQuantityNumber(cur[:len(cur)-len(u)]) {
+			continue
+		}
+		if u == "" && k+1 < len(toks) {
+			u = toks[k+1]
+		}
+		if c, ok := canonicalMeasurementUnits[u]; ok && c == targetCanon {
+			return true
+		}
+	}
+	return false
+}
+
+func isQuantityAfterNa(toks []string, fromIdx, naIdx int) bool {
+	if naIdx < 0 || naIdx >= len(toks)-1 || toks[naIdx] != "на" {
+		return false
+	}
+	i := naIdx + 1
+	if !tokenHasDigit(toks[i]) {
+		return false
+	}
+	// Normalizer splits decimal comma: "2,5 Ач" -> "2", "5", "ач".
+	if i+1 < len(toks) && isPureQuantityNumber(toks[i]) && tokenHasDigit(toks[i+1]) {
+		i++
+	}
+	t := toks[i]
+	u := strings.TrimLeft(t, "0123456789./")
+	if !isPureQuantityNumber(t[:len(t)-len(u)]) {
+		return false
+	}
+	// Preserve fused telecom standards like 4G / 5G.
+	if u == "g" {
+		return false
+	}
+	if u == "" {
+		if i+1 == len(toks) {
+			return true
+		}
+		u = toks[i+1]
+	}
+	// Same measurement unit on both sides ("с 3.5 мм на 6.3 мм", "с 220V на 12V")
+	// denotes a real directional adapter rather than a trailing battery/power spec.
+	if fromIdx >= 0 && fromIdx+1 < naIdx && isUnitWithSameDimInSlice(toks[fromIdx+1:naIdx], u) {
+		return false
+	}
+	if isUnitToken(u) {
+		return true
+	}
+	switch u {
+	case "ач", "ah", "втч", "wh", "квтч", "kwh",
+		"ч", "час", "часа", "часов",
+		"мес", "месяц", "месяца", "месяцев",
+		"год", "года", "лет",
+		"шт", "штука", "штуки", "штук",
+		"чел", "человек", "человека",
+		"место", "места", "мест",
+		"персону", "персоны", "персон",
+		"литр", "литра", "литров":
+		return true
+	}
+	return false
+}
+
+func hasLeadingMeasureUnitDim(toks []string, targetCanon string) bool {
+	if len(toks) == 0 || !tokenHasDigit(toks[0]) {
+		return false
+	}
+	i := 0
+	if len(toks) > 1 && isPureQuantityNumber(toks[0]) && tokenHasDigit(toks[1]) {
+		i = 1
+	}
+	t := toks[i]
+	u := strings.TrimLeft(t, "0123456789./")
+	if !isPureQuantityNumber(t[:len(t)-len(u)]) {
+		return false
+	}
+	if u == "" {
+		if i+1 >= len(toks) {
+			return false
+		}
+		u = toks[i+1]
+	}
+	c, ok := canonicalMeasurementUnits[u]
+	return ok && c == targetCanon
+}
+
+func dirTarget(t []string, i int) int {
+	if i < 0 || i >= len(t)-3 {
+		return -1
+	}
+	s := t[i] == "с" || t[i] == "со"
+	if !s && t[i] != "из" && t[i] != "от" {
+		return -1
+	}
+	if i > 0 && t[i] == "с" {
+		p := t[i-1]
+		if _, ok := seriesPrecedingMarkers[p]; ok || p == "витамин" || p == "категория" {
+			return -1
+		}
+	}
+	sawVoltUnit := false
+	for j := i + 1; j <= i+4 && j+1 < len(t); j++ {
+		w := t[j]
+		// Allow Cyrillic connector letter ("USB-С" / "Тип С") and voltage unit ("220 В") before "на".
+		if w == "с" || (s && w == "в") {
+			if _, ok := seriesPrecedingMarkers[t[j-1]]; ok || t[j-1] == "usb" || t[j-1] == "type" || t[j-1] == "тип" {
+				continue
+			}
+			if s && w == "в" && isPureQuantityNumber(t[j-1]) {
+				sawVoltUnit = true
+				continue
+			}
+		}
+		switch w {
+		case "на":
+			if sawVoltUnit {
+				if s && j > i+1 && hasLeadingMeasureUnitDim(t[j+1:], "v") {
+					return j
+				}
+				return -1
+			}
+			if s && j > i+1 && !isQuantityAfterNa(t, i, j) {
+				return j
+			}
+			return -1
+		case "в", "до", "к":
+			if !s && j > i+1 {
+				return j
+			}
+			return -1
+		case "с", "со", "без", "из", "от":
+			return -1
+		}
+	}
+	return -1
+}
+
+func isDirectionalFromS(toks []string, i int) bool {
+	return dirTarget(toks, i) >= 0 && (toks[i] == "с" || toks[i] == "со")
+}
+
+func extractProductPrepPolarity(toks []string) (neg, pos []prepComponent) {
+	n := len(toks)
+	for i := 0; i < n; i++ {
+		t := toks[i]
+		if t == "без" && i+1 < n {
+			j := i + 1
+			for j < n && len(neg) < maxPrepPolarityGroups {
+				if isPureQuantityNumber(toks[j]) {
+					j++
+					continue
+				}
+				w1 := toks[j]
+				if !isValidPrepWord(w1) {
+					break
+				}
+				comp := prepComponent{w1: w1}
+				j++
+				if j < n && canJoinPrepPair(w1, toks[j]) {
+					comp.w2 = toks[j]
+					j++
+				}
+				neg = appendPrepComponent(neg, comp)
+				if j < n && toks[j] == "и" {
+					j++
+					continue
+				}
+				break
+			}
+		} else if (t == "с" || t == "со") && i+1 < n {
+			if t == "с" && i > 0 {
+				if _, marker := seriesPrecedingMarkers[toks[i-1]]; marker {
+					continue
+				}
+				if toks[i-1] == "витамин" || toks[i-1] == "категория" {
+					continue
+				}
+			}
+			if isDirectionalFromS(toks, i) {
+				continue
+			}
+			j := i + 1
+			var group []prepComponent
+			for j < n && len(group) < maxPrepPolarityGroups {
+				if isPureQuantityNumber(toks[j]) {
+					j++
+					continue
+				}
+				w1 := toks[j]
+				if !isValidPrepWord(w1) {
+					break
+				}
+				comp := prepComponent{w1: w1}
+				j++
+				if j < n && canJoinPrepPair(w1, toks[j]) {
+					comp.w2 = toks[j]
+					j++
+				}
+				group = append(group, comp)
+				if j < n && toks[j] == "и" {
+					j++
+					continue
+				}
+				break
+			}
+			if len(group) == 0 {
+				continue
+			}
+			if j < n && (toks[j] == "не" || toks[j] == "нет") {
+				if toks[j] == "не" && j+1 < n {
+					if _, negVerb := prepNegationVerbs[toks[j+1]]; negVerb {
+						for _, c := range group {
+							neg = appendPrepComponent(neg, c)
+						}
+					}
+				}
+				continue
+			}
+			for _, c := range group {
+				pos = appendPrepComponent(pos, c)
+			}
+		} else if t == "не" && i > 0 && i+1 < n {
+			if _, negVerb := prepNegationVerbs[toks[i+1]]; !negVerb {
+				continue
+			}
+			prev := toks[i-1]
+			if !isValidPrepWord(prev) {
+				continue
+			}
+			if i >= 2 && (toks[i-2] == "с" || toks[i-2] == "со" || toks[i-2] == "без") {
+				continue
+			}
+			if i >= 2 && isValidPrepWord(toks[i-2]) && isPureCyrillicWord(toks[i-2]) && isPureCyrillicWord(prev) {
+				if _, genHead := prepGenericHeadNouns[prev]; genHead {
+					if i < 3 || (toks[i-3] != "с" && toks[i-3] != "со" && toks[i-3] != "без") {
+						neg = appendPrepComponent(neg, prepComponent{w1: toks[i-2], w2: prev})
+						continue
+					}
+				}
+			}
+			neg = appendPrepComponent(neg, prepComponent{w1: prev})
+		}
+	}
+	return neg, pos
+}
+
+func prepPolarityTokenMatch(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if !isPureCyrillicWord(a) || !isPureCyrillicWord(b) {
+		return false
+	}
+	if len(a) > maxPrepFuzzyRunes*4 || len(b) > maxPrepFuzzyRunes*4 {
+		return false
+	}
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) > maxPrepFuzzyRunes || len(rb) > maxPrepFuzzyRunes {
+		return false
+	}
+	minL := min(len(ra), len(rb))
+	if minL < 4 {
+		return false
+	}
+	pref := 0
+	for pref < minL && ra[pref] == rb[pref] {
+		pref++
+	}
+	needPref := 4
+	if minL == 4 {
+		needPref = 3
+	}
+	if pref < needPref {
+		return false
+	}
+	if pref >= 5 && len(ra)-pref <= 3 && len(rb)-pref <= 3 {
+		return true
+	}
+	return DamerauSimilarity(a, b) >= 0.66
+}
+
+func prepComponentMatch(a, b prepComponent) bool {
+	if a.w2 == "" && b.w2 == "" {
+		return prepPolarityTokenMatch(a.w1, b.w1)
+	}
+	if a.w2 != "" && b.w2 != "" {
+		return prepPolarityTokenMatch(a.w1, b.w1) && prepPolarityTokenMatch(a.w2, b.w2)
+	}
+	single, pair := a, b
+	if a.w2 != "" {
+		single, pair = b, a
+	}
+	if prepPolarityTokenMatch(single.w1, pair.w2) {
+		return true
+	}
+	if prepPolarityTokenMatch(single.w1, pair.w1) {
+		if _, genHead := prepGenericHeadNouns[pair.w2]; genHead || HasLatin(pair.w1) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPrepComponentMatch(list []prepComponent, target prepComponent) bool {
+	for _, item := range list {
+		if prepComponentMatch(item, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPrepPolarityCue(toks []string) bool {
+	for _, t := range toks {
+		if t == "без" || t == "не" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasProductPrepPolarityConflict detects direct bidirectional Russian prepositional polarity
+// oppositions in product mode ("без АКБ и ЗУ" vs "с АКБ и ЗУ", "без зарядного, с аккумулятором"
+// vs "с зарядным, без аккумулятора", "ноутбук с Windows 11" vs "ноутбук без Windows 11",
+// "с аккумулятором" vs "с аккумулятором не поставляется"), while canceling matched same-polarity
+// phrases first (so reordered identical specs never self-conflict) and leaving underspecified
+// ("unknown") pairs unpenalized.
+func hasProductPrepPolarityConflict(pa, pb Prepared) bool {
+	ta, tb := preparedTokens(pa), preparedTokens(pb)
+	if len(ta) < 2 || len(tb) < 2 {
+		return false
+	}
+	if !hasPrepPolarityCue(ta) && !hasPrepPolarityCue(tb) {
+		return false
+	}
+	negA, posA := extractProductPrepPolarity(ta)
+	negB, posB := extractProductPrepPolarity(tb)
+	if (len(negA) == 0 && len(negB) == 0) || (len(posA) == 0 && len(posB) == 0) {
+		return false
+	}
+	var remNegA, remNegB, remPosA, remPosB []prepComponent
+	for _, x := range negA {
+		if !hasPrepComponentMatch(negB, x) {
+			remNegA = append(remNegA, x)
+		}
+	}
+	for _, x := range negB {
+		if !hasPrepComponentMatch(negA, x) {
+			remNegB = append(remNegB, x)
+		}
+	}
+	for _, x := range posA {
+		if !hasPrepComponentMatch(posB, x) {
+			remPosA = append(remPosA, x)
+		}
+	}
+	for _, x := range posB {
+		if !hasPrepComponentMatch(posA, x) {
+			remPosB = append(remPosB, x)
+		}
+	}
+	for _, x := range remNegA {
+		if hasPrepComponentMatch(remPosB, x) {
+			return true
+		}
+	}
+	for _, x := range remNegB {
+		if hasPrepComponentMatch(remPosA, x) {
+			return true
+		}
+	}
+	return false
+}
+
+type dirPivotSpec struct {
+	valid bool
+	left  []string
+	right []string
+}
+
+func hasBidirectionalOrAmbiguousArrow(raw string) bool {
+	return strings.Contains(raw, "↔") ||
+		strings.Contains(raw, "⇔") ||
+		strings.Contains(raw, "<->") ||
+		strings.Contains(raw, "<=>") ||
+		strings.Contains(raw, "⇄") ||
+		strings.Contains(raw, "⇆")
+}
+
+func hasAnyDirectionalArrow(raw string) bool {
+	return strings.Contains(raw, "->") ||
+		strings.Contains(raw, "<-") ||
+		strings.Contains(raw, "→") ||
+		strings.Contains(raw, "←") ||
+		strings.Contains(raw, "⟶") ||
+		strings.Contains(raw, "⟵") ||
+		strings.Contains(raw, "⇒") ||
+		strings.Contains(raw, "⇐")
+}
+
+func findSingleArrowPivot(raw string) (pos, width int, reversed, ok bool) {
+	if hasBidirectionalOrAmbiguousArrow(raw) {
+		return 0, 0, false, false
+	}
+	found := false
+	for i := 0; i < len(raw); {
+		matchW, matchRev := 0, false
+		switch {
+		case strings.HasPrefix(raw[i:], "→"):
+			matchW, matchRev = len("→"), false
+		case strings.HasPrefix(raw[i:], "⟶"):
+			matchW, matchRev = len("⟶"), false
+		case strings.HasPrefix(raw[i:], "⇒"):
+			matchW, matchRev = len("⇒"), false
+		case strings.HasPrefix(raw[i:], "←"):
+			matchW, matchRev = len("←"), true
+		case strings.HasPrefix(raw[i:], "⟵"):
+			matchW, matchRev = len("⟵"), true
+		case strings.HasPrefix(raw[i:], "⇐"):
+			matchW, matchRev = len("⇐"), true
+		case i+1 < len(raw) && raw[i] == '-' && raw[i+1] == '>' && (i == 0 || raw[i-1] != '<'):
+			matchW, matchRev = 2, false
+		case i+1 < len(raw) && raw[i] == '<' && raw[i+1] == '-' && (i+2 >= len(raw) || raw[i+2] != '>'):
+			matchW, matchRev = 2, true
+		}
+		if matchW > 0 {
+			if found {
+				return 0, 0, false, false
+			}
+			pos, width, reversed, found = i, matchW, matchRev, true
+			i += matchW
+			continue
+		}
+		i++
+	}
+	return pos, width, reversed, found
+}
+
+func canonSingleDirMod(s string) (string, bool) {
+	if len(s) == 1 && s[0] >= 'a' && s[0] <= 'z' {
+		return s, true
+	}
+	switch s {
+	case "а":
+		return "a", true
+	case "в":
+		return "b", true
+	case "с":
+		return "c", true
+	}
+	return "", false
+}
+
+// compactDirSideTokens parses connector designations by a closed grammar
+// ("USB-C"/"USB-С"/"USB Type C"/"USB Тип С" -> "usb_c", "Type-C"/"Тип С" -> "type_c")
+// without ever absorbing an arbitrary preceding noun ("кабель Type C" -> "кабель", "type_c"),
+// respects direct hyphen joins ("USB-С черный" vs "usb с кабелем"), and bounds the side length
+// to keep cross-overlap strictly O(1).
+func compactDirSideTokens(toks []string, hyphenBefore []bool, keepTail bool) []string {
+	if len(toks) == 0 {
+		return nil
+	}
+	hasHyph := len(hyphenBefore) == len(toks)
+	if keepTail && len(toks) > 3*maxDirSideTokens {
+		shift := len(toks) - 3*maxDirSideTokens
+		toks = toks[shift:]
+		if hasHyph {
+			hyphenBefore = hyphenBefore[shift:]
+		}
+	}
+	out := make([]string, 0, min(len(toks), maxDirSideTokens))
+	for i := 0; i < len(toks); i++ {
+		if !keepTail && len(out) == maxDirSideTokens {
+			break
+		}
+		base, j := toks[i], i+1
+		switch base {
+		case "usb", "юсб":
+			base = "usb"
+			if j < len(toks) && (toks[j] == "type" || toks[j] == "тип" || toks[j] == "типа") {
+				j++
+			}
+		case "type", "тип", "типа":
+			base = "type"
+		default:
+			out = append(out, toks[i])
+			continue
+		}
+		if j < len(toks) {
+			if m, ok := canonSingleDirMod(toks[j]); ok && (m == "a" || m == "b" || m == "c") {
+				// Avoid swallowing a bare Russian preposition ("usb с кабелем", "тип в корпусе"),
+				// while preserving explicit hyphenated connectors ("USB-С черный", "Type-С длина 1 м").
+				isCyrPrep := toks[j] == "с" || toks[j] == "в"
+				directHyphen := hasHyph && hyphenBefore[j]
+				if isCyrPrep && !directHyphen && j+1 < len(toks) && isPureCyrillicWord(toks[j+1]) {
+					if _, fn := residualFunctionWords[toks[j+1]]; !fn {
+						out = append(out, toks[i])
+						continue
+					}
+				}
+				out = append(out, base+"_"+m)
+				i = j
+				continue
+			}
+		}
+		out = append(out, toks[i])
+	}
+	if len(out) <= maxDirSideTokens {
+		return out
+	}
+	if keepTail {
+		return out[len(out)-maxDirSideTokens:]
+	}
+	return out[:maxDirSideTokens]
+}
+
+func makeDirPivot(a []string, ah []bool, b []string, bh []bool, rev bool) dirPivotSpec {
+	if len(a) == 0 || len(b) == 0 {
+		return dirPivotSpec{}
+	}
+	left := compactDirSideTokens(a, ah, true)
+	right := compactDirSideTokens(b, bh, false)
+	if len(left) == 0 || len(right) == 0 {
+		return dirPivotSpec{}
+	}
+	// Canonicalize standalone "type_a/b/c" to "usb_a/b/c" strictly within directional comparison.
+	for _, side := range [][]string{left, right} {
+		for i, t := range side {
+			if m, ok := strings.CutPrefix(t, "type_"); ok {
+				side[i] = "usb_" + m
+			}
+		}
+	}
+	if rev {
+		left, right = right, left
+	}
+	return dirPivotSpec{valid: true, left: left, right: right}
+}
+
+func extractDirPivot(raw string, toks []string, normOpts NormalizeOptions) dirPivotSpec {
+	if raw != "" {
+		if hasBidirectionalOrAmbiguousArrow(raw) {
+			return dirPivotSpec{}
+		}
+		if hasAnyDirectionalArrow(raw) {
+			pos, width, reversed, ok := findSingleArrowPivot(raw)
+			if !ok {
+				return dirPivotSpec{}
+			}
+			lt, lh := tokenizeAndCompactModelCodesWithHyphen(raw[:pos], normOpts)
+			rt, rh := tokenizeAndCompactModelCodesWithHyphen(raw[pos+width:], normOpts)
+			return makeDirPivot(lt, lh, rt, rh, reversed)
+		}
+	}
+	for i := range toks {
+		if j := dirTarget(toks, i); j >= 0 {
+			var lh, rh []bool
+			if raw != "" {
+				fullT, fullH := tokenizeAndCompactModelCodesWithHyphen(raw, normOpts)
+				if len(fullT) == len(toks) && len(fullH) == len(toks) {
+					lh = fullH[i+1 : j]
+					rh = fullH[j+1:]
+				}
+			}
+			return makeDirPivot(toks[i+1:j], lh, toks[j+1:], rh, false)
+		}
+	}
+	return dirPivotSpec{}
+}
+
+func preparedDirPivot(p Prepared, normOpts NormalizeOptions) dirPivotSpec {
+	if p.dirParsed && p.prepOpts.Normalize == normOpts {
+		return p.dirPivot
+	}
+	return extractDirPivot(p.Raw, preparedTokens(p), normOpts)
+}
+
+func containsDirToken(toks []string, target string) bool {
+	for _, x := range toks {
+		if prepPolarityTokenMatch(x, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSubstantiveCrossOverlap(sideA, sameSideB, oppSideB, oppSideA []string) bool {
+	for _, t := range sideA {
+		if _, fn := residualFunctionWords[t]; fn {
+			continue
+		}
+		if containsDirToken(sameSideB, t) || containsDirToken(oppSideA, t) {
+			continue
+		}
+		if containsDirToken(oppSideB, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func directionInversionOneWay(a, b dirPivotSpec) bool {
+	return hasSubstantiveCrossOverlap(a.left, b.left, b.right, a.right) &&
+		hasSubstantiveCrossOverlap(a.right, b.right, b.left, a.left)
+}
+
+// hasProductDirectionInversion detects opposite unidirectional pivots across two product titles
+// symmetrically ("DisplayPort → HDMI" vs "HDMI → DisplayPort", "USB-C → USB-A" vs "USB-A → USB-C",
+// "HDMI → VGA" vs "HDMI ← VGA", "с DisplayPort на HDMI" vs "с HDMI на DisplayPort") while
+// preserving equivalent forms ("DisplayPort → HDMI" <-> "с DisplayPort на HDMI"), bidirectional
+// markers ("↔"), multi-output hubs ("USB-C → HDMI + VGA" <-> "USB-C → VGA + HDMI"), and
+// underspecified titles without a directional marker ("переходник DisplayPort HDMI").
+func hasProductDirectionInversion(pa, pb Prepared, normOpts NormalizeOptions) bool {
+	da := preparedDirPivot(pa, normOpts)
+	if !da.valid {
+		return false
+	}
+	db := preparedDirPivot(pb, normOpts)
+	if !db.valid {
+		return false
+	}
+	return directionInversionOneWay(da, db) || directionInversionOneWay(db, da)
 }
 
 // MatchTopK scores query against every item in corpus and returns up to k highest-scoring matches.
